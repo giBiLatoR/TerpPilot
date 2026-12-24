@@ -855,7 +855,7 @@ class TerpPilot:
                 return f'Type "{whole(typed)}" in {window.app or "this window"}, where a new line can send it'        # there it is the Enter key
             if do == "type" and disguise.menu_open(self.steps):
                 return f'Type "{whole(typed)}" while a menu is open, where each letter is a command'
-            if do == "type" and page and not at and "type" in self.warned and not window.blind and not getattr(window, "painted", None) and not getattr(window, "fox", False) and not (self.his(typed) or window.typing()):       # in Firefox write() refuses it, so there is nothing to ask
+            if do == "type" and page and not at and "type" in self.warned and not window.blind and not getattr(window, "painted", None) and not (self.his(typed) or window.typing()):
                 return f'Type "{whole(typed)}" where the cursor is in no box, so each letter can be a shortcut'
             typed = knobs.flat(typed)
             if do == "set" and page and at and at["role"] == "TreeItem":        # one that has nothing to open is pressed by it
@@ -1082,7 +1082,7 @@ class TerpPilot:
             r = window.read().cursor() if keys == "space" else None
             what = self.risk(dict(do="click", id=r["id"]), window) if r and r["id"] in window.rows else None
             if keys == "space" and not r and getattr(window, "fox", False):
-                return "Press space, and Firefox does not say on what"          # it tells where the cursor is only while it is in front
+                return "Press space, and Firefox does not say on what"          # where the cursor was before somebody asked it for the first time, it never tells
             if what or not window.blind:
                 return what
         if self.typed and not disguise.left(self.steps, True) and (disguise.since(self.steps)[1] or {}).get("do") != "set":
@@ -3095,7 +3095,7 @@ class TerpPilot:
                     break
             else:
                 well = not (way["shows"] and self.shows(page, shows())) and not self.no
-                if well and fills and last and last[0] and not (self.kept and self.kept.state == "yes") and not any(now > had for now, had in zip(times(), last[1])):       # it said all that before already, and nothing came to it. The brain could not tell either, and might save it twice
+                if well and fills and last and last[0] and not (self.kept and self.kept.state == "yes") and not until(lambda: any(now > had for now, had in zip(times(), last[1])), .4):       # it said all that before already, and nothing came to it. The brain could not tell either, and might save it twice
                     return end("unproven", f"I pressed {ran[-1][:60]}, but the window says the same as before, so I cannot tell whether it worked.", quick=False)
                 if well and self.kept and self.unsaved(shows()):
                     return end("unproven", self.kept.say(), quick=False)

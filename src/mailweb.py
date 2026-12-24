@@ -444,9 +444,7 @@ class Mailweb:
     def editor(window):
         """The box for a mail: the one with more than one line."""
         boxes = [r for r in window.body if r["role"] in ("Edit", "ComboBox", "Document") and r["web"]]
-        high = window.fox and 60 * (page.u.GetDpiForWindow(page.w.HWND(window.at["window_id"])) or 96) / 96
-        many = (lambda r: r is not boxes[0] and r["at"][3] - r["at"][1] > high) if high else window.lines       # Firefox does not say it: there it is a high one, and never the first on the page, which is the one to search in
-        return next((r for r in reversed(boxes) if r["role"] != "ComboBox" and not r.get("is_password") and many(r)), None)
+        return next((r for r in reversed(boxes) if r["role"] != "ComboBox" and not r.get("is_password") and window.lines(r)), None)
 
     def of_another(self, window, box):
         """Does this empty box belong to a mail to somebody else? A new mail has a line for its subject over it. In an answer there is none, or it says "Re:" and the subject of the open mail."""

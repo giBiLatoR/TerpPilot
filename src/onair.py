@@ -534,6 +534,8 @@ class Onair:
                 got = self.seen(c[3].at["window_id"], c[1])
             except (Trouble, comtypes.COMError):
                 continue
+            if not got and c[1] == "youtube" and page.fox(c[3].at["window_id"]):
+                raise Trouble("Firefox does not say who wrote what in YouTube's chat, so I cannot work with it there. Open the chat in Chrome or Edge")
             if got or c[0]:
                 return c, got
         raise Trouble("your chat is not showing in any window. Open it in a window of its own, it may lie behind the game")

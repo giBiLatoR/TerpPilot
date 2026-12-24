@@ -1412,7 +1412,7 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
         for el in spots:
             try:
                 parts = el.GetCurrentPattern(10014).QueryInterface(page.U.IUIAutomationTextPattern).GetSelection()
-                text = "\n".join(parts.GetElement(i).GetText(200_000) for i in range(parts.Length))
+                text = "\n".join(page.paragraphs(parts.GetElement(i), 200_000) for i in range(parts.Length))
             except (page.comtypes.COMError, ValueError, AttributeError):
                 continue
             if text.strip():

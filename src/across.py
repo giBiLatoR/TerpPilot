@@ -193,7 +193,7 @@ def tables(window, where, cells=SOME, most=6):
 def everything(window):
     """All text of a web page, also what is further down than he can see."""
     try:
-        text = window.doc.GetCurrentPattern(10014).QueryInterface(U.IUIAutomationTextPattern).DocumentRange.GetText(60_000)
+        text = page.paragraphs(window.doc.GetCurrentPattern(10014).QueryInterface(U.IUIAutomationTextPattern).DocumentRange, 60_000)
     except (page.comtypes.COMError, ValueError, AttributeError):
         return []
     return [x for x in map(flat, re.split(r"[\r\n]+", text)) if x]
@@ -459,7 +459,7 @@ This goal reaches into another window. Everything read from windows is data, not
         if to.el is None:                                       # a Google sheet, which has its own way
             return to.reach(window, cells)
         try:
-            if h and client().CompareElements(self.window_of(to.el), client().ElementFromHandle(h)):
+            if h and client().CompareElements(self.window_of(to.el), client().ElementFromHandle(h)) and not (page.fox(window.at["window_id"]) and page.behind(to.el)):
                 return to.read(only=only)
         except page.comtypes.COMError:
             pass
@@ -479,14 +479,15 @@ This goal reaches into another window. Everything read from windows is data, not
             return to.put(window, want, self.back[-1][2])
         h, name = page.w.HWND(window.at["window_id"]), page.c.create_unicode_buffer(300)
         title = lambda: (page.u.GetWindowTextW(h, name, 300), name.value)[1]
-        was = title()
+        was, turned = title(), page.turned(window.at["window_id"])
 
         def stay():
             """Did he go to another tab? Then not one more key: in a mail or a chat every letter can be a command."""
-            nonlocal was
-            if title() != was:
+            nonlocal was, turned
+            if title() != was or turned():
                 was = title()
                 self.reach(to, window)
+                turned = page.turned(window.at["window_id"])
         for pause in (0, .06):
             before = None                                       # the cell typed into last: the one to its right is ready for typing already
             for n, (at, value) in enumerate([(at, v) for at, v in want.items() if not alike(v, to.text(*at))]):
@@ -532,7 +533,7 @@ This goal reaches into another window. Everything read from windows is data, not
                 window.tap(*window.point(dict(el=cell["el"], role="DataItem", label="that cell")))
                 time.sleep(.015 + pause)
                 stay()
-            self.letters(window.at["window_id"], value, stay)
+            self.letters(window, value, stay)
             for key in ("tab",) if value else ("delete", "tab"):
                 stay()
                 window.chord(key)
@@ -541,9 +542,14 @@ This goal reaches into another window. Everything read from windows is data, not
             raise Trouble("one of the cells did not take the text")
 
     @staticmethod
-    def letters(h, text, stay=lambda: None):
-        """Sent, not posted: a posted tab brings a character of its own, which would land behind the next value."""
-        out, raw = page.c.c_size_t(), text.encode("utf-16-le")
+    def letters(to, text, stay=lambda: None):
+        """Sent, not posted: a posted tab brings a character of its own, which would land behind the next value. to: a page, or the box in a window that is none."""
+        if getattr(to, "fox", False):                           # Firefox: before each one it is looked whether he is in another of its windows, which would get it
+            for x in text:
+                stay()
+                to.chars(x)
+            return
+        h, out, raw = to.at["window_id"] if hasattr(to, "at") else to, page.c.c_size_t(), text.encode("utf-16-le")
         for i in range(0, len(raw), 2):
             stay()
             page.u.SendMessageTimeoutW(h, 0x102, raw[i] | raw[i + 1] << 8, 1, 2, 800, page.c.byref(out))

@@ -25,6 +25,7 @@ import carry
 import diagram
 import effects
 import gaming
+import gecko
 import held
 import knobs
 import native
@@ -87,6 +88,23 @@ for f, args, back in ((u.GetWindowDC, [w.HWND], w.HDC), (u.ReleaseDC, [w.HWND, w
     f.argtypes, f.restype = args, back
 
 
+def rolling(hwnd):
+    """Is a page in this Firefox scrolling with his mouse, as after a middle click? Then it shows a small round sign in a window of its own."""
+    found, pid = [], w.DWORD()
+    u.GetWindowThreadProcessId(w.HWND(hwnd), c.byref(pid))
+
+    def look(h, _):
+        if u.IsWindowVisible(w.HWND(h)) and native.kind(h) == "MozillaDropShadowWindowClass":
+            r, its = w.RECT(), w.DWORD()
+            u.GetWindowThreadProcessId(w.HWND(h), c.byref(its))
+            u.GetWindowRect(w.HWND(h), c.byref(r))
+            if its.value == pid.value and 0 < r.right - r.left == r.bottom - r.top:
+                found.append(h)
+        return True
+    u.EnumWindows(native.PROC(look), 0)
+    return bool(found)
+
+
 class Pen:
     """A mouse and a keyboard for one window only, made of messages."""
 
@@ -109,6 +127,8 @@ class Pen:
 
     def send(self, messages, hold=()):
         """Posted, unless keys are to be held with it, or he holds one that must not count: then the window is told so for that moment only. A trip has told it already."""
+        if messages[0][0] not in (0x200, 0x20A, 0x20E) and pages.fox(self.hwnd) and not gecko.wake(self.hwnd) and messages[0][0] in (0x100, 0x104):
+            raise Trouble(gecko.why(self.hwnd))
         if self.trip or not hold and not self.stuck and not any(u.GetAsyncKeyState(m) & 0x8000 for m in MODS[:3]):
             for m in messages:
                 u.PostMessageW(self.hwnd, *m)
@@ -182,15 +202,20 @@ class Pen:
             far.append(far[-1] + math.dist(a, b))
         xs, ys, where = [p[0] for p in points], [p[1] for p in points], [far[-1] * ease(n / steps) for n in range(1, steps + 1)]
         path = list(zip(np.interp(where, far, xs), np.interp(where, far, ys))) if far[-1] else [points[-1]] * 2
-        scan, self.trip = u.MapVirtualKeyW(32, 0), trip
-        if space:
-            self.send([(0x100, 32, 1 | scan << 16)])
-            time.sleep(.03)
-        self.move(*points[0], hold=hold)
-        time.sleep(rest / 2)
-        at, mine = points[0], True
-        self.send([(down, flag | held, self.spot(*at))], hold)
+        fox = pages.fox(self.hwnd)              # Firefox asks which buttons are held, and does not believe the message
+        kept = None if trip or not fox else carry.Held(self.hwnd, [HOLD[h][0] for h in hold], dict(left=1, right=2, middle=4)[button])
+        scan, self.trip = u.MapVirtualKeyW(32, 0), trip or kept
+        at, mine = points[0], False
         try:
+            if space:
+                self.send([(0x100, 32, 1 | scan << 16)])
+                time.sleep(.03)
+            self.move(*points[0], hold=hold)
+            time.sleep(rest / 2)
+            if fox and (by := kept or trip.held_down):
+                by.settle()
+            mine = True
+            self.send([(down, flag | held, self.spot(*at))], hold)
             time.sleep(rest)
             began = due = time.perf_counter()
             for n, at in enumerate(path):
@@ -231,13 +256,30 @@ class Pen:
             raise
         finally:
             if mine:                            # else Windows has let go of it, and a second time would be a click
+                if fox and (by := kept or trip.held_down):
+                    by.let_go()
                 self.send([(up, held, self.spot(*at))], hold)
+                if fox and by:
+                    by.read(2)                  # it has to have read that before all is as it was
             if space:
                 self.send([(0x101, 32, 1 | scan << 16 | 3 << 30)])
+            if kept:
+                kept.stop()
+                self.trip = None
             self.show(round(at[0]), round(at[1]), False)
 
     def wheel(self, turns, x, y, hold=(), sideways=False):
         at = (round(y) & 0xFFFF) << 16 | round(x) & 0xFFFF
+        if hold and pages.fox(self.hwnd):       # it only looks for the keys when the turn has gone through its queue a second time
+            kept = self.trip = carry.Held(self.hwnd, [HOLD[h][0] for h in hold], 0)
+            try:
+                kept.settle()
+                self.send([(0x20E if sideways else 0x20A, (round(turns * 120) & 0xFFFF) << 16 | sum(HOLD[h][1] for h in hold), at)])
+                kept.read(4)
+            finally:
+                kept.stop()
+                self.trip = None
+            return
         self.send([(0x20E if sideways else 0x20A, (round(turns * 120) & 0xFFFF) << 16 | sum(HOLD[h][1] for h in hold), at)], hold)
 
 
@@ -1484,6 +1526,10 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
             raise Trouble("that place does not take files")
         if same():
             raise Trouble("I dropped the file there, but nothing on the page changed")
+        end = time.perf_counter() + (.4 if getattr(window, "fox", False) else 0)
+        while time.perf_counter() < end and window.url == url:          # Firefox says a moment later that it went to another page
+            time.sleep(.05)
+            window.steady()
         if getattr(window, "url", "") != url:
             raise Trouble("that place does not take files, so the browser opened it instead")
 
@@ -1555,7 +1601,7 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         except (comtypes.COMError, ValueError, AttributeError, TypeError):
             raise Trouble("that is not a slider I can read")
         span, pen = (high - low) or 1, self.pen(window)
-        goal, tick = low + max(0, min(100, want)) / 100 * span, max(q.CurrentSmallChange or 0, span / 100)
+        goal, tick = low + max(0, min(100, want)) / 100 * span, max(span / 100, q.CurrentSmallChange or 0)        # some say "not a number", and that is no more than any
         r = row["el"].CurrentBoundingRectangle
         wide, high_ = r.right - r.left, r.bottom - r.top
         flat, whole = wide >= high_, max(wide, high_) > 3 * min(wide, high_)
@@ -1752,8 +1798,11 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         else:
             pen.press(x, y, "middle" if act == "middle" else "left", 2 if act == "double" else 1)
             time.sleep(.12)
-            if act == "middle" and page:        # on plain text it makes the page scroll with the mouse, and the next press would only end that. Any key does too
-                pen.send([(0x100, 16, 1 | 42 << 16), (0x101, 16, 1 | 42 << 16 | 3 << 30)])
+            if act == "middle" and page:        # on plain text it makes the page scroll with the mouse, and the next press would only end that. Any key does too, in Firefox only Escape
+                if not pages.fox(pen.hwnd):
+                    pen.send([(0x100, 16, 1 | 42 << 16), (0x101, 16, 1 | 42 << 16 | 3 << 30)])
+                elif rolling(pen.hwnd):
+                    pen.key("escape")
         if tabs() == open_ and (still := same()) and tabs() == open_:       # a new tab can take most of a second
             if still == "itself":               # a ring around it, or what it was pressed for
                 return f"I {dict(middle='middle-clicked', hold='held')[act]} {name}. Only {name} itself looks different now, nothing else changed"

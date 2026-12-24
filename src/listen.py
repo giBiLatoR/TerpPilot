@@ -363,7 +363,7 @@ def whole(el, doc=None):
     """All the text of a page, or of one part of it, also what is further down."""
     try:
         text = (doc or el).GetCurrentPattern(10014).QueryInterface(U.IUIAutomationTextPattern)
-        return (text.RangeFromChild(el) if doc else text.DocumentRange).GetText(-1) or ""
+        return page.paragraphs(text.RangeFromChild(el) if doc else text.DocumentRange)
     except (comtypes.COMError, ValueError, AttributeError):
         return ""
 
@@ -679,8 +679,8 @@ More: jump in the video, read on or from a part.'''
                 if was:
                     press(was, lambda: True, 0)
                 if down is not None and abs((page.depth(window.doc) or 0) - down) > .5:
-                    window.doc.GetCurrentPattern(10004).QueryInterface(U.IUIAutomationScrollPattern).SetScrollPercent(-1, down)
-            except (page.Stop, comtypes.COMError, ValueError):
+                    page.scrolling(window.doc).SetScrollPercent(-1, down)
+            except (page.Stop, comtypes.COMError, ValueError, AttributeError):
                 pass
 
     def ask(self, text):
@@ -940,7 +940,7 @@ More: jump in the video, read on or from a part.'''
         if window is None or not hasattr(window, "tap"):
             return False
         u.GetWindowTextW(w.HWND(window.at["window_id"]), name, 300)
-        return re.search(r".\s-\sYouTube(?:\s-\s|$)", name.value) is not None
+        return re.search(r".\s-\sYouTube(?:\s[-—]\s|$)", name.value) is not None
 
     def quick(self, text, window):
         go, hit = lambda act, **more: dict(do="listen", act=act, **more), None

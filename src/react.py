@@ -400,7 +400,7 @@ class React:
         It does not tell what stands in a box, and that can be who gets it: a page with boxes is read anew every time. A sentence that moves may belong to another button now. Gives whether the old reading still held."""
         own, bare, hwnd = {words.plain(row.get("label")), ""}, lambda t: re.sub(r"\d+", "#", t), page.at["window_id"]
         spot = lambda kind, name, at: (at[0] // 60, at[1] // 60) if kind == 50020 and re.search(r"[^\W\d_]", name) else None
-        now = (tuple(pages.bubbles(hwnd)), bare(native.title(hwnd)), page.doc.GetCurrentPropertyValue(pages.VALUE) or "",
+        now = (tuple(x for x, _ in pages.bubbles(hwnd)), bare(native.title(hwnd)), page.doc.GetCurrentPropertyValue(pages.VALUE) or "",
                Counter((kind, bare(name), spot(kind, name, at)) for kind, name, at, _ in scene if not (pages.inside(at, row["at"]) and words.plain(name) in own)))
         holds = now == self.known and not any(r["role"] in ("Edit", "ComboBox") for r in page.body)
         if not holds:

@@ -761,7 +761,7 @@ def turn(page, r, value):
     goal = low + goal / 100 * (high - low) if share else goal
     if not low <= goal <= high:
         raise ValueError(f"this slider goes from {low:g} to {high:g}")
-    tick = q.CurrentSmallChange or 0
+    tick = max(0, q.CurrentSmallChange or 0)        # some say "not a number"
     there = lambda: abs(q.CurrentValue - goal) <= tick / 2 + 1e-9
     try:
         q.SetValue(goal)
@@ -811,7 +811,10 @@ def choose(page, r, value):
 
     def shut():
         if opened():
-            p.Collapse()
+            try:
+                p.Collapse()
+            except COMError:                        # it has closed by itself in the meantime, and Firefox calls that a mistake
+                pass
             if not until(lambda: not opened(), .25):
                 page.tap(*page.point(r))            # one that the page has made may only listen to a press
                 until(lambda: not opened(), .4)
@@ -826,11 +829,7 @@ def choose(page, r, value):
         p.Expand() if p and not opened() else page.tap(*page.point(r))
 
     def options():
-        kids = elements(r["el"], 50007)
-        if not kids and page.fox:                   # Firefox shows them in a part of its own, which stays there with the old ones when it is closed
-            import gecko
-            box = gecko.called(a, a.ElementFromHandle(page.at["window_id"]), "ContentSelectDropdownPopup")
-            kids = elements(box, 50007) if box and not box.CurrentIsOffscreen and opened() else []
+        kids = elements(r["el"], 50007) or ([] if typed or not opened() else page.dropped())
         return [(e.CurrentName or "", e) for e in kids] if kids else [(x["label"], x) for x in page.steady().body if x["id"] not in had and x["role"] in ("ListItem", "MenuItem", "TreeItem", "RadioButton")]
     got, end = [], time.perf_counter() + (.7 if typed else 1.2)
     while time.perf_counter() < end:                # a long list comes in pieces: it is there when two looks agree
@@ -868,7 +867,7 @@ def choose(page, r, value):
             hit = next((x for x in page.body if x["id"] not in had and x["label"] == name), hit)
         page.tap(*page.point(hit))
     else:
-        pick = pattern(hit, 10010, U.IUIAutomationSelectionItemPattern)
+        pick = not page.fox and pattern(hit, 10010, U.IUIAutomationSelectionItemPattern)        # in Firefox that only marks it
         pick.Select() if pick else invoke(hit)
     done = lambda: flat(name) in (flat(page.value_of(r)), flat(r["el"].CurrentName)) or flat(name) in flat(r["el"].CurrentName)
     if not until(done, 1):
@@ -891,8 +890,8 @@ def parts_of(page, r, spins=None):
             groups.append([])
         groups[-1].append(x)
     row = next((g for g in groups if r["role"] == "Edit" or any(x["id"] == r["id"] for x in g)), [])
-    out, tops_ = [], []
-    for x in row:
+    out, tops_ = [(x["part"], x) for x in row if "part" in x], []
+    for x in [] if out else row:
         q = pattern(x["el"], 10003, uia()[1].IUIAutomationRangeValuePattern)
         tops_.append(q.CurrentMaximum if q else 0)
     for n, (x, most) in enumerate(zip(row, tops_)):
@@ -904,8 +903,14 @@ def parts_of(page, r, spins=None):
     return out if len(out) > 1 and all(kinds) and len(set(kinds)) == len(kinds) else []
 
 
+MORNING = re.compile(r"a|오전|上午|午前|ص|π|पूर्व", re.I)        # AM, where the clock has twelve hours
+
+
 def field(page, x):
     """The number in one field of such a box, also where it is written as December or in another language: AM is 1 and PM is 2. None while it is empty."""
+    if "part" in x:                                 # Firefox gives no numbers, only what stands there
+        now = page.value_of(x)
+        return (1 if MORNING.match(now) else 2) if x["part"] == "pm" and re.search(r"\w", now) else int(now) if now.isdecimal() else None
     q = page.value_of(x) != "0" and pattern(x["el"], 10003, uia()[1].IUIAutomationRangeValuePattern)       # a filled one shows 00
     return int(q.CurrentValue) if q else None
 
@@ -953,7 +958,7 @@ def fill(page, r, fields, value):
         if not right():
             page.tap(*page.point(x))
             time.sleep(.05)
-            page.key("up") if kind == "pm" else page.chars(f"{goal:0{4 if kind == 'y' else 2}d}")       # no letter means PM in every language, but there are only two
+            page.key("up") if kind == "pm" else page.digits(f"{goal:0{4 if kind == 'y' else 2}d}")       # no letter means PM in every language, but there are only two
             if not until(right, .5) and not (kind == "pm" and (page.key("up"), until(right, .5))[1]):
                 raise ValueError(f"{x['label']!r} shows {page.value_of(x)!r}, not {'PM' if goal == 2 else 'AM' if kind == 'pm' else goal}")
     return True

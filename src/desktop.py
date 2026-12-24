@@ -310,10 +310,10 @@ class Desktop:
                         return made             # it is open, and that is all there is to know
                     except Stop:
                         pass
+                    if made.failed:             # first: Firefox shows its own page for that under the address that was asked for
+                        raise Stop(f"{parts.hostname} did not load")
                     if made.url.startswith("http") and (len(made.body) > 1 or not stay):
                         return made.settle(1.2) if stay else made
-                    if made.url.startswith(page.ERRORS):
-                        raise Stop(f"{parts.hostname} did not load")
                     time.sleep(.08)
                 raise Stop(f"{parts.hostname} is taking too long to load")
         raise Stop("the browser did not open a new tab")

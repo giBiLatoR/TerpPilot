@@ -512,7 +512,7 @@ def full(window, row):
     if row.get("plain"):
         import page
         try:
-            return page.clean(row["el"].GetCurrentPattern(10014).QueryInterface(page.U.IUIAutomationTextPattern).DocumentRange.GetText(-1))
+            return page.clean(page.paragraphs(row["el"].GetCurrentPattern(10014).QueryInterface(page.U.IUIAutomationTextPattern).DocumentRange))
         except (page.comtypes.COMError, ValueError, AttributeError):
             pass
     return window.value_of(row) if hasattr(window, "tap") else str(row.get("value") or "")

@@ -183,7 +183,7 @@ class Tunes:
             for t in pages.tabs(x["window_id"]):
                 mine = bool(last and last.on == name and last.tab == (x["window_id"], t["id"]))
                 if mine or rule.search(t["label"]):
-                    found.append((not mine, not pages.makes_sound(t["el"].CachedName or ""), len(found), x, t))
+                    found.append((not mine, not pages.makes_sound(t["el"]), len(found), x, t))
         return min(found, key=lambda f: f[:3])[3:] if found else None
 
     def browsers(self):
@@ -466,7 +466,7 @@ class Spot:
                 page.visit(address)
                 return page
             except Stop:                        # without the internet, or on a site that hangs, once more does not help
-                if n == 2 or self.quit() or time.perf_counter() - t > 5 or page.url.startswith(pages.ERRORS) or n and not self.raised(page):
+                if n == 2 or self.quit() or time.perf_counter() - t > 5 or getattr(page, "failed", False) or n and not self.raised(page):
                     raise
 
     def raised(self, page):

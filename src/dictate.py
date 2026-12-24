@@ -373,7 +373,7 @@ class Box:
             return None
         try:
             if hwnd not in cls.bars:
-                found = page.field(hwnd, getattr(window, "fox", False))
+                found = page.field(hwnd)
                 if not found:
                     return None
                 cls.bars[hwnd] = found
@@ -430,7 +430,7 @@ class Box:
             r.MoveEndpointByUnit(0, 0, -2 * n)           # a new line counts as two in some
             if r.CompareEndpoints(0, words.DocumentRange, 0) < 0:
                 r.MoveEndpointByRange(0, words.DocumentRange, 0)
-            return r.GetText(-1).replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ").replace("\u200b", "")[-n:]
+            return page.paragraphs(r).replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ").replace("\u200b", "")[-n:]
         except Exception:
             return None
 

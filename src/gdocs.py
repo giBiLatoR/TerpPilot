@@ -254,7 +254,13 @@ For a question about the text use page."""
             new = showing()["id"]
             side.visit(url)
             end = time.perf_counter() + wait
-            while (found := got(side.steady())) is None:
+
+            def now():
+                try:
+                    return got(side.steady())
+                except comtypes.COMError:       # it shows the first sheet and then the one he means, and that came in between
+                    return None
+            while (found := now()) is None:
                 check()
                 if (showing() or {}).get("id") != new:
                     raise Trouble("another tab was opened meanwhile, so it was not read to the end")
@@ -431,13 +437,14 @@ For a question about the text use page."""
         name, bar = self.boxes(window)
         if not key or not name or not bar:
             raise Trouble("the cells cannot be reached. The bar with the formula may be hidden, or a box may lie over the sheet")
-        return dict(key=key, name=name, bar=bar, cells=None, title=title_of(window), was=says(name))
+        return dict(key=key, name=name, bar=bar, cells=None, title=title_of(window), turned=page.turned(window.at["window_id"]), was=says(name), left=None,
+                    late=.08 if window.fox else .04)        # how long the bar can still have the text of the cell before: some 30 ms in Firefox, 20 in Chrome on a busy PC
 
     def stay(self, window, on):
         """Is it still the same sheet that shows? If not, not one more key: in a mail or a chat every letter can be a command."""
         def same():
             try:
-                return title_of(window) == on["title"] and self.key(window.doc.GetCurrentPropertyValue(page.VALUE)) == on["key"]
+                return title_of(window) == on["title"] and not on["turned"]() and self.key(window.doc.GetCurrentPropertyValue(page.VALUE)) == on["key"]
             except comtypes.COMError:
                 return False
         if not undo.until(same, .3):                # a busy browser says nothing for a moment
@@ -465,9 +472,10 @@ For a question about the text use page."""
         if not undo.until(lambda: name["el"].CurrentHasKeyboardFocus, 1.5):
             raise Trouble("the box with the cell's name does not take the cursor")
         window.chord("ctrl+a")
-        Across.letters(window.at["window_id"], ref)
+        Across.letters(window, ref)
         if not undo.until(lambda: says(name) == ref, 1):        # any other name would be given to the cells instead
             back("the box with the cell's name did not take it")
+        on["left"] = says(on["bar"])
         window.chord("enter")
         if not undo.until(arrived, 1.5):
             back(f"there is no cell {ref} of its own in this sheet")
@@ -484,6 +492,8 @@ For a question about the text use page."""
         def away(at, key):
             """Leave a cell, so that what was typed into it is kept."""
             self.stay(window, on)
+            on["left"] = None
+            on["left"] = out[at] if isinstance(out.get(at), str) else self.shows(on) if window.fox else None
             window.chord(key)
             undo.until(lambda: says(on["name"]) != named(at), .3)
         try:
@@ -511,8 +521,9 @@ For a question about the text use page."""
     @staticmethod
     def shows(on, want=None):
         """What the bar says. It follows the cell within a few milliseconds, so it has to say the same twice. want: what should be there; it gets a little longer then."""
-        last, now, end = None, says(on["bar"]), time.perf_counter() + (.2 if want is None else .5)
-        while time.perf_counter() < end and (now != last or want is not None and not held(want, now)):
+        last, now, start = None, says(on["bar"]), time.perf_counter()
+        end, late = start + (.2 if want is None else .5), start + on.get("late", 0)         # the text of the cell before can still be there
+        while time.perf_counter() < end and (now != last or now == on.get("left") and time.perf_counter() < late or want is not None and not held(want, now)):
             time.sleep(.01)
             last, now = now, says(on["bar"])
         return now
@@ -528,7 +539,7 @@ For a question about the text use page."""
             raise Trouble(f"that is more than the {MOST} cells I type into in one go")
         if any(r["hint"] == "docs-access-level-indicator" for r in window.body):
             raise Trouble("this sheet is only there to be read")
-        h, now = window.at["window_id"], dict(was)
+        now = dict(was)
 
         def one(on, at, slow):
             seen = self.shows(on, now[at])
@@ -542,7 +553,7 @@ For a question about the text use page."""
             for n, line in enumerate(raw(want[at]).split("\n")):
                 if n:
                     window.chord("alt+enter")
-                Across.letters(h, line, lambda: self.stay(window, on))
+                Across.letters(window, line, lambda: self.stay(window, on))
             if slow:                                    # a sheet likes to finish a word from the cells above it: take that away again
                 time.sleep(.15)
                 window.chord("delete")
@@ -674,7 +685,7 @@ For a question about the text use page."""
             raise Trouble('at is "end" or "start"' if words(text).strip() else "there is no text to write")
         if "docs-file-menu" in hints and "docs-insert-menu" not in hints:
             raise Trouble("this document is only there to be read")
-        key, on = self.fits(window), dict(title=title_of(window), key=self.fits(window))
+        key, on = self.fits(window), dict(title=title_of(window), turned=page.turned(window.at["window_id"]), key=self.fits(window))
         before = self.whole(window)
         had = words(before.text).count(words(text))
         if self.loose and self.loose[:2] == (key, text) and had > self.loose[2]:      # typed a moment ago, and Google had not saved it yet
@@ -691,7 +702,7 @@ For a question about the text use page."""
             self.stay(window, on)
             if n or atend and before.lines:
                 window.chord("enter")
-            Across.letters(window.at["window_id"], part, lambda: self.stay(window, on))
+            Across.letters(window, part, lambda: self.stay(window, on))
             if re.search(r"(?:^|\s)@\S", part):              # that can open a list of people, and enter would put the first of them in
                 time.sleep(.3)
                 window.chord("escape")
