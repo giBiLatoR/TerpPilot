@@ -4,6 +4,7 @@ A short command becomes the English one: "abre YouTube" is "open YouTube", and f
 not in the file stays as it was said, and the brain understands it anyway. Stop, yes and no are never translated and never guessed:
 only the words in the file count. While the language is English every function here is over at once.
 """
+import copy
 import functools
 import re
 import time
@@ -252,17 +253,34 @@ class Words:
         self.refers = re.compile(rf"(?:{either(alone)})$|(?:.* )?(?:{either(within)})(?: |(?<=')|$)")
         self.here = re.compile(rf"(?:{either(d.get('here', []))})(?: |$)")
         self.brings = {name: re.compile(r"\b(?:" + "|".join(".*".join(re.escape(plain(b)) + r"\w*" * b.endswith("*") for b in x.split("...")) for x in d["brings"][name]) + r")\b") for name in d.get("brings", ())}
-        self.fixed, self.open = {}, []          # whole sentences, and those with something in them to fill in
-        for english, patterns in sorted(d["do"].items(), key=lambda x: self.own and not x[0].endswith(" scene")):         # "go to the scene {x}" before "go to {x}"
+        self.fixed, self.open = self.ready(d["do"], slots, self.own)
+        self.later = d.get("threads", {}), slots, {*d["the"], *(x.strip() for p in d.get("threads", {}).get("go to the {x} thread", ()) for y in re.findall(r"\[([^][]*)\]\{x\}", p) for x in y.split("|"))}
+
+    @functools.cached_property
+    def threads(self):
+        """The same with the sentences about his threads in T3 Code. They take a tenth of a second to get ready, so only whoever has threads waits for that. small: what can stand before a name, or begin it: "den Thread für Login", "La Liga"."""
+        own, (table, slots, small) = copy.copy(self), self.later
+        own.fixed, own.open, own.small = {}, [], small
+        try:
+            own.fixed, own.open = self.ready(table, slots)
+        except Exception as e:
+            WRONG.append(f"languages.toml: what is said about threads is left out, because of {e!r}"[:200])
+        return own
+
+    @staticmethod
+    def ready(table, slots, own=False):
+        fixed, opened = {}, []                  # whole sentences, and those with something in them to fill in
+        for english, patterns in sorted(table.items(), key=lambda x: own and not x[0].endswith(" scene")):         # "go to the scene {x}" before "go to {x}"
             ways = {}                           # what stands from the first gap on: all the ways to begin before it. One rule for them together, or five languages take eight seconds to get ready
             for p in sorted((p for pattern in patterns for p in spread(tidy(pattern))), key=len, reverse=True):         # "press the button {x}" before "press {x}"
                 bits = re.split(r"(\{\w+\})", " ".join(p.split()))
                 bits = [slots[b[1:-1]] if b[:1] == "{" else literal(b, i == 0, i == len(bits) - 1) for i, b in enumerate(bits)]
                 if len(bits) == 1:
-                    self.fixed.setdefault(plain(p), english)
+                    fixed.setdefault(plain(p), english)
                 else:
                     ways.setdefault("".join(bits[1:]), []).append(bits[0])
-            self.open += [(Late(f"(?:{'|'.join(fronts)}){rest}"), english) for rest, fronts in (sorted(ways.items(), key=lambda x: -len(x[0])) if self.own else ways.items())]         # what stands behind a gap first, or the gap takes it
+            opened += [(Late(f"(?:{'|'.join(fronts)}){rest}"), english) for rest, fronts in (sorted(ways.items(), key=lambda x: -len(x[0])) if own else ways.items())]         # what stands behind a gap first, or the gap takes it
+        return fixed, opened
 
     def peel(self, said):
         """Without the politeness around it, and how much of that was in front."""
@@ -417,6 +435,10 @@ class Words:
 
     def pieces(self, text):
         """One request after the other, each in English if it is a command here, and whether it is."""
+        return [(d or p.strip(" ,;"), bool(d)) for p in self.cut(text) for d in [self.command(p)]]
+
+    def cut(self, text):
+        """The same in his own words."""
         out = []
         for part in ENDS.split(tidy(text).strip()):
             said, where = flat(part)
@@ -431,8 +453,7 @@ class Words:
             halves = next(((x, y) for m in self.join.finditer(said, at) if at < m.start() and m.end() < len(said)
                            for x, y in [(part[where[at]:where[m.start()]], part[where[m.end()]:])] if self.command(x) and self.command(y)), None) if len(left) <= 1000 and not self.command(left) else None
             out += halves or [left]
-        done = [self.command(p) for p in out]
-        return [(d or p.strip(" ,;"), bool(d)) for d, p in zip(done, out)]
+        return out
 
 
 def spread(pattern):
@@ -518,6 +539,26 @@ def en(text):
         return text
     got = turned(code, text)
     return " and ".join(p for p, _ in got) if got and all(ok for _, ok in got) else text
+
+
+def with_threads():
+    """He has threads in T3 Code: made ready now, not with the first sentence about them."""
+    for c in list(ALL) if pick == "any" else [code] if code != "en" else ():
+        known(c).threads
+
+
+def about_threads(piece, whole):
+    """(the English command, his own words, the small words that can stand before a name) if this piece of what he said is about his threads in T3 Code, or nothing. "Abre el hilo invisible" can be a film as well, so it is asked only where a thread can be meant."""
+    if code == "en" or not known(code).later[0]:
+        return None
+    import reflex
+    end = 0
+    for p, (d, _) in zip(known(code).cut(whole), turned(code, whole)):
+        at = tidy(whole).find(p, end)           # with his own apostrophes: tidy() puts one sign in the place of another. Behind the piece before it, which can have the same words in it
+        end = max(end, at + len(p))
+        if reflex.smooth(d) == reflex.smooth(piece):
+            return (done.lower(), unicodedata.normalize("NFC", whole)[at:at + len(p)] if at >= 0 else p, known(code).threads.small) if (done := known(code).threads.command(p)) else None
+    return None
 
 
 def finished(text):

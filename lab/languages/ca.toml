@@ -21,6 +21,7 @@ ordinary = ["Següent", "Continua", "Enrere", "Endavant", "Cancel·la", "D'acord
     "Restableix el zoom", "Restableix els filtres", "Fes clic", "Fes una pregunta", "Fes una captura", "Elements enviats", "Enviats", "Enviaments", "Esborranys", "Elements suprimits", "Compartit amb mi", "Compres", "Respostes", "Publicacions", "Inicia la sessió", "Configuració", "Preferits", "Mostra'n més", "Descarrega", "Puja un fitxer", "Imprimeix", "Ajuda", "Ofertes", "Licitacions", "Canvis", "Neteja els filtres", "Instal·lacions", "Copia l'enllaç", "Clau privada", "Subscripcions", "Llista de la compra", "Afegeix a la llista de la compra", "Historial de compres", "Elimina el filtre", "Elimina els filtres", "Esborra els filtres", "Esborra la cerca", "Com enviar un paquet", "Com pagar", "Com comprar", "Pendent d'enviar", "Apaga el micròfon", "Desactiva el so", "Apaga la càmera", "Desactiva el micròfon", "Fixat", "Desfixa", "Desbloqueja", "Reenviats", "Seguiment de l'enviament", "Adreça d'enviament", "Despeses d'enviament", "Cancel.la", "Anul·la", "Cancel·lar", "Tancar", "Tramitació", "Presentacions", "Presentació", "Formularis", "Contractes", "Renovacions", "Deixa un comentari", "Surt de la pantalla completa", "Desfés"]
 
 [said]
+"Mostra'm els meus agents" = ["show my agents"]
 "Pots obrir YouTube, si us plau?" = ["open YouTube"]
 "Que em pots obrir YouTube?" = ["open YouTube"]
 "Obre'm YouTube, sisplau" = ["open YouTube"]

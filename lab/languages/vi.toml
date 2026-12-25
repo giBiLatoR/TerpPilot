@@ -19,6 +19,7 @@ quiet = ["Cảm ơn các bạn đã xem video.", "Cảm ơn các bạn đã theo
 spoken = ["Cảm ơn Lan vì món quà hôm qua", "Phụ đề tiếng Việt", "Bật phụ đề", "Đăng ký kênh này cho tôi", "Hẹn gặp lại ở văn phòng"]
 
 [said]          # an empty list: the brain gets every word as it was said
+"Hiện các agent của tôi" = ["show my agents"]
 "Bạn mở YouTube giúp mình với." = ["open YouTube"]
 "Mở YouTube đi." = ["open YouTube"]
 "Mở YouTube lên nhé" = ["open YouTube"]
