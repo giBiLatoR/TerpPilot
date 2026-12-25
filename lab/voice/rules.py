@@ -1549,6 +1549,13 @@ def a_project_of_t3_code_that_he_did_not_name_is_shown_first():      # the model
         return False
     return "weather notes" in shown(said, "weather notes") and not shown(said, "lamp-shop") and not shown(said.replace("t3 code", "t3 code in the weather notes project"), "weather notes") and "lamp-shop" in shown(said.replace("t3 code", "t3 code in the weather notes project"), "lamp-shop")
 
+def a_message_that_speaks_of_a_pull_request_is_shown_first():     # one that is only called "Fix 133" need not be the one that has pull request 133, and a number can be heard wrongly
+    import agents
+    a = agents.Agents.__new__(agents.Agents); rows = [dict(app="t3", id="a", title="Firefox menu", linked=[140]), dict(app="t3", id="b", title="Fix 133", linked=[]), dict(app="t3", id="c", title="Login page", linked=[133])]
+    a.host, a.hub, a.known = Fake(said=""), {"t3": Fake(list=lambda limit: rows)}, []
+    def direct(said, n, text="Run the tests."): a.host.said = said; return a.addressed(rows[n], text)
+    return direct("tell the firefox menu thread to run the tests", 0) and direct("tell the firefox menu thread to use two workers", 0, "Use two workers.") and not any(direct(*x) for x in (("tell the firefox menu thread to rebase pr 140", 0, "Rebase PR 140."), ("tell the firefox menu thread to review it", 0, "Review PR 133."), ("tell the firefox menu thread to review https://example.com/a/b/pull/7", 0, "Review https://example.com/a/b/pull/7"), ("tell the firefox menu thread for pr one to run the tests", 0, "Run the tests for PR 1."), ("tell the 133 thread to run the tests", 1), ("tell the one thirty three thread to run the tests", 1), ("tell the firefox menu thread for pr 133 to run the tests", 0), ("ask the firefox menu thread for pr 133 if it is ready", 0, "Is PR 133 ready?")))
+
 bad = 0
 came = {}
 CALLS = (swallowed_answer_is_told_again, heard_answer_is_not_told_again, question_after_an_order_is_what_runs, words_after_a_pause_do_not_run_the_first_ones_again, order_is_pressed_once_with_the_real_planner, cancel_reaches_the_real_planner, new_order_ends_the_old_one, cancel_and_the_new_order_in_two_breaths, order_without_a_cancel_waits_its_turn)
@@ -1559,6 +1566,7 @@ TESTS += (closing_many_windows_asks_once_with_all_of_them, one_yes_for_a_key_pre
 TESTS += (shift_does_not_change_what_a_key_presses, enter_in_a_search_box_asks_in_no_language, keys_ask_under_any_name, a_click_counts_for_its_own_card,)
 assert HALF in ("", "paint", "talk", "talk1", "talk2"), HALF
 TESTS += (a_page_in_a_usual_window_sends_with_enter,)
+TESTS += (a_message_that_speaks_of_a_pull_request_is_shown_first,)
 TESTS += (a_first_part_never_needs_a_yes, a_project_of_t3_code_that_he_did_not_name_is_shown_first)
 TESTS += (dictation_opens_once, dictation_passed_on_in_pieces, dictation_cannot_answer)
 TESTS = [f for f in TESTS if not HALF or ("Paint" in f.__code__.co_names) == (HALF == "paint")]
