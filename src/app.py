@@ -2535,10 +2535,11 @@ class Session:
             return f"Should I {what[0].lower() + what[1:]}?"
         return f"{what}{': ' + below(item) if item else ''}. Should I?"
 
-    def approve(self, what, chosen="", who="", many=()):
+    def approve(self, what, chosen="", who="", many=(), still=None):
         """Blocks the job until the user says or clicks yes. Anything unclear, late or missing is a no.
         Work in the background may ask as well, so one question waits for the one before it. who: the other program that wants it.
-        many: a list this one yes is for. All of it is on the card, the first few are said."""
+        many: a list this one yes is for. All of it is on the card, the first few are said.
+        still: may he see it yet? Asked when it is its turn, because the question before it can take a while."""
         while not self.asking.acquire(timeout=.2):
             if door.left():
                 return False
@@ -2546,7 +2547,7 @@ class Session:
             if p and p.get("lent"):                 # that one can wait, and is open somewhere else as well
                 self.answer(False, "later", p)
         try:
-            return not door.left() and self.ask_him(what, chosen, who or getattr(extras.ASKING, "who", ""), many, own=who.startswith("The add-on ")) and not door.left()       # a step that nobody waits for any more gets no yes
+            return not door.left() and (not still or still()) and self.ask_him(what, chosen, who or getattr(extras.ASKING, "who", ""), many, own=who.startswith("The add-on ")) and not door.left()       # a step that nobody waits for any more gets no yes
         finally:
             self.asking.release()
 

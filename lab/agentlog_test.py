@@ -46,7 +46,7 @@ def apps():
     check("it is still at work", t["live"] and t["ms"] is None); t = until(lambda: (x := turn("Codex/x1"))["answer"] and not x["live"] and x, 12); check("its answer and how long it took", t and "All **three** passed" in t["answer"] and t["ms"] > 300 and not t["live"], t)
     a.serve(dict(do="agent", act="send", to="Codex", text="Thank you"), None); t = turn("Codex/x1"); check("a message without a question is over at once, and the newest stands first", t["sent"][0]["text"].endswith("Thank you") and not t["live"] and len(BOOK.view("Codex/x1")["turns"]) == 2, t)
     a, h, app_ = made("read me the news", yes=True)
-    def approve(what, item=""): h.asked.append(what); agentlog.answered(what, item, True, "click"); return True
+    def approve(what, item="", still=None): h.asked.append(what); agentlog.answered(what, item, True, "click"); return True
     h.approve = approve; a.serve(dict(do="agent", act="ask", to="Research", text="Look up the weather"), None); t = turn("Grok Bot/g1"); check("he was asked first: the question and his click stand there", h.asked and [x["by"] for x in t["asked"]] == ["You clicked yes"] and "Look up the weather" in flat(t["asked"]), t)
     a, h, app_ = made("message claude about the video captions"); app_["claude"].rows = [("c5", "Old notes", "idle", 700, "closed")]
     try: a.serve(dict(do="agent", act="send", to="Old notes in Claude", text="Hello there"), None)
