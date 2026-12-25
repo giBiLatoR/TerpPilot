@@ -1,0 +1,47 @@
+name: a close look
+on:
+  push:
+    branches: [fox-look]
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  CUDA_VISIBLE_DEVICES: '-1'
+  CUA_TELEMETRY_ENABLED: 'false'
+  CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false'
+  TERPPILOT_BROWSER: firefox
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [as-it-is, large]
+        again: [1, 2]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install TerpPilot without a model
+        shell: cmd
+        timeout-minutes: 15
+        run: |
+          mkdir data 2>nul
+          (echo [brain]& echo use = "local"& echo address = "http://127.0.0.1:9/v1"& echo model = "script"& echo [voice]& echo use = "none"& echo [ears]& echo use = "off") > data\setup.toml
+          call install.cmd -Keep -Yes
+          if not exist .venv\Scripts\python.exe exit /b 1
+          .venv\Scripts\python -m pip install -q -r lab\requirements.txt
+      - if: matrix.size == 'large'
+        shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2; exit 0
+      - shell: cmd
+        run: |
+          set TERPPILOT_LAB=look1
+          .venv\Scripts\python -u lab\aside.py lab\firefox_test.py > one.txt 2>&1
+          type one.txt
+          taskkill /F /IM firefox.exe >nul 2>&1
+          set TERPPILOT_LAB=look2
+          .venv\Scripts\python -u lab\aside.py lab\across_test.py > two.txt 2>&1
+          type two.txt
+          exit /b 0
