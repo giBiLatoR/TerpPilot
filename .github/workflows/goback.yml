@@ -1,0 +1,32 @@
+name: goback
+on:
+  push:
+    branches: [explorer-back]
+permissions:
+  contents: read
+jobs:
+  goback:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install TerpPilot without a model
+        shell: cmd
+        timeout-minutes: 15
+        run: |
+          mkdir data 2>nul
+          (echo [brain]& echo use = "local"& echo address = "http://127.0.0.1:9/v1"& echo model = "script"& echo [voice]& echo use = "none"& echo [ears]& echo use = "off") > data\setup.toml
+          call install.cmd -Keep -Yes
+          if not exist .venv\Scripts\python.exe exit /b 1
+          exit /b 0
+      - run: .venv\Scripts\python -u lab\goback.py
+        env:
+          PYTHONIOENCODING: utf-8
