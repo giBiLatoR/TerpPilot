@@ -30,7 +30,7 @@ class Host:
     def know(self, x): self.known.append(x)
     def log(self, kind, **d): self.logged.append(dict(d, kind=kind))
     def shell(self, do, **d): self.pushed.append(dict(d, shell=do))
-    def approve(self, what, item=""): self.asked.append(what); return self.yes
+    def approve(self, what, item="", still=None): self.asked.append(what); return self.yes
 
 
 class App(Adapter):
@@ -447,7 +447,7 @@ def chief():
     a.close()
     def lets_go(a, h):
         hours(a, h)
-        h.approve = lambda what, item="": "does not go out" in a.serve(dict(do="agent", act="drop"))        # "stop", and a yes behind it
+        h.approve = lambda what, item="", still=None: "does not go out" in a.serve(dict(do="agent", act="drop"))        # "stop", and a yes behind it
     a, h, app, asked = late("tell Claude the tests passed", "Claude", "The tests passed", lets_go)
     assert not app.sent and not a.kept
     a.close()
