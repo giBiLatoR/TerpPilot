@@ -23,8 +23,6 @@ class Roll:
         if self.on and way == self.way:
             return
         self.stop()
-        if page.fox:                            # there the wheel turns what lies under his own pointer, and the page never says that it is at its end
-            raise RuntimeError("in Firefox I cannot keep a page scrolling by itself yet. Say scroll down, as often as you like")
         if not page.doc:
             page.steady()
         box = page.doc.CurrentBoundingRectangle if page.doc else None
@@ -57,7 +55,7 @@ class Roll:
         import page as pages
         hwnd = page.at["window_id"]
         shown = lambda: next((t["id"] for t in pages.tabs(hwnd) if t["selected"]), None)
-        tab, begun = shown(), time.perf_counter()
+        tab, gone, begun = shown(), pages.turned(hwnd), time.perf_counter()
         last, owed, looked, ended = begun, 0.0, begun, None
 
         def place():
@@ -72,7 +70,7 @@ class Roll:
 
         def why_not(now):                       # he went to another tab, or the page is over: then this is done
             nonlocal ended
-            if not u.IsWindow(w.HWND(hwnd)) or u.IsIconic(w.HWND(hwnd)) or shown() != tab:
+            if not u.IsWindow(w.HWND(hwnd)) or u.IsIconic(w.HWND(hwnd)) or shown() != tab or gone():
                 return "the page is no longer showing"
             if now - begun > LONGEST:
                 return "it has been going for twenty minutes"
@@ -89,6 +87,8 @@ class Roll:
                     self.on = False
                     return self.over(why)
                 with contextlib.suppress(pages.comtypes.COMError, AttributeError):              # a window can have come over it meanwhile, or this one was moved
+                    if pages.fox(hwnd):
+                        pages.gecko.rouse(hwnd, page.doc, 0)        # covered completely, it would fall asleep on the way
                     spot = place()
             if (u.GetAsyncKeyState(0x11) | u.GetAsyncKeyState(0x10)) & 0x8000:
                 continue                        # with ctrl the wheel zooms, with shift it goes sideways; he is pressing one of them

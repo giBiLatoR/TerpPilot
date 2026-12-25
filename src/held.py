@@ -48,8 +48,11 @@ class Held:
         except Exception as e:                  # whoever waits for it says so
             self.wrong = e
         finally:
-            for m in self.up:
-                u.PostMessageW(self.hwnd, *m)
+            try:
+                self.send(self.up)              # the same way as the press: Firefox has to find the button up when it hears of it
+            except Exception:
+                for m in self.up:
+                    u.PostMessageW(self.hwnd, *m)
             self.pressed.set()
             self.end.set()
             try:
