@@ -10,8 +10,12 @@ The programs behind the brains are stand-ins that speak their protocol, each a p
 """
 import json, os, shutil, sys, tempfile, threading, time
 from pathlib import Path
-from types import SimpleNamespace as Fake
+from types import SimpleNamespace
 sys.stdout.reconfigure(encoding="utf-8")
+
+
+class Fake(SimpleNamespace):
+    def had_stop(self): return self.quit()        # what a page asks when a text begins
 
 
 def answer(text):
