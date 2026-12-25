@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path[:0] = [ROOT, LAB]
-import agents, agents_test, privacy, reflex, words                              # noqa: E402
+import agents, agents_test, privacy, reflex, tongue, words                              # noqa: E402
 import agent_connect.adapters.t3 as T                                           # noqa: E402
 from agent_connect.core import DONE, IDLE, NEEDS_YOU, WORKING, ConnectError, NotOpen      # noqa: E402
 from agent_connect.hub import Hub                                               # noqa: E402
@@ -457,7 +457,14 @@ def last_hour():
     finally: privacy.names.hides = hides; a.look()
 
 
+def ready():
+    """He speaks German and has threads in T3 Code: the first look at them makes the sentences about them ready."""
+    tongue.known.cache_clear(); tongue.use("de")
+    try: check("before it they are not", "threads" not in vars(tongue.known("de"))); a, *_ = made(); check("and with the first look they are", "threads" in vars(tongue.known("de")))
+    finally: tongue.use("en")
+
+
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server); PORT = server.server_address[1]; threading.Thread(target=server.serve_forever, daemon=True).start(); home(PORT)
-    connection(); places(); there(); stands(); sends(); meanwhile(); by_name(); last_hour(); whole_titles()
+    connection(); places(); there(); stands(); sends(); meanwhile(); by_name(); last_hour(); whole_titles(); ready()
     print("t3: " + (f"{len(BAD)} bad: {BAD}" if BAD else "all good") + f", after {time.time() - START:.0f} s"); sys.stdout.flush(); os._exit(bool(BAD))
