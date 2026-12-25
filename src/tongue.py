@@ -4,6 +4,7 @@ A short command becomes the English one: "abre YouTube" is "open YouTube", and f
 not in the file stays as it was said, and the brain understands it anyway. Stop, yes and no are never translated and never guessed:
 only the words in the file count. While the language is English every function here is over at once.
 """
+import copy
 import functools
 import re
 import tomllib
@@ -169,16 +170,23 @@ class Words:
         alone, within = ([x for x in d.get("refers", []) if x.startswith("=") is whole] for whole in (True, False))
         self.refers = re.compile(rf"(?:{either(alone)})$|(?:.* )?(?:{either(within)})(?: |(?<=')|$)")
         self.brings = {name: re.compile(r"\b(?:" + "|".join(".*".join(re.escape(plain(b)) + r"\w*" * b.endswith("*") for b in x.split("...")) for x in d["brings"][name]) + r")\b") for name in d.get("brings", ())}
-        self.fixed, self.open = {}, []          # whole sentences, and those with something in them to fill in
-        for english, patterns in d["do"].items():
+        ready = lambda table: self.ready(table, slots)
+        (self.fixed, self.open), self.threads = ready(d["do"]), copy.copy(self)
+        self.threads.fixed, self.threads.open = ready(d.get("threads", {}))
+
+    @staticmethod
+    def ready(table, slots):
+        fixed, opened = {}, []                  # whole sentences, and those with something in them to fill in
+        for english, patterns in table.items():
             ways = {}                           # what stands from the first gap on: all the ways to begin before it. One rule for them together, or five languages take eight seconds to get ready
             for p in sorted((p for pattern in patterns for p in spread(tidy(pattern))), key=len, reverse=True):         # "press the button {x}" before "press {x}"
                 bits = [slots[b[1:-1]] if b[:1] == "{" else re.sub(r"\S+", lambda m: re.escape(fold(m[0])), b.replace("-", " ")) for b in re.split(r"(\{\w+\})", " ".join(p.split()))]
                 if len(bits) == 1:
-                    self.fixed.setdefault(plain(p), english)
+                    fixed.setdefault(plain(p), english)
                 else:
                     ways.setdefault("".join(bits[1:]), []).append(bits[0])
-            self.open += [(re.compile(f"(?:{'|'.join(fronts)}){rest}"), english) for rest, fronts in ways.items()]
+            opened += [(re.compile(f"(?:{'|'.join(fronts)}){rest}"), english) for rest, fronts in ways.items()]
+        return fixed, opened
 
     def peel(self, said):
         """Without the politeness around it, and how much of that was in front."""
@@ -323,6 +331,10 @@ class Words:
 
     def pieces(self, text):
         """One request after the other, each in English if it is a command here, and whether it is."""
+        return [(d or p.strip(" ,;"), bool(d)) for p in self.cut(text) for d in [self.command(p)]]
+
+    def cut(self, text):
+        """The same in his own words."""
         out = []
         for part in ENDS.split(tidy(text).strip()):
             said, where = flat(part)
@@ -337,8 +349,7 @@ class Words:
             halves = next(((x, y) for m in self.join.finditer(said, at) if at < m.start() and m.end() < len(said)
                            for x, y in [(part[where[at]:where[m.start()]], part[where[m.end()]:])] if self.command(x) and self.command(y)), None) if len(left) <= 1000 and not self.command(left) else None
             out += halves or [left]
-        done = [self.command(p) for p in out]
-        return [(d or p.strip(" ,;"), bool(d)) for d, p in zip(done, out)]
+        return out
 
 
 def spread(pattern):
@@ -418,6 +429,17 @@ def en(text):
         return text
     got = turned(code, text)
     return " and ".join(p for p, _ in got) if got and all(ok for _, ok in got) else text
+
+
+def about_threads(piece, whole):
+    """(the English command, his own words) if this piece of what he said is about his threads in T3 Code, or nothing. "Abre el hilo invisible" can be a film as well, so it is asked only where a thread can be meant."""
+    if code == "en" or not (known(code).threads.fixed or known(code).threads.open):
+        return None
+    import reflex
+    for p, (d, _) in zip(known(code).cut(whole), turned(code, whole)):
+        if reflex.smooth(d) == reflex.smooth(piece):
+            return (done.lower(), p) if (done := known(code).threads.command(p)) else None
+    return None
 
 
 def finished(text):

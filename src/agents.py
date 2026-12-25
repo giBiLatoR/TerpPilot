@@ -31,6 +31,7 @@ import privacy
 import pulls
 import reflex
 import silent
+import tongue
 import undo
 import waits
 
@@ -351,7 +352,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     {"do":"agent","act":"brief","to":"Codex","from":"Claude"}  hands over Claude's work, also to a new Codex. {"do":"agent","act":"check","to":"Codex"} "check what Codex did": tests its work.
     "proper":true with ask, send or new: "write Codex a proper prompt for ...", "turn that into a good brief for Claude". A whole message is worked out from his words then and shown to him. text: only what he wants done, all of it, nothing added. Never without his asking for a proper, good or detailed prompt or message.
     {"do":"agent","act":"read","to":"Research"}  you get what was said there lately
-    {"do":"agent","act":"catchup","to":["Research"],"since":"the last hour"}  what went on there in that time, summed up and read to him. since: his words, also "since lunch", "today". Without to: all of them. "this thread": the one that is open in T3 Code.
+    {"do":"agent","act":"catchup","to":["Research"],"since":"the last hour"}  what went on there in that time, summed up and read to him. since: in English, also "since lunch", "today". Without to: all of them. "this thread": the one that is open in T3 Code.
     {"do":"agent","act":"status"}  who is working, finished or waiting for him, in all apps. "show" opens that list on his screen.
     {"do":"agent","act":"go","to":"the login thread"}  brings that thread up in T3 Code, for "go to", "open", "back to". It makes sure that it is there: end without a check.
     {"do":"agent","act":"watch","to":"the game one in Claude"}  tells him when it is done. {"do":"agent","act":"drop"} stops waiting for answers.
@@ -2524,9 +2525,9 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     def word(conv):
         return {WORKING: "working", NEEDS_YOU: "waiting for him", DONE: "done", IDLE: "idle"}[conv["state"]]
 
-    def leads(self, text, window):
-        """"Go to the login thread": only for a thread that is there, and only when it can be nothing else. A page or a mail can be called a thread too."""
-        rows, raw = [r for a in self.known if a["app"] == "t3" for r in a["rows"]], reflex.smooth(str(getattr(self.host, "asked", "") or text)).lower()
+    def leads(self, text, window, own=None):
+        """"Go to the login thread": only for a thread that is there, and only when it can be nothing else. A page or a mail can be called a thread too. own: text comes from another language, and these were his words."""
+        rows, raw = [r for a in self.known if a["app"] == "t3" for r in a["rows"]], text if own else reflex.smooth(str(getattr(self.host, "asked", "") or text)).lower()
         if not rows or reflex.ONLINE.search(raw):               # "open the login page in Chrome" gets here without its end
             return None
         if self.t3s(window) and LAST.fullmatch(text):
@@ -2545,6 +2546,14 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             return None
         if m["opens"] and not named and not re.search(rf"\b{THREAD}\b", name):       # "open Spotify", "show me the other one": that can be anything on the screen
             return None
+        if own and (x := re.fullmatch(r"go to the (.+) thread", text)):         # the name is as he said it, except that "mein Konto" has lost its first word there. So the whole title counts, and "Done" is a title
+            meant = lambda name: any(how.fullmatch(name) for how in (OTHER, STANDS, THIS, THAT))
+            here, want, within = spelled(own), spelled(re.sub(rf"(?: ?(?:in|on|of|from))? ?\b(?:{CALLED['t3']})\b", "", x[1])), lambda part, there: any(there[i:i + len(part)] == part for i in range(len(there)))
+            if full := [t for r in rows if (t := spelled(r["title"])) and within(t, here) and within(want, t)]:
+                title = " ".join(max(full, key=len))
+                return dict(act="go", to=f"{title} in T3 Code" if meant(f"the {title} thread") else f"the {title} thread in T3 Code")
+            if meant(name):
+                return None
         if re.search(r"\bback\b", text) and re.fullmatch(rf"(?:the |my )?last {CHAT}", name):
             to = "the other thread"
         elif not (OTHER.fullmatch(name) or STANDS.fullmatch(name) or (n := pulls.thread_of(name)) and self.with_pull(n, rows)):
@@ -2556,7 +2565,8 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
     def quick(self, text, window=None):
         text = text.replace("'", "")
-        if step := self.leads(text, window):
+        own = tongue.about_threads(getattr(self.host, "asked", "") or text, getattr(self.host, "said", "") or text) if any(a["app"] == "t3" and a["rows"] for a in self.known) else None
+        if step := self.leads(*((own[0], window, own[1]) if own else (text, window))):
             return dict(step, do="agent")
         if SHOW.fullmatch(text):
             return dict(do="agent", act="show")

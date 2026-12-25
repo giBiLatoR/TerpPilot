@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace as Fake
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]; sys.stdout.reconfigure(encoding="utf-8")
 import soak_test as soak                        # the app with every program around it as a stand-in
-import bulk, host, late, parts, plain, proof, reflex, tongue, when, words
+import agents, bulk, host, late, parts, plain, proof, reflex, tongue, when, words
 CODES = "en de es fr pt it".split()
 good = bad = 0
 
@@ -54,13 +54,15 @@ def asked(s, said, going=""):
     """What these words would do, asked in the order of the app: one thing after the other, or nothing if the model has to think."""
     s.host.addons["obs"].there, s.host.addons["obs"].reach = (lambda: going == "obs"), lambda: Fake(ask=lambda *a, **k: dict(outputActive=True))
     s.terppilot.goal = s.terppilot.spoken = said
+    a = s.host.addons["agents"]; row = dict(app="t3", id="a1", title="Login page", state="working", seen=2, updated=time.time(), pulls=[])          # T3 Code in front, with two threads
+    a.known, a.meant, a.here = ([dict(app="t3", ok=True, rows=[row, dict(row, id="b2", title="Discord", seen=1), *(dict(row, id=f"c{n}", title=x, seen=0, state="done") for n, x in enumerate(TITLES))])] if going == "threads" else []), (row, time.time()) if going == "threads" else None, lambda *_, **__: "a1"
     s.host.addons["handover"].turn = Fake(say="Your turn", goal="log in") if going == "waiting" else None
     if words.is_stop(said) or words.stops_all(said): return ["stop"]
     if going == "ringing": return [x] if (x := when.answer(said)) is not None else [None]
     pieces, out = tongue.parts(said), []
     if len(pieces) > 1 and any(when.asked(x) or reflex.clock(x) for x in (reflex.plain(tongue.en(p)) for p in pieces[:-1])): return [None]
     for p in pieces:
-        page = Page(); step = s.terppilot.past.meant(reflex.plain(p), p) or s.host.quick(p, page)
+        page = Page(); page.app = "T3 Code.exe" if going == "threads" else page.app; step = s.terppilot.past.meant(reflex.plain(p), p) or s.host.quick(p, page)
         if not step: hit = reflex.find(p, page, desktop=Desktop()); step = hit and [hit.kind, hit.value]
         out.append(step)
     return out
@@ -93,6 +95,45 @@ def read():
 HALTS = {"mach nicht weiter", "no sigas", "não continues", "não continua"}          # "don't go on" is a stop. "Don't delete it" is none
 
 
+THREADS = dict(         # more ways to say it, polite and short, and what is none of it though the words are nearly the same
+    es=("vaya al hilo de Discord|abra el hilo de Discord, por favor|¿puedes abrir el otro hilo?|volvé al hilo anterior|abrí el hilo de Discord|llévame al hilo que está en curso|vamos al otro hilo|abre YouTube y ve al hilo de Discord", "¡vamos allá!|abre el hilo invisible|abre el hilo|se me ha roto el hilo"),
+    de=("wechseln Sie bitte zum Discord-Thread|öffnen Sie den Discord-Thread|wechsle zurück zum Discord-Thread|wechsle zum vorherigen Thread zurück|zeig mir den laufenden Thread|kannst du bitte den Discord Thread öffnen|öffne YouTube und geh zum Discord Thread", "öffne den Thread|öffne den Seidenfaden|zeig den Faden"),
+    fr=("ouvrez le fil Discord, s'il vous plaît|ouvrez l'autre fil|revenez au fil précédent|va dans le fil de discussion Discord|va sur le fil qui est encore en cours|tu peux ouvrir l'autre fil|passe au fil de discussion de Discord", "ouvre le fil|ouvre le fil à coudre|au fil de l'eau"),
+    pt=("me leva pra outra thread|leva-me à outra thread|vá para a outra thread|volta à thread anterior|pode abrir a outra thread|podes abrir a thread anterior|abre a thread que tá trabalhando|muda para a thread do Discord", "abre a thread|abre o fio|muda para a frente"),
+    it=("puoi aprire l'altro thread|apri il thread in corso|torna al thread precedente|torni al thread precedente|vai al thread che aspetta la mia risposta|apri il thread che è terminato|mi porti al thread di Discord", "apri il thread|apri il filo|andiamo"))
+
+
+TITLES = []             # of more threads in T3 Code, and what somebody says who means the first of each two
+NAMED = dict(de=("öffne den Thread Mein Konto", "Mein Konto|Konto", "geh zum Die Zeit Thread zurück", "Die Zeit|Zeit", "öffne den Thread für Login", "Für Login|Login", "öffne den Thread Done", "Done|Menu", "öffne den Thread Waiting in T3 Code", "Waiting|Menu", "öffne den Thread Konto", "Konto|Mein Konto"),
+             es=("abre el hilo de La Liga", "La Liga|Liga", "abre el hilo de Mi cuenta", "Mi cuenta|Cuenta", "ve al hilo Done", "Done|Menu", "abre el hilo de la tienda", "Tienda|Liga"), fr=("ouvre le fil de La Poste", "La Poste|Poste", "va sur le fil Done", "Done|Menu", "ouvre le fil de la poste", "Poste|Menu"),
+             pt=("abre a thread Meu Perfil", "Meu Perfil|Perfil", "abre a thread Os Dados", "Os Dados|Dados", "vai para a thread Done", "Done|Menu"), it=("apri il thread La Stampa", "La Stampa|Stampa", "apri il thread Done", "Done|Menu", "vai al thread della stampa", "Stampa|Menu"))
+
+
+def named(s, c):
+    """A name in his own words: "La Liga" is not "Liga", and a thread that is called Done is not the one that is done."""
+    missed = []
+    for said, titles in zip(NAMED[c][::2], NAMED[c][1::2]):
+        TITLES[:] = titles.split("|"); got = asked(s, said, "threads")[-1]; to = got.get("to", "") if isinstance(got, dict) and got.get("act") == "go" else got
+        a = s.host.addons["agents"]; found = to and a.fit(agents.spelled(str(to).removesuffix(" in T3 Code").removeprefix("the ").removesuffix(" thread")), a.known[0]["rows"])
+        if not found or [r["title"] for r in found] != TITLES[:1]: missed.append((said, got, found and [r["title"] for r in found]))
+    if c == "fr" and (got := asked(s, "ouvre le fil de discussion", "threads")) != [None]: missed.append(got)          # no name at all
+    TITLES.clear(); check(f"{c}: the whole name of a thread counts, and it is only a name", not missed, missed)
+
+
+def threads(s, c):
+    """Every way in the file is understood while T3 Code is in front, to the same end as in English. And without it the words mean what they always did."""
+    is_go = lambda got: isinstance(got, dict) and got.get("act") == "go"; missed, taken = [], []
+    for english, patterns in tongue.ALL[c]["threads"].items():
+        tongue.use("en"); want = asked(s, english.format(x="Discord"), "threads"); tongue.use(c)
+        ways = sorted({x for p in patterns for x in tongue.spread(p.replace("{x}", "Discord"))}); missed += [(x, english) for x in ways if (tongue.about_threads(tongue.turned(c, x)[0][0], x) or [None])[0] != english.format(x="discord").lower()]
+        for said in ways[::max(1, len(ways) // 12)]:            # all of them become the right English above, and some go all the way
+            if asked(s, said, "threads") != want: missed.append((said, asked(s, said, "threads"), want))
+            if any(map(is_go, asked(s, said))): taken.append(said)
+    good, none = (x.split("|") for x in THREADS[c]); missed += [x for x in good if not is_go(asked(s, x, "threads")[-1])]
+    taken += [x for x in none if any(is_go(y) for going in ("", "threads") for y in asked(s, x, going))]
+    check(f"{c}: every way to go to a thread works", not missed, (len(missed), missed[:6])); check(f"{c}: and only while T3 Code is meant", not taken, (len(taken), taken[:8]))
+
+
 def table(s, show=False):
     """For each language: understood at once, given to the model, understood wrong. And every sentence that was not understood at once."""
     count, lost, never = {c: collections.Counter() for c in CODES}, collections.defaultdict(list), next(x[2] for x in read() if not x[0])
@@ -110,7 +151,7 @@ def table(s, show=False):
     for c in CODES:                             # and the ones that say no, whatever is going on
         tongue.use(c)
         for x in never[c]:
-            did = [(going, got) for going in ("", "ringing", "waiting", "obs") for got in [asked(s, x, going)] if any(g is not None and not (x in HALTS and g == "stop") for g in got)]
+            did = [(going, got) for going in ("", "ringing", "waiting", "obs", "threads") for got in [asked(s, x, going)] if any(g is not None and not (x in HALTS and g == "stop") for g in got)]
             count[c]["never: right" if not did else "never: WRONG"] += 1
             if did: lost[c].append(("WRONG", 0, x, did[0]))
     tongue.use("en")
@@ -278,6 +319,7 @@ def main():
     count, lost = table(s)
     check("English understands all that it did", count["en"]["quick"] >= 158, lost["en"])
     for c in CODES:
+        if c != "en": threads(s, c); named(s, c)
         check(f"{c}: nothing is understood wrong", not count[c]["WRONG"] and not count[c]["never: WRONG"], [x for x in lost[c] if x[0] == "WRONG"])
         check(f"{c}: nearly all of it at once", count[c]["quick"] >= 158, [x[2] for x in lost[c]])
     done_his_part(s); words_(); cards(s); lent(s); way(s)
