@@ -1,0 +1,251 @@
+"""The pull requests that belong to his threads in T3 Code: how they stand, in a sentence or two.
+
+    asked(text)              what he wants to know about which of them, or nothing. It asks nobody and knows no names
+    gather(rows)             each one once, with the threads that it belongs to
+    stands(p)                what there is to say about one: "has a failed check"
+    every(ps, now)           the same for all of them, what needs him first
+    single(p, ask, now)      one, with the yes or no in front that he asked for
+
+T3 Code looks at them by itself every few minutes and keeps what it saw beside the thread. So nothing here goes to the internet, and what people wrote there is not known.
+"""
+import re
+
+import words
+from agent_connect.core import when
+
+PR = r"(?:(?:pull|poll|pool) request|p ?r)"
+SOME = r"(?:(?:pull|poll|pool) requests|p ?r ?s)"
+CHAT = r"(?:threads?|chats?|sessions?|conversations?|ones?)"
+DIGIT = r"(?:\d+|and|hundred|" + "|".join(sorted((w for w in words.DIGITS if w.isalpha()), key=len, reverse=True)) + ")"
+NUMBER = rf"(?:(?:number|hash|no) )?(?P<n>{DIGIT}(?: {DIGIT})*)"
+SO = r"(?:(?:hey|so|ok|okay|and|now|please|can you|could you|would you|just|quickly|tell me|do you know) )*"
+END = r"(?: (?:please|now|right now|today|so far|at the moment|again|yet|already|for me|then))*"
+# Which of them he means. What is found becomes "@" in the sentence, and the rest of it has to be one of the questions below
+WHOSE = [(kind, re.compile(p)) for kind, p in (
+    ("n", rf"\b(?:(?:the|my|that|this|our) )?{PR} {NUMBER}\b"),
+    ("this", rf"\b(?:this|the current) {CHAT} {PR}\b|\b(?:the |this )?{PR} (?:of|for|from|in|on|behind) (?:this|the current) {CHAT}\b"),
+    ("name", rf"\b(?:the |my )?{PR} (?:of|for|from|in|on|behind) (?P<name>(?:the|my) .+? (?:thread|chat|session))\b"),
+    ("name", rf"\b(?P<name>(?:the|my) (?:\w+ ){{1,6}}?(?:thread|chat|session))s? {PR}\b"),
+    ("all", rf"\b(?:(?:all|any|each|both) (?:of )?)?(?:(?:the|my|our|these|those) )?(?:(?:open|current|other) )?{SOME}\b"),
+    ("it", rf"\b(?:the|that|this|my|our) {PR}\b"),
+    ("n", rf"(?<=is |as |id ){NUMBER}(?= (?:been |get |got |already )*merged\b)"), ("n", rf"(?<=when ){NUMBER}(?= (?:is|gets|was|has been) merged\b)"), ("n", rf"(?<=merge |erged ){NUMBER}(?: yet)?$"))]
+CHECKS = r"(?:(?:ci|github) )?(?:checks?|tests?|ci|c i|build|pipeline)"
+GREEN = r"(?:green|passing|pass|passed|through|ok|okay|done|finished?|complete|completed)"
+RED = r"(?:red|failing|fail|failed|fails|broken|broke)"
+IS = r"(?:is|are|has|have|did|does|do|was|were)"
+IN = r"(?:merged|landed|gone in)"
+WHO = r"(?:anyone|anybody|someone|somebody|they|the owner|\w+)"
+ASKS = [(ask, re.compile(f"{SO}(?:{p}){END}")) for ask, p in (
+    ("how", r"(?:how (?:is|are|s|re|did)(?: things (?:with|on))?|hows|howre) @(?: (?:doing|going|looking|coming along|getting on|getting along|standing|do))?"),
+    ("how", r"(?:what|whats)(?: is| s)? (?:the )?(?:status|state) (?:of|with|on|for) @|(?:the )?status (?:of|on) @|give me (?:the |a )?(?:status|state)(?: update)? (?:of|on|for) @"),
+    ("how", r"(?:(?:is there|are there|do we have|have we got|got|have you got) )?any(?: news| updates?| movement| progress|thing new)? (?:on|with|about|from|for) @|(?:where|how) (?:do|does) @ stand"),
+    ("how", r"(?:check|look)(?: back)?(?: (?:up|in))* on @|what about @|how about @"),
+    ("merged", rf"(?:is|are|was|were|has|have|did) @ (?:been |get |got |already )*(?:{IN}|(?<=get )in)|(?:has|have|did) {WHO} merged? @"),
+    ("checks", rf"{IS} (?:all )?(?:of )?(?:the |my |its )?{CHECKS} (?:on|for|of|in|from) @ (?:all )?(?:{GREEN}|(?P<red>{RED}))|{IS} (?:all )?(?:the |my |its )?{CHECKS} (?:all )?(?:{GREEN}|(?P<red2>{RED})) (?:on|for|of|in|with) @"),
+    ("checks", rf"(?:is|are) @ (?:all )?(?:green|passing|(?P<red>{RED}))|how (?:are|did) (?:the )?{CHECKS} (?:on|for|of|in) @(?: (?:doing|going|go|look|looking))?"),
+    ("clash", r"(?:(?:is|are) there|does @ have|do @ have|has @ got|have @ got) (?:any |a )?(?:merge )?conflicts?(?: (?:on|in|with|for) @)?|(?:is|are) @ (?:conflicting|in conflict)"),
+    ("review", rf"(?:has|have|did) {WHO} (?:review(?:ed)?|approved?) @|(?:is|are|has|have|was|were|did) @ (?:been |get |got )?(?:approved|reviewed)"),
+    ("ready", r"(?:is|are) @ ready(?: to (?:merge|be merged|go(?: in)?|land))?|can (?:i|we|they) merge @|can @ (?:be merged|go in)"))]
+WHICH = re.compile(SO + rf"(?:(?:which|what)(?: one)?s?(?: of)? @|{IS} any(?: one)? of @|how many(?: of)? @|(?:(?:do|did) (?:i|we) have|have (?:i|we) got|are there) @)(?: (?:is|are|has|have|was|were|need|needs|do i have|i have|have i got|there|still|already|now|got|get|been|a|any))* ?"
+                   rf"(?P<which>open|{IN}|{RED}|green|passing|ready(?: to (?:merge|be merged|go(?: in)?))?|(?:merge )?conflicts?|conflicting|approved|drafts?|running|pending)?" + END)
+WAIT = re.compile(SO + r"(?:tell|let|ping|notify|warn|alert|say)(?: me)?(?: know)? (?:when|once|as soon as|if|the (?:moment|second)) (?P<until>.+)")
+UNTIL = [(ask, re.compile(f"(?:{p}){END}")) for ask, p in (
+    ("merged", rf"@ (?:is |are |gets? |has |have |been |was |goes )*(?:{IN}|in)|{WHO} merges? @"),
+    ("red", rf"(?:the |all |any |one of |a )*{CHECKS} (?:on|for|of|in) @ (?:is |are |goes |turns |has |have )*{RED}|@ (?:is |are |goes |turns |has )*{RED}|(?:the |any |a )*{CHECKS} (?:is |are |has |have )*{RED} (?:on|for|of|in) @"),
+    ("checks", rf"(?:the |all |its )*{CHECKS} (?:on|for|of|in) @ (?:are |is |have |has |all )*{GREEN}|@ (?:is |are |goes |turns |gets )*(?:green|passing)|(?:the |all |its )*{CHECKS} (?:are |is |have |has |all )*{GREEN} (?:on|for|of|in|with) @"),
+    ("review", rf"@ (?:is |are |gets? |has |been )*(?:approved|reviewed)|{WHO} (?:reviews|approves) @"))]
+CHECKS_DONE = re.compile(rf"(?:the |all |all the )?checks (?:are |is |have |has |all )*(?:{GREEN}|{RED})" + END)       # without a pull request: only where nothing else has checks
+ARE_THEY = re.compile(SO + rf"{IS} (?:all )?(?:the |my )?checks (?:all )?(?:{GREEN}|{RED})" + END)
+FROM = re.compile(SO + rf"(?:which|what) {CHAT} (?:is|are|has|have|does|did|made|opened|owns|belongs to|goes with|works? on)(?: (?:working on|behind|for))? @(?: (?:in|from|belong to|come from|for|on))?" + END)
+OPENS = re.compile(SO + r"(?:open(?: up)?|show(?: me)?|bring up|pull up) @(?: (?:on|in) (?:github|git hub|gitlab|the browser|my browser))?" + END)
+THREAD = re.compile(rf"(?:(?:the|that|my) )?(?:(?:{CHAT}|agent) (?:for|of|on|with|behind|from|that (?:has|made|opened|did|works on|is on)) (?:(?:the|that|my|this) )?{PR}(?: {NUMBER})?|{PR} (?P<n2>{DIGIT}(?: {DIGIT})*) {CHAT}|{PR} {CHAT})")
+KINDS = {"open": "open", "green": "green", "passing": "green", "approved": "approved", "running": "running", "pending": "running", "merged": "merged", "landed": "merged"}
+RECENT, OLD = 86400, 900                        # seconds: merged so short ago it is still news; looked at so long ago that he should know
+
+
+def number(said):
+    """133 for "133", "one thirty three", "one three three", "one hundred and thirty three" and "13 42"."""
+    x = [t for t in words.numbers(said) if t != "and"]
+    if "hundred" in x:
+        i = x.index("hundred")
+        if i > 1 or len(x) > i + 2 or not all(t.isdigit() for t in x if t != "hundred"):
+            return None
+        return (int(x[0]) if i else 1) * 100 + (int(x[i + 1]) if len(x) > i + 1 else 0)
+    if not x or not all(t.isdigit() for t in x):
+        return None
+    if len(x) == 1 or all(len(t) == 1 for t in x) or len(x) == 2 and (len(x[1]) == 2 and len(x[0]) < 3 or len(x[1]) == 3):
+        return int("".join(x)) or None
+    return None
+
+
+def asked(text):
+    """What he wants to know: {"ask": "how", "of": "all"}. of: a number, "all", "it", "this" for the thread that is open, or the name of a thread. The words come without punctuation."""
+    text = " ".join(text.replace("'", "").split())
+    if len(text) > 160:
+        return None
+    if ARE_THEY.fullmatch(text):
+        return dict(ask="checks", of="this", bare=True)
+    if (m := WAIT.fullmatch(text)) and CHECKS_DONE.fullmatch(m["until"]):
+        return dict(ask="wait", until="red" if re.search(rf"\b{RED}\b", m["until"]) else "checks", of="this", bare=True)
+    for kind, how in WHOSE:
+        if m := how.search(text):
+            break
+    else:
+        return None
+    of = number(m["n"]) if kind == "n" else m["name"] if kind == "name" else kind
+    if not of:
+        return None
+    rest = f"{text[:m.start()]}@{text[m.end():]}"
+    if kind == "all" and (w := WHICH.fullmatch(rest)) and (w["which"] or re.search(r"how many|\b(?:have|got|are there)\b", rest)):
+        said = (w["which"] or "open").split()
+        return dict(ask="which", of="all", which=next((KINDS[t] for t in said if t in KINDS), "clash" if "conflict" in said[-1] else "red" if re.fullmatch(RED, said[0]) else "ready" if said[0] == "ready" else "draft"))
+    if w := WAIT.fullmatch(rest):
+        until = next((ask for ask, how in UNTIL if how.fullmatch(w["until"])), None)
+        return until and dict(ask="wait", until=until, of=of)
+    if FROM.fullmatch(rest):
+        return dict(ask="thread", of=of)
+    if kind != "all" and OPENS.fullmatch(rest):
+        return dict(ask="open", of=of)
+    for ask, how in ASKS:
+        if q := how.fullmatch(rest):
+            return dict(ask="red" if any(v for k, v in q.groupdict().items()) else ask, of=of)
+    return None
+
+
+def thread_of(said):
+    """The pull request in "the thread for PR 133": its number, or "it" for the one that was spoken of. Nothing when he names no pull request."""
+    m = THREAD.fullmatch(" ".join(str(said).lower().replace("'", "").split()))
+    return m and (number(m["n"] or m["n2"]) if m["n"] or m["n2"] else "it")
+
+
+# ---- what there is to say ----------------------------------------------------
+def gather(rows):
+    """Each one once. The threads it belongs to are in "of", the one that was used last first."""
+    out = {}
+    for r in sorted(rows, key=lambda r: -when(r.get("updated"))):
+        for p in r.get("pulls") or []:
+            had = out.setdefault((p["host"], p["repo"].casefold(), p["n"]), dict(p, of=[]))
+            if p["at"] > had["at"]:             # seen later in the other thread
+                had.update(p)
+            had["of"].append(r)
+    return sorted(out.values(), key=lambda p: -p["n"])
+
+
+def both(xs):
+    return " and ".join(x for x in (", ".join(xs[:-1]), *xs[-1:]) if x)
+
+
+def since(at, now):
+    s = max(0, now - at)
+    some = lambda n, what: f"{n} {what}{'s' * (n != 1)} ago"
+    return "just now" if s < 90 else some(int(s // 60), "minute") if s < 3600 else some(int(s // 3600), "hour") if s < 86400 else some(int(s // 86400), "day")
+
+
+def troubled(p):
+    return p["state"] == "open" and (p["clash"] or p["checks"] == "failing" or p["review"] == "changes-requested")
+
+
+def ready(p):
+    """Nothing that T3 Code knows of stands in its way."""
+    return p["state"] == "open" and not (p["draft"] or troubled(p) or p["behind"] or p["checks"] == "pending" or p["review"] == "review-required") and (p["checks"] == "passing" or p["review"] == "approved")
+
+
+def stands(p, now):
+    if p["state"] == "merged":
+        return f"was merged{' ' + since(p['merged'], now) if p['merged'] else ''}"
+    if p["state"] == "closed":
+        return f"was closed{' ' + since(p['closed'], now) if p['closed'] else ''} and not merged"
+    checks = {"failing": "a failed check" + (f", {p['failed'][0]}" if len(p["failed"]) == 1 else ""), "pending": "checks that are still running"}.get(p["checks"])
+    if troubled(p):
+        has = ["conflicts"] * p["clash"] + [checks] * bool(checks)
+        return both([f"has {both(has)}"] * bool(has) + ["a review asks for changes" if has else "has a review that asks for changes"] * (p["review"] == "changes-requested"))
+    if checks:
+        return f"has {checks}{', and is approved' if p['review'] == 'approved' else ''}"
+    good = ["is green"] * (p["checks"] == "passing") + ["is approved"] * (p["review"] == "approved")
+    good = " and ".join(good).replace("and is", "and")
+    if p["draft"]:
+        return "is a draft" + (" with green checks" if p["checks"] == "passing" else "")
+    if p["behind"]:
+        return f"{good + ', but ' if good else ''}{'is ' if not good else ''}behind its base branch"
+    if p["review"] == "review-required":
+        return f"{good} and waits for a review" if good else "waits for a review"
+    return f"{good}, and nothing stands in its way" if good and p["free"] else good or "is open"
+
+
+def old(ps, now):
+    """He should know when T3 Code has not looked at an open one for a while."""
+    at = min((p["at"] for p in ps if p["state"] == "open"), default=now)
+    return "" if now - at < OLD else f" T3 Code last looked at {'it' if len(ps) == 1 else 'them'} {since(at, now)}." if at else ""
+
+
+def names(ps, full, called):
+    return both([called(p) if full else str(p["n"]) for p in ps[:4]] + [f"{len(ps) - 4} more"] * (len(ps) > 4))
+
+
+def every(ps, now, called, whose="Your threads have"):
+    """called: how one is named to him. What needs him comes first, and with a few of them each has its title."""
+    opened = [p for p in ps if p["state"] == "open"]
+    new = [p for p in ps if p["state"] == "merged" and now - p["merged"] < RECENT]
+    if not opened:
+        return "None of your pull requests in T3 Code is open." + (f" {names(new, len(new) < 3, called)} {'was' if len(new) == 1 else 'were'} merged since yesterday." if new else "")
+    few, bad = len(opened) < 4, [p for p in opened if troubled(p)]
+    out = [f"{whose} {len(opened)} open pull request{'s' * (len(opened) != 1)}."] if len(opened) > 1 or bad == [] and new else []
+    out += [f"{called(p) if few or len(bad) < 3 else p['n']} {stands(p, now)}." for p in bad[:3]]
+    if len(bad) > 3:
+        out.append(f"{names(bad[3:], False, called)} {'needs' if len(bad) == 4 else 'need'} a look as well.")
+    rest = {}
+    for p in opened:
+        if p not in bad:
+            rest.setdefault(stands(p, now), []).append(p)
+    for how, some in sorted(rest.items(), key=lambda x: ("running" in x[0], -len(x[1]))):
+        one = len(some) == 1
+        many = re.sub(r"\bis\b", "are", re.sub(r"\bits\b", "their", re.sub(r"^has\b", "have", re.sub(r"\bwaits\b", "wait", how.replace("is a draft", "are drafts")))))
+        out.append(f"{names(some, few, called)} {how if one else many}.")
+    if new:
+        out.append(f"{names(new, len(new) < 2, called)} {'was' if len(new) == 1 else 'were'} merged since yesterday.")
+    return " ".join(out) + old(opened, now)
+
+
+def those(ps, which, now, called):
+    """"Which of my pull requests are failing"."""
+    is_it = {"open": lambda p: p["state"] == "open", "merged": lambda p: p["state"] == "merged" and now - p["merged"] < 7 * RECENT, "red": lambda p: p["checks"] == "failing", "green": lambda p: p["checks"] == "passing",
+             "clash": lambda p: p["clash"], "ready": ready, "approved": lambda p: p["review"] == "approved", "draft": lambda p: p["draft"], "running": lambda p: p["checks"] == "pending"}[which]
+    some = [p for p in ps if (which == "merged" or p["state"] == "open") and is_it(p)]
+    one = len(some) == 1
+    what = {"open": "open", "merged": "merged in the last week", "red": "failing", "green": "green", "clash": "in conflict", "ready": "ready to be merged", "approved": "approved", "draft": "a draft" if one else "drafts", "running": "waiting for checks"}[which]
+    if not some:
+        return f"None of your pull requests in T3 Code {'was' if which == 'merged' else 'is'} {'a draft' if which == 'draft' else what}."
+    return f"{len(some)} {'was' if one and which == 'merged' else 'were' if which == 'merged' else 'is' if one else 'are'} {what}: {names(some, True, called)}." + ("" if which == "merged" else old(some, now))
+
+
+def single(p, ask, now, called):
+    """The yes or no that he asked for, and how it stands."""
+    opened, how = p["state"] == "open", stands(p, now)
+    late, it = old([p], now), f"Pull request {called(p)}"
+    if ask == "merged":
+        return f"{'Yes' if p['state'] == 'merged' else 'Not yet' if opened else 'No'}. {it} {how}.{late}"
+    if not opened or ask == "how":
+        return f"{it} {how}.{late}"
+    if ask in ("checks", "red"):
+        said = {"passing": "The checks are green", "failing": "A check failed" + (f": {both(p['failed'][:3])}" if p["failed"] else ""), "pending": "The checks are still running"}.get(p["checks"], "T3 Code knows of no checks there")
+        good = p["checks"] == ("passing" if ask == "checks" else "failing")
+        return f"{'Yes. ' if good else '' if not p['checks'] else 'Not yet. ' if p['checks'] == 'pending' else 'No. '}{said} on {called(p)}.{late}"
+    if ask == "clash":
+        return f"{'Yes. ' if p['clash'] else 'No. ' if p['free'] else ''}{it} {'has conflicts with its base branch' if p['clash'] else 'has no conflicts' if p['free'] else 'may have some: GitHub has not worked that out yet'}.{late}"
+    if ask == "review":
+        return {"approved": f"Yes. {it} is approved", "changes-requested": f"Yes. A review of {called(p)} asks for changes", "review-required": f"Not yet. {it} waits for a review"}.get(p["review"], f"I see no approval on {called(p)}, and none is needed there") + f".{late}"
+    return f"{'Yes' if ready(p) else 'No' if troubled(p) or p['draft'] else 'Not yet' if p['checks'] == 'pending' or p['review'] == 'review-required' or p['behind'] else 'As far as T3 Code knows'}. {it} {how}.{late}"
+
+
+# ---- waiting for something ---------------------------------------------------
+def came(p, until):
+    """Has it happened? Also when it went another way, for then waiting is over too."""
+    if p["state"] != "open":
+        return True
+    return {"merged": False, "red": p["checks"] == "failing", "checks": p["checks"] in ("passing", "failing"), "review": p["review"] in ("approved", "changes-requested")}[until]
+
+
+STEP = """{"do":"agent","act":"pulls","of":133,"ask":"how"}  tells him how it stands: checks, reviews, conflicts, merged. of: its number, "all", "it" for the one just spoken of, "this" for that of the open thread, or the name of a thread.
+"ask":"wait","until":"merged" tells him when that happens. until: merged, checks, red, review. "ask":"open" opens it in his browser.
+What people wrote there it does not know. For comments, or work on it, ask the thread: "to":["the thread for PR 133 in T3 Code"]."""
+WAITS_FOR = {"merged": "is merged", "red": "has a failed check", "checks": "has its checks done", "review": "is reviewed"}

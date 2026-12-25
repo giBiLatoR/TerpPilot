@@ -190,7 +190,9 @@ class T3Adapter(Adapter):
         homes = {p.get("id"): p for p in s.get("projects") or []}
         all_ = [t for t in s.get("threads") or [] if t.get("id") and not t.get("deletedAt") and not t.get("archivedAt")]
         stuck = {(t.get("lineage") or {}).get("rootThreadId") for t in all_ if self._inside(t) and self._asks(t)}     # its subagent waits for him
-        rows = []
+        rows, pulls = [], {}
+        for t in all_:                          # what its subagent opened belongs to the thread itself
+            pulls.setdefault((t.get("lineage") or {}).get("rootThreadId") if self._inside(t) else t["id"], []).extend(self._pulls(t))
         for t in all_:
             if self._inside(t):
                 continue
@@ -201,9 +203,24 @@ class T3Adapter(Adapter):
                          "status": t.get("status") or "?", "state": self._state(t, t["id"] in stuck),
                          "updated": max(when(x) for x in (said.get("updatedAt"), t.get("latestUserMessageAt"), t.get("latestRunCompletedAt"), t.get("createdAt"))),
                          "steps": t.get("visibleItemCount") or 0, "extra": t.get("worktreePath") or home.get("workspaceRoot") or "",
-                         "place": home.get("title") or "", "by": self._by(t), "seen": seen, "_project": t.get("projectId") or ""})
+                         "place": home.get("title") or "", "by": self._by(t), "seen": seen, "pulls": pulls[t["id"]], "_project": t.get("projectId") or ""})
         rows.sort(key=lambda r: -r["updated"])
-        return rows[:limit]
+        return rows[:limit] + [r for r in rows[limit:] if any(p["state"] == "open" for p in r["pulls"])]
+
+    @staticmethod
+    def _pulls(t: dict) -> List[dict]:
+        """The pull requests that are linked to it, as T3 Code last saw them: it looks at an open one every one to five minutes. One it has not looked at yet is left out."""
+        out, line = [], lambda x: " ".join(str(x or "").split())
+        for p in t.get("pullRequests") or []:
+            s = p.get("snapshot")
+            if not s or not isinstance(p.get("number"), int) or p.get("source") == "stack-dismissed":
+                continue
+            checks = s.get("checksState")
+            out.append({"host": line(p.get("host")), "repo": line(p.get("repository")), "n": p["number"], "url": line(p.get("url")), "title": line(s.get("title")), "state": s.get("state") or "open", "draft": bool(s.get("isDraft")),
+                        "checks": checks or "", "failed": [line(x) for x in (p.get("watch") or {}).get("failedChecks") or []] if checks == "failing" else [], "review": s.get("reviewDecision") or "",
+                        "clash": s.get("mergeability") == "conflicting", "free": s.get("mergeability") == "mergeable", "behind": bool(s.get("rebaseRequired")),
+                        "merged": when(s.get("mergedAt")), "closed": when(s.get("closedAt")), "at": when(s.get("syncedAt"))})
+        return out
 
     @staticmethod
     def _by(t: dict) -> str:
