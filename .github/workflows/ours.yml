@@ -1,0 +1,55 @@
+name: browser tests, ours
+on:
+  push:
+    branches: [fox-check]
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: '1'
+  CUA_TELEMETRY_ENABLED: 'false'
+  CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false'
+jobs:
+  browser:
+    runs-on: windows-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: ff-new, shard: 0, of: 6}
+          - {which: ff-new, shard: 1, of: 6}
+          - {which: ff-new, shard: 2, of: 6}
+          - {which: ff-new, shard: 3, of: 6}
+          - {which: ff-new, shard: 4, of: 6}
+          - {which: ff-new, shard: 5, of: 6}
+          - {which: ch-new, shard: 0, of: 4}
+          - {which: ch-new, shard: 1, of: 4}
+          - {which: ch-new, shard: 2, of: 4}
+          - {which: ch-new, shard: 3, of: 4}
+          - {which: behind, shard: 0, of: 3}
+          - {which: behind, shard: 1, of: 3}
+          - {which: behind, shard: 2, of: 3}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 20
+      - name: Install TerpPilot without a model
+        shell: cmd
+        timeout-minutes: 15
+        run: |
+          mkdir data 2>nul
+          (echo [brain]& echo use = "local"& echo address = "http://127.0.0.1:9/v1"& echo model = "script"& echo [voice]& echo use = "none"& echo [ears]& echo use = "off") > data\setup.toml
+          call install.cmd -Keep -Yes
+          if not exist .venv\Scripts\python.exe exit /b 1
+          .venv\Scripts\python -m pip install -q -r lab\requirements.txt
+      - name: the program as it was
+        if: contains(matrix.which, 'old')
+        shell: powershell
+        run: git checkout e28e5ee4d27fe62e865d1464c48c769f5b487c52 -- src; git status --short | Select-Object -First 5
+      - shell: powershell
+        run: .venv\Scripts\python -u lab\ci.py ${{ matrix.which }} ${{ matrix.shard }} ${{ matrix.of }}
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: logs-${{ matrix.which }}-${{ matrix.shard }}
+          path: logs
