@@ -33,6 +33,12 @@ def asked(s):
     while not s.pending: time.sleep(.001)
     return t, out
 
+def a_card_that_he_may_not_see_any_more():
+    """It had to wait for the question before it, and by then one of the chats that it is about can be private."""
+    s = fresh(); may, out = [True, False], []; t, first = asked(s); later = [threading.Thread(target=lambda: out.append(s.approve("Send this to Codex", many=["The totals"], still=lambda: may.pop())), daemon=True) for _ in range(2)]
+    later[0].start(); time.sleep(.05); early = len(may); s.answer(True, "click"); later[0].join(3); none = out == [False] and not s.pending and "The totals" not in str(s.pushed); later[1].start()
+    while not s.pending: time.sleep(.001)
+    s.answer(True, "click"); later[1].join(3); t.join(3); return early == 2 and first == [True] and none and out == [False, True]
 def once():
     s = fresh(); hear(s, "Add an order for Ada"); [hand(s, "Add an order for Ada") for _ in range(3)]; return s.jobs.qsize() == 1
 def twice_if_said_twice():
@@ -1556,6 +1562,18 @@ def a_message_that_speaks_of_a_pull_request_is_shown_first():     # one that is 
     def direct(said, n, text="Run the tests."): a.host.said = said; return a.addressed(rows[n], text)
     return direct("tell the firefox menu thread to run the tests", 0) and direct("tell the firefox menu thread to use two workers", 0, "Use two workers.") and not any(direct(*x) for x in (("tell the firefox menu thread to rebase pr 140", 0, "Rebase PR 140."), ("tell the firefox menu thread to review it", 0, "Review PR 133."), ("tell the firefox menu thread to review https://example.com/a/b/pull/7", 0, "Review https://example.com/a/b/pull/7"), ("tell the firefox menu thread for pr one to run the tests", 0, "Run the tests for PR 1."), ("tell the 133 thread to run the tests", 1), ("tell the one thirty three thread to run the tests", 1), ("tell the firefox menu thread for pr 133 to run the tests", 0), ("ask the firefox menu thread for pr 133 if it is ready", 0, "Is PR 133 ready?")))
 
+
+def a_message_that_a_model_wrote_is_shown_whole_first():         # he named the agent, but these are not his words. Without the word "proper" they are, and go at once
+    import agents_test
+    text, cards = "Make the login page quicker.\nKeep how it looks.\nDo not add a package.\nTell me the time before and after.", []
+    def out(said, yes, **step):
+        a, h, apps = agents_test.made(said); cards.clear(); h.engaged, h.brain = False, lambda kind="fast": Fake(ask=lambda t, **_: dict(final=text)); h.approve = lambda what, item="", many=(), still=None: cards.append(list(many) or [item]) or yes
+        try: a.serve(dict(dict(act="send", to=["Codex"], text="Make the login page quicker."), **step))
+        except agents_test.pc.Declined: pass
+        agents_test.until(lambda: not a.writing); return len(apps["codex"].sent), sum(cards, [])
+    said = "tell codex to make the login page quicker"
+    return out(said, False) == (1, []) and out(said, False, proper=True) == out(said, False, proper="true") == (0, text.split("\n")) and out(said, True, proper=True) == (1, text.split("\n")) or print("   ", cards)
+
 bad = 0
 came = {}
 CALLS = (swallowed_answer_is_told_again, heard_answer_is_not_told_again, question_after_an_order_is_what_runs, words_after_a_pause_do_not_run_the_first_ones_again, order_is_pressed_once_with_the_real_planner, cancel_reaches_the_real_planner, new_order_ends_the_old_one, cancel_and_the_new_order_in_two_breaths, order_without_a_cancel_waits_its_turn)
@@ -1567,6 +1585,7 @@ TESTS += (shift_does_not_change_what_a_key_presses, enter_in_a_search_box_asks_i
 assert HALF in ("", "paint", "talk", "talk1", "talk2"), HALF
 TESTS += (a_page_in_a_usual_window_sends_with_enter,)
 TESTS += (a_message_that_speaks_of_a_pull_request_is_shown_first,)
+TESTS += (a_card_that_he_may_not_see_any_more, a_message_that_a_model_wrote_is_shown_whole_first,)
 TESTS += (a_first_part_never_needs_a_yes, a_project_of_t3_code_that_he_did_not_name_is_shown_first)
 TESTS += (dictation_opens_once, dictation_passed_on_in_pieces, dictation_cannot_answer)
 TESTS = [f for f in TESTS if not HALF or ("Paint" in f.__code__.co_names) == (HALF == "paint")]

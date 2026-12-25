@@ -87,7 +87,7 @@ class Host:
     def say(self, x): self.spoken.append(x)
     def know(self, x): self.known.append(x)
     def brain(self, kind="fast"): return self.mind
-    def approve(self, what, item="", many=()): self.asked.append(("\n".join([what, *many]), item)); return self.yes() if callable(self.yes) else self.yes
+    def approve(self, what, item="", many=(), still=None): self.asked.append(("\n".join([what, *many]), item)); return self.yes() if callable(self.yes) else self.yes
 
 
 def agents(folder, talk, said="", yes=False, state=IDLE):
