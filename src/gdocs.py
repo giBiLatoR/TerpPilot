@@ -257,7 +257,7 @@ For a question about the text use page."""
             quiet[0] = False
             try:
                 return got(side.steady())
-            except comtypes.COMError:
+            except (comtypes.COMError, ValueError):         # ValueError: there is nothing any more where the table was
                 quiet[0] = True
         try:
             side.chord("ctrl+t")
@@ -272,7 +272,7 @@ For a question about the text use page."""
                     raise Trouble("another tab was opened meanwhile, so it was not read to the end")
                 if side.url.startswith("http") and not side.url.startswith(HOST):
                     raise Trouble("Google wants a sign-in for that first")
-                if time.perf_counter() > end:
+                if time.perf_counter() > end + wait * quiet[0]:         # a large sheet is still being built then. Firefox needs twice as long for it as Chrome
                     raise Trouble("the browser does not answer" if quiet[0] else "Google does not give a plain copy of this file. Its owner may have switched that off")
                 time.sleep(.04)
             return found
@@ -447,13 +447,13 @@ For a question about the text use page."""
         if self.of != key:                      # a big sheet is slower than a small one
             self.of = key
             self.lags.clear()
-        return dict(key=key, name=name, bar=bar, cells=None, title=title_of(window), was=says(name), same=0, calm=time.perf_counter() - self.ended > .5, hasty=[])
+        return dict(key=key, name=name, bar=bar, cells=None, title=title_of(window), turned=page.turned(window.at["window_id"], window.tabs, window.doc), was=says(name), same=0, calm=time.perf_counter() - self.ended > .5, hasty=[])
 
     def stay(self, window, on):
         """Is it still the same sheet that shows? If not, not one more key: in a mail or a chat every letter can be a command."""
         def same():
             try:
-                return title_of(window) == on["title"] and self.key(window.doc.GetCurrentPropertyValue(page.VALUE)) == on["key"]
+                return title_of(window) == on["title"] and not on["turned"]() and self.key(window.doc.GetCurrentPropertyValue(page.VALUE)) == on["key"]
             except comtypes.COMError:
                 return False
         if not undo.until(same, .3):                # a busy browser says nothing for a moment
@@ -481,7 +481,7 @@ For a question about the text use page."""
         if not undo.until(lambda: name["el"].CurrentHasKeyboardFocus, 1.5):
             raise Trouble("the box with the cell's name does not take the cursor")
         window.chord("ctrl+a")
-        Across.letters(window.at["window_id"], ref)
+        Across.letters(window, ref)
         if not undo.until(lambda: says(name) == ref, 1, .003):        # any other name would be given to the cells instead
             back("the box with the cell's name did not take it")
         if "gone" in on:                        # leaving the last cell can have led to one beside it. The bar has to have that one's text by now, or it is taken for this one's
@@ -575,7 +575,7 @@ For a question about the text use page."""
             raise Trouble(f"that is more than the {MOST} cells I type into in one go")
         if any(r["hint"] == "docs-access-level-indicator" for r in window.body):
             raise Trouble("this sheet is only there to be read")
-        h, now = window.at["window_id"], dict(was)
+        now = dict(was)
 
         def one(on, at, slow):
             seen = self.shows(on, now[at])
@@ -589,7 +589,7 @@ For a question about the text use page."""
             for n, line in enumerate(raw(want[at]).split("\n")):
                 if n:
                     window.chord("alt+enter")
-                Across.letters(h, line, lambda: self.stay(window, on))
+                Across.letters(window, line, lambda: self.stay(window, on))
             if slow:                                    # a sheet likes to finish a word from the cells above it: take that away again
                 time.sleep(.15)
                 window.chord("delete")
@@ -724,7 +724,7 @@ For a question about the text use page."""
             raise Trouble('at is "end" or "start"' if words(text).strip() else "there is no text to write")
         if "docs-file-menu" in hints and "docs-insert-menu" not in hints:
             raise Trouble("this document is only there to be read")
-        key, on = self.fits(window), dict(title=title_of(window), key=self.fits(window))
+        key, on = self.fits(window), dict(title=title_of(window), turned=page.turned(window.at["window_id"], window.tabs, window.doc), key=self.fits(window))
         before = self.whole(window)
         had = words(before.text).count(words(text))
         if self.loose and self.loose[:2] == (key, text) and had > self.loose[2]:      # typed a moment ago, and Google had not saved it yet
@@ -741,7 +741,7 @@ For a question about the text use page."""
             self.stay(window, on)
             if n or atend and before.lines:
                 window.chord("enter")
-            Across.letters(window.at["window_id"], part, lambda: self.stay(window, on))
+            Across.letters(window, part, lambda: self.stay(window, on))
             if re.search(r"(?:^|\s)@\S", part):              # that can open a list of people, and enter would put the first of them in
                 time.sleep(.3)
                 window.chord("escape")

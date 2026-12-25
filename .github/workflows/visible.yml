@@ -1,0 +1,27 @@
+name: visible
+on:
+  push:
+    branches: [try-visible]
+permissions:
+  contents: read
+jobs:
+  visible:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: pip install -q -r requirements.txt psutil aiohttp pillow
+      - shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2; exit 0
+      - run: python -u lab/visible.py
+        env:
+          PYTHONIOENCODING: utf-8
+          TERPPILOT_BROWSER: firefox
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: shots
+          path: shots
