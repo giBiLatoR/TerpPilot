@@ -31,6 +31,7 @@ import privacy
 import pulls
 import reflex
 import silent
+import tongue
 import undo
 import waits
 
@@ -185,6 +186,11 @@ def promises(text, asked=""):
 
 def words(text):
     return re.findall(r"[a-z0-9]+", str(text).lower().replace("'s", ""))
+
+
+def quotes(text):
+    """What stands in quotation marks there. A mark within a word, as in "l'eau", is none."""
+    return re.findall(r'[«»„“”"‹›]([^«»„“”"‹›]+)[«»„“”"‹›]', text) + re.findall(r"(?<!\w)[\u2018\u201a']((?:[^\u2018\u2019\u201a']|[\u2019'](?=\w))+)[\u2019\u2018'](?!\w)", text)
 
 
 PLAIN = re.compile(r"^(?:(?:the|my|pr|p r|pull|request|number|no) )+")         # in front of the number of a pull request
@@ -374,7 +380,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     {"do":"agent","act":"brief","to":"Codex","from":"Claude"}  hands over Claude's work, also to a new Codex. {"do":"agent","act":"check","to":"Codex"} "check what Codex did": tests its work.
     "proper":true with ask, send or new: "write Codex a proper prompt for ...", "turn that into a good brief for Claude". A whole message is worked out from his words then and shown to him. text: only what he wants done, all of it, nothing added. Never without his asking for a proper, good or detailed prompt or message.
     {"do":"agent","act":"read","to":"Research"}  you get what was said there lately
-    {"do":"agent","act":"catchup","to":["Research"],"since":"the last hour"}  what went on there in that time, summed up and read to him. since: his words, also "since lunch", "today". Without to: all of them. "this thread": the one that is open in T3 Code.
+    {"do":"agent","act":"catchup","to":["Research"],"since":"the last hour"}  what went on there in that time, summed up and read to him. since: in English, also "since lunch", "today". Without to: all of them. "this thread": the one that is open in T3 Code.
     {"do":"agent","act":"status"}  who is working, finished or waiting for him, in all apps. "show" opens that list on his screen.
     {"do":"agent","act":"go","to":"the login thread"}  brings that thread up in T3 Code, for "go to", "open", "back to". It makes sure that it is there: end without a check.
     {"do":"agent","act":"watch","to":"the game one in Claude"}  tells him when it is done. {"do":"agent","act":"drop"} stops waiting for answers.
@@ -456,16 +462,16 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             self.known, self.fresh = got, time.time()
         return got
 
-    def find(self, name, reach=False, newest=False, only=None, window=None, first=False):
+    def find(self, name, reach=False, newest=False, only=None, window=None, first=False, fresh=False):
         """The one conversation he means. Two that fit equally well is a question, never a guess.
         newest: only to read there, so with nothing but the app's name the one used last will do. only: the apps to look in. window: the one in front of him, when that is known.
-        first: of several that wait for him, or are done, the newest will do."""
+        first: of several that wait for him, or are done, the newest will do. fresh: by its name as it is now, and not as it was when an app was asked a moment ago."""
         text = " ".join(re.findall(r"(?:[^\W_]|')+", str(name).lower()))
         named = [a for a, how in CALLED.items() if re.search(rf"\b(?:{how})\b", text)]
         apps = [a for a in named if a in self.hub.apps] or list(only or [])
         if named and not apps:                  # never look for it elsewhere: a chat in another app may have a title like it
             raise pc.Trouble(f"I cannot send messages to {APPS[named[0]]} in this version")
-        got = [dict(a, rows=[]) if a["app"] == "t3" and not a["ok"] else a for a in self.look(only=only)]      # what T3 Code said before may be gone, or have another name by now
+        got = [dict(a, rows=[]) if a["app"] == "t3" and not a["ok"] else a for a in self.look(only=only, fresh=fresh)]      # what T3 Code said before may be gone, or have another name by now
         if there := self.placed(text, got, named, window, first or newest):      # not by its name: "the other thread"
             return there
         # "Grok Bot" may also be part of a title, so the app's name is only taken out when something else is left or nothing fits.
@@ -505,8 +511,12 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             fits = rows
         if reach:                               # a closed Claude session cannot be written to, so an open one is what he means
             fits = [r for r in fits if r["status"] != "closed"] or fits
-        fits.sort(key=lambda r: -when(r.get("updated")))
-        if len(fits) == 1 or newest and not want:
+        return self.one(fits, apps, text, newest and not want)
+
+    def one(self, fits, apps, text="", newest=False):
+        """Of those that fit equally well: the one he means, or the question which."""
+        fits = sorted(fits, key=lambda r: -when(r.get("updated")))
+        if len(fits) == 1 or newest:
             return fits[0]
         # Recency settles it only when it is plain: in use today, and the next one not for days.
         first, second = (time.time() - when(r.get("updated")) for r in fits[:2])
@@ -881,7 +891,17 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 raise pc.Trouble(f"I can open a chat by its name in T3 Code only, not in {APPS[other]}")
             if not to.strip():
                 raise pc.Trouble("which thread do you mean?")
-            conv = self.find(to, only=["t3"] if "t3" in self.hub.apps else None, window=window, first=True)
+            if isinstance(step.get("titled"), list):           # leads() has found it by its very title. If that is gone by now, none that is called nearly that is taken for it
+                a = self.look(only=["t3"], fresh=True)[0]
+                if not a["ok"]:
+                    raise pc.Trouble(f"{APPS['t3']}: {a['why']}")
+                *his, called, before = step["titled"]          # looked for in his words once more: another one may be called just that by now
+                now, titles, just = self.titled(*his, a["rows"]) or (None, [], False)
+                if now != called or not titles or not just and not set(before) <= set(titles):
+                    raise pc.Trouble("I do not see one that is called just that")
+                conv = self.one([r for r in a["rows"] if r["title"] in titles], ["t3"])
+            else:
+                conv = self.find(to, only=["t3"] if "t3" in self.hub.apps else None, window=window, first=True, fresh=True)
         step["to"], app, ad = self.name(conv), conv["app"], self.hub[conv["app"]]       # so that he hears which one it was
         if not hasattr(ad, "show"):
             raise pc.Trouble(f"I can open a chat by its name in T3 Code only, not in {APPS[app]}")
@@ -2630,11 +2650,20 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     def word(conv):
         return {WORKING: "working", NEEDS_YOU: "waiting for him", DONE: "done", IDLE: "idle"}[conv["state"]]
 
-    def leads(self, text, window):
-        """"Go to the login thread": only for a thread that is there, and only when it can be nothing else. A page or a mail can be called a thread too."""
-        rows, raw = [r for a in self.known if a["app"] == "t3" for r in a["rows"]], reflex.smooth(str(getattr(self.host, "asked", "") or text)).lower()
+    def leads(self, text, window, own=None):
+        """"Go to the login thread": only for a thread that is there, and only when it can be nothing else. A page or a mail can be called a thread too. own: text comes from another language: his words, and the small ones that can stand before a name there."""
+        rows, raw = [r for a in self.known if a["app"] == "t3" for r in a["rows"]], text if own else reflex.smooth(str(getattr(self.host, "asked", "") or text)).lower()
         if not rows or reflex.ONLINE.search(raw):               # "open the login page in Chrome" gets here without its end
             return None
+        if own and (x := re.fullmatch(r"go to the (.+) thread", text)):         # what he said there is a name, also if it means something in English: "Previous", "Done". And "mein Konto" has lost its first word on the way
+            name = re.sub(rf"(?: ?(?:in|on|of|from))? ?\b(?:{CALLED['t3']})\b", "", x[1]).strip()
+            want, small = spelled(name), sorted({w for s in own[1] for w in spelled(s)} | {"t3", "code"})
+            if not want or name == x[1] and not self.t3s(window):
+                return None
+            if found := self.titled(own[0], want, small, rows):
+                return dict(act="go", to=f"the {' '.join(found[0])} thread in T3 Code", titled=[own[0], want, small, *found[:2]])
+            if LAST.fullmatch(text) or any(how.fullmatch(f"the {name} thread") for how in (OTHER, STANDS, THIS, THAT)):
+                return None
         if self.t3s(window) and LAST.fullmatch(text):
             return dict(act="go", to="the other thread in T3 Code")
         if BACK.fullmatch(text) and self.t3s(window) and any(r.get("seen") for r in rows) and not getattr(window, "hasty", False) and self.here(window) == "":
@@ -2660,9 +2689,44 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 return None
         return dict(act="go", to=to if named else f"{to} in T3 Code")
 
+    @staticmethod
+    def titled(raw, want, small, rows):
+        """(its words, the titles, does he write it just like that) of the thread whose whole title stands in his own words, or nothing. Two that only differ in a sign, "C++" and "C#", are both, unless he wrote it like one of them, and "C" is not what he calls "C++".
+        want: the name in it that was understood, without what can be a small word or the name of the app."""
+        flat = lambda x: spelled(x.replace("\u2019", "'"))
+        plain_ = lambda x: " ".join(unicodedata.normalize("NFKC", x).casefold().split())
+        bare = lambda x: [y for w in plain_(x).split() if (y := w.strip(".,;:!?\u2026()[]'\u2019\u2018\u201a\u00ab\u00bb\u201e\u201c\u201d\"\u2039\u203a"))]
+        signs = lambda x: set(re.findall(r"[+#*&@%$=<>^~|\\]", x))
+
+        def holds(words_, whole=False):
+            """Is that the name, with nothing else but small words around and in it? whole: it stands in quotation marks, so all of it is."""
+            left = list(want)
+            for w in words_:
+                if left and w == left[0]:
+                    left.pop(0)
+                elif not whole and w not in small:
+                    return False
+            return not left
+        found, here, quoted = [], flat(raw), {tuple(q): x for x in quotes(raw) if holds(q := flat(x), True)}
+        for t in {tuple(flat(r["title"])) for r in rows} - {()}:
+            if at := max((i for i in range(len(here) - len(t) + 1) if tuple(here[i:i + len(t)]) == t), default=-1) + 1:
+                if t in quoted or holds(t):         # in quotation marks it is that and nothing longer. Else the longest, and of two the last: "den Thread Mein Thread"
+                    found.append((t in quoted, len(t), at, t))
+        if not found:
+            return None
+        t = max(found)[-1]
+        same, his = sorted({r["title"] for r in rows if tuple(flat(r["title"])) == t}), quoted.get(t)
+        if his is not None:
+            just = [x for x in same if plain_(x) == plain_(his)] or [x for x in same if bare(x) == bare(his)]
+        else:
+            just = [x for x in same if f" {plain_(x)} " in f" {plain_(raw)} "]
+            just = [x for x in just if len(plain_(x)) == max(len(plain_(y)) for y in just)] or [x for x in same if f" {' '.join(bare(x))} " in f" {' '.join(bare(raw))} "]
+        return list(t), just or [x for x in same if signs(raw if his is None else his) <= signs(x)], bool(just)
+
     def quick(self, text, window=None):
         text = text.replace("'", "")
-        if step := self.leads(text, window):
+        own = tongue.about_threads(getattr(self.host, "asked", "") or text, getattr(self.host, "said", "") or text) if any(a["app"] == "t3" and a["rows"] for a in self.known) else None
+        if step := self.leads(*((own[0], window, own[1:]) if own else (text, window))):
             return dict(step, do="agent")
         if SHOW.fullmatch(text):
             return dict(do="agent", act="show")
