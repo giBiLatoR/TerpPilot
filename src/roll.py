@@ -23,8 +23,6 @@ class Roll:
         if self.on and way == self.way:
             return
         self.stop()
-        if page.fox:                            # there the wheel turns what lies under his own pointer, and the page never says that it is at its end
-            raise RuntimeError("in Firefox I cannot keep a page scrolling by itself yet. Say scroll down, as often as you like")
         if not page.doc:
             page.steady()
         box = page.doc.CurrentBoundingRectangle if page.doc else None

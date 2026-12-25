@@ -209,15 +209,7 @@ def lines_in(image, reader, size):
         other.join()
     had = [t for line in lines for t in line]
     new = lambda t: not any(x - 3 < t[1] + t[3] / 2 < x + w + 3 and y - 3 < t[2] + t[4] / 2 < y + h + 3 for _, x, y, w, h in had)
-    for left in filter(None, ([t for t in line if new(t)] for line in plain)):         # back into the line it is part of, and only without one a line of its own
-        top, low = min(t[2] for t in left), max(t[2] + t[4] for t in left)
-        gap = lambda line: max(line[0][1] - left[-1][1] - left[-1][3], left[0][1] - line[-1][1] - line[-1][3])
-        beside = [line for line in lines if line and any(min(low, t[2] + t[4]) - max(top, t[2]) > .5 * min(low - top, t[4]) for t in line)]
-        if beside:
-            min(beside, key=gap).extend(left)
-        else:
-            lines.append(left)
-    return [sorted(line, key=lambda t: t[1]) for line in lines]
+    return lines + [left for line in plain if (left := [t for t in line if new(t)])]
 
 
 class Sight:
@@ -395,6 +387,7 @@ class Sight:
         send = send or (lambda window, tool, **args: window.hands.call(tool, **args))
         start, r = time.perf_counter(), dict(ok=True, text="")
         x, y = middle(self.outer(row["box"]))
+        still = text is not None and getattr(window, "fox", False) and window.near((x, y, x, y))
         if hasattr(window, "tap"):
             window.tap(round(x), round(y))
         else:
@@ -402,8 +395,10 @@ class Sight:
             r = send(window, "click", target=dict(kind="window", **window.at), x=round(x - corner[0]), y=round(y - corner[1]))
         if r["ok"] and text is not None:
             time.sleep(.08)
-            if hasattr(window, "tap"):
-                window.write(str(text), False)
+            if still and not still():               # the press can be lost, and it would go into what he is writing
+                r = dict(ok=False, text="that did not take the cursor, so nothing was typed")
+            elif hasattr(window, "tap"):
+                window.write(str(text), False, **dict(still=still) if still else {})
             else:
                 r = send(window, "type_text", **window.at, text=str(text))
         return dict(ok=r["ok"], text=r["text"], ms=round(1000 * (time.perf_counter() - start), 1))

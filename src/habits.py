@@ -69,19 +69,11 @@ KINDS = ("shows", "gone", "changes", "still", "number", "title", "closes", "ends
 NUM = re.compile(r"(?<![\w.,])[-+\u2212]?[$\u20ac\u00a3]?\s?\d[\d,]*(?:\.\d+)?(?:\s?[kmb](?![a-z]))?", re.I)
 AGO = re.compile(r"\b(?:a|an|\d+)\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?) ago\b|\bjust now\b|\b\d{1,2}:\d\d(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?", re.I)
 # He has to have asked for it. A page that says "create a routine" has not.
-_NOT_WHEN = r"^(?!(?:(?:and|so|hey|ok|okay) )?(?:what|who|whose|which|when (?:is|are|does|do|did|will|was)|where|why|how|did|does|do (?:i|we|you|they)|is|are|am|was|were|has|have|had|should)\b)(?:.*\b)?"      # not in a question: "who won on Saturday evening?"
-_MONTH = r"(?:january|february|march|april|may|june|july|august|september|october|november|december)"
 ASKED = dict(
-    routine=re.compile(_NOT_WHEN + r"(?:should|means?|i want (?!to\b|you\b).{1,30}? to)\b|\b(?:when(?:ever)? i say|(?:if|once) i say|each time i|when(?:ever)? i'?m saying|from now on|name (?:it|this|that)|under the name|bind|routine|mode|macro|shortcut|call (?:it|that|this)|save|remember|add|remove|take|drop|delete|forget|change|edit|make|create|set ?up|teach|learn|instead|every time i)\b"),
-    watch=re.compile(r"\b(?:(?:tell|notify|ping|alert|warn|remind|call|wake) me|let me know|every (?:new )?(?:message|mail|email|text)|watch|watching|keep an eye|say (?:so|something)|when|once|as soon as|wait (?:for|until|till)|stop|cancel|forget|"
-                     r"keep (?:me|us) (?:posted|updated|informed|up to date)|keep (?:checking|looking|reading|track)|monitor (?:this|that|the|my|it)|track (?:this|that|the|my|it)|looking out|look out for|every (?:\w+ )?(?:seconds?|minutes?|hours?)|"
-                     r"read (?:\w+ ){0,3}new (?:messages?|mails?|emails?|texts?|replies|comments)|(?:as|when) (?:it|they) comes? in|whatever \w+ (?:writes|says|sends|posts)|(?:don't|do not) let me miss|need to know if|give (?:me|us) an? (?:shout|sign|call|heads? up)|"
-                     r"(?<!check )(?<!see )(?<!out )(?<!know )(?<!wonder )(?<!me )if|after (?:it|this|that|(?:the|my) \w+|\w+) (?:\w+s|is|has|are)|follow (?:the|this|that) (?:\w+ )?(?:chat|stream|game|match|score|price|auction))\b"),
-    schedule=re.compile(r"\b(?:every|each|hourly|daily|nightly|weekly|monthly|weekdays?|weekends?|tomorrow|tonight|later|schedule|(?:once|twice) an? (?:hour|day|night|week|month)|"
-                        r"(?:in|after) (?:\w+ ){1,3}?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?)|(?:minutes?|hours?|days?|weeks?) from now|"
-                        r"(?:(?<!look )at|by|around|before|past|till|until|(?:it's|it is)) (?:\d{1,4}(?: ?\d\d)?(?: ?[ap] ?m| ?h)?|noon|midnight|half|quarter|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|\d{1,2}(?: \d\d)? ?[ap] ?m|"
-                        rf"(?:on|next|this) (?:mon|tues|wednes|thurs|fri|satur|sun)days?|on (?:the \d{{1,2}}(?:st|nd|rd|th)?|{_MONTH} (?:the )?\d{{1,2}}(?:st|nd|rd|th)?)|in the (?:morning|evening|afternoon)s?|cancel|stop|delete|drop|remove)\b|" + _NOT_WHEN +
-                        rf"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|this (?:morning|afternoon|evening)|mornings|evenings|afternoons|next (?:week|month)|{_MONTH} \d{{1,2}}(?:st|nd|rd|th)?)\b"))
+    routine=re.compile(r"\b(?:when(?:ever)? i say|routine|mode|macro|shortcut|call (?:it|that|this)|save|remember|add|remove|take|drop|delete|forget|change|edit|make|create|set ?up|teach|learn|instead|every time i)\b"),
+    watch=re.compile(r"\b(?:(?:tell|notify|ping|alert|warn|remind|call|wake) me|let me know|every (?:new )?(?:message|mail|email|text)|watch|watching|keep an eye|say (?:so|something)|when|once|as soon as|wait (?:for|until|till)|stop|cancel|forget)\b"),
+    schedule=re.compile(r"\b(?:every|each|daily|hourly|weekdays?|weekends?|tomorrow|tonight|later|schedule|(?:in|after) (?:\w+ ){1,3}?(?:seconds?|minutes?|hours?|days?|weeks?)|(?:at|by) (?:\d|noon|midnight|half|quarter|one|two|three|four|five|six|seven|"
+                        r"eight|nine|ten|eleven|twelve)|(?:on|next|this) (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:in|this) the (?:morning|evening|afternoon)|cancel|stop|delete|drop|remove)\b"))
 FREE = words.SMALL | words.FILLER | set("open close go turn put play pause set show start stop run make bring up down off out window app tab page screen monitor left right then new first his "
                                         "check whether if search find look read tell say into over again volume percent switch move".split())
 REMINDS = re.compile(r"(?i)(?:please )?(?:remind me (?=to |about |that )|tell me (?=to ))(\w+) (.+?)\W*")       # a request that only wants words: it rings until he answers, and no brain is asked then
@@ -332,8 +324,7 @@ class Eye:
                 raise Trouble("that window is private")
             said = self.words(doc) if doc else ""
             if self.web and len(said) < 40:             # some apps stack several pages, and the first can be an empty one
-                docs = root.FindAll(4, a.document)
-                said = max([said] + [self.words(docs.GetElement(i)) for i in range(min(docs.Length, 12))], key=len)
+                said = max([said] + [self.words(x) for x in page.pages_in(root, self.hwnd)], key=len)
             if not self.web:
                 if not said and (el := root.FindFirst(4, a.CreatePropertyCondition(30040, True))):      # a terminal
                     said = self.words(el)
@@ -348,7 +339,7 @@ class Eye:
     @staticmethod
     def words(el):
         try:
-            return el.GetCurrentPattern(10014).QueryInterface(page.U.IUIAutomationTextPattern).DocumentRange.GetText(300_000).replace("\ufffc", "\n")
+            return page.paragraphs(el.GetCurrentPattern(10014).QueryInterface(page.U.IUIAutomationTextPattern).DocumentRange, 300_000).replace("\ufffc", "\n")
         except (comtypes.COMError, ValueError, AttributeError):
             return ""
 
@@ -358,8 +349,11 @@ class Eye:
             a = page.client()
             only = a.CreateCacheRequest()
             only.AddProperty(page.NAME)
-            found = self.root.FindAllBuildCache(4, a.CreateAndCondition(a.kinds, a.CreateNotCondition(a.CreatePropertyCondition(page.KIND, 50020))), only)
-            self.names = {flat(found.GetElement(i).CachedName or "") for i in range(min(found.Length, 3000))}
+            fox = page.fox(self.hwnd)       # that keeps the pages of all its tabs in the window
+            root = page.in_front(self.root, self.hwnd)[0] if fox else self.root
+            found = root and root.FindAllBuildCache(4, a.CreateAndCondition(a.kinds, a.CreateNotCondition(a.CreatePropertyCondition(page.KIND, 50020))), only)
+            self.names = {flat(found.GetElement(i).CachedName or "") for i in range(min(found.Length, 3000))} if found else set()
+            self.names |= {flat(t["label"]) for t in page.tabs(self.hwnd)} if fox else set()
         return flat(label) in self.names
 
     def has(self, text, whole=False):
@@ -1250,7 +1244,14 @@ After these, end with done and no expect.'''
         a, code = page.client(), next((n for n, r in page.ROLES.items() if r == is_[0]), None)
         try:
             by = a.CreatePropertyCondition(page.AUTO, is_[2]) if is_[2] else a.CreatePropertyCondition(page.NAME, is_[1])
-            return a.ElementFromHandle(eye.hwnd).FindFirst(4, a.CreateAndCondition(by, a.CreatePropertyCondition(page.KIND, code)) if code else by) or None
+            root, rule = a.ElementFromHandle(eye.hwnd), a.CreateAndCondition(by, a.CreatePropertyCondition(page.KIND, code)) if code else by
+            if not page.fox(eye.hwnd):
+                return root.FindFirst(4, rule) or None
+            top = page.in_front(root, eye.hwnd)[0]
+            if hit := top and top.FindFirst(4, rule):
+                return hit
+            found = root.FindAll(4, rule)       # no page: a button of Firefox itself
+            return next((e for e in map(found.GetElement, range(found.Length)) if not e.CurrentIsOffscreen and not page.behind(e)), None)
         except (comtypes.COMError, ValueError):
             return None
 
@@ -1378,7 +1379,7 @@ After these, end with done and no expect.'''
     def arm(self, eye):
         """Ask Windows to say when something in this window changes. Once is enough: then it is read, and asked again."""
         if not eye.hooks:
-            eye.others, eye.hooks = 0, [hook(lo, hi, None, self.call, owner(eye.hwnd), 0, 0) for lo, hi in ((0x8000, 0x800A), (0x800C, 0x8019))]      # not 800B: something moved
+            eye.others, eye.hooks = 0, [hook(lo, hi, None, self.call, owner(eye.hwnd), 0, 0) for lo, hi in ((0x8000, 0x800A), (0x800C, 0x8019), (0x11E, 0x11F))]      # not 800B: something moved. 11E and 11F: words came or went, for which Firefox may say nothing else
             self.hooked.update(dict.fromkeys(eye.hooks, eye))
 
     def disarm(self, eye):

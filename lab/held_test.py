@@ -197,7 +197,7 @@ def through(js, p, hwnd):
     soak.how(); soak.parts.NOW = soak.parts.read("none"); now = soak.parts.NOW; now["voice"]["use"], now["ears"]["use"], now["addons"]["use"] = "none", "off", ["strokes"]
     s = soak.app.Session(soak.push, {p.pid}, soak.OUT / "data/calls"); down = lambda n: sum(k[:2] == ["down", "Space"] for k in js("keys")[n:])
     here = [dict(window_id=hwnd, pid=p.pid, app_name="chrome.exe", title="Held practice", is_on_screen=True, minimized=False, z_index=1, bounds=dict(width=900, height=700))]; soak.how(windows=here)
-    calls = lambda: len([m for m in soak.got("claude") if "Warm up" not in m["what"]]); was, n = calls(), len(js("keys")); r = soak.ask(s, "Hold space until I say stop")
+    calls = lambda: len([m for m in soak.got("claude") if "Warm up" not in m["what"]]); until(s.desktop.current); was, n = calls(), len(js("keys")); r = soak.ask(s, "Hold space until I say stop")
     check("the app: hold space until I say stop, without a model", r[0] == "done" and until(lambda: down(n) > 3) and held.on() and calls() == was, (r, calls() - was)); s.written("stop")
     check("the app: he types stop", until(lambda: js("keys")[-1] == ["up", "Space"]) and not held.on() and any("Let go of space" in x for x in soak.texts("note")), soak.texts("note"))
     r = soak.ask(s, "hold space until I say stop"); s.state = "live"; s.finish("dropped", kept=True); check("the app: the call ends, also when it only broke off", until(lambda: js("keys")[-1] == ["up", "Space"]) and not held.on(), r)
@@ -207,6 +207,17 @@ def through(js, p, hwnd):
     soak.how(windows=here, steps=[dict(do="drag", act="hold", key="w", seconds=8), dict(do="done", say="Held.")]); asked = len(soak.got("claude")); out = []; t = threading.Thread(target=lambda: out.append(soak.ask(s, "walk forward for a while"))); t.start()
     on = until(held.on, 8); s.written("stop"); t.join(8); time.sleep(.5); check("the app: stop in the middle of a job lets go and ends the job", on and js("keys")[-1] == ["up", "KeyW"] and out and out[0][0] == "stopped" and not held.on(), (on, out, js("keys")[-2:], len(soak.got("claude")) - asked))
     soak.how(windows=here); soak.ask(s, "hold space until I say stop"); on = held.on(); s.close(); check("the app is closed: let go", on and until(lambda: js("keys")[-1] == ["up", "Space"]) and not held.on(), js("keys")[-2:]); check("no thread died", not soak.died, soak.died)
+
+
+def standing(hwnd, do):
+    """Presses there while Windows says that the left button is down already, as after a click of his somewhere else that this window did not see the end of."""
+    ready, end, k = threading.Event(), threading.Event(), c.WinDLL("kernel32")
+    def run():
+        them, me, keys = u.GetWindowThreadProcessId(hwnd, None), k.GetCurrentThreadId(), (c.c_ubyte * 256)(); u.AttachThreadInput(me, them, True); u.GetKeyboardState(keys); keys[1] = 0x80; u.SetKeyboardState(keys); ready.set(); end.wait(10); u.AttachThreadInput(me, them, False)
+    t = threading.Thread(target=run, daemon=True); t.start(); ready.wait(3)
+    try: do()
+    except Trouble: pass
+    finally: end.set(); t.join(3)
 
 
 def pages(h):
@@ -221,6 +232,9 @@ def pages(h):
         js = lambda x: json.loads(tab.js(f"JSON.stringify({x})") or "null"); S = strokes.Strokes(host()); go = tries(S, g, lambda: js("{log,keys,said:$('said').textContent,sel:[...$('list').children].filter(x=>x.getAttribute('aria-selected')=='true').map(x=>x.textContent)}"))
         go(dict(act="hold", at=id_of(g, "Button", "Record"), seconds=2), lambda s: s["said"].startswith("rec held 2."), name="page: a button held for two seconds"); print("   ", js("log"))
         go(dict(act="hold", at="Quiet button", seconds=.3), name="page: a hold that only gives a button the keyboard"); go(dict(act="hold", at="Off button", seconds=.3), why="disabled", name="page: a disabled one")
+        tab.js("window.ev=[];for(const t of ['pointerdown','pointerup'])addEventListener(t,e=>ev.push(t.slice(7)+e.buttons),true);1"); x, y = g.point(g.rows[id_of(g, "Button", "Record")])
+        for name, do in (("a click", lambda: g.tap(x, y)), ("a click of the pen", lambda: S.pen(g).press(x, y)), ("a hold", lambda: S.serve(dict(do="drag", act="hold", at="Record", seconds=.4), g))):
+            for how, run in (("", lambda _, do: do()), (", with one of his own clicks left standing there", standing)): tab.js("ev.length=0;1"); run(hwnd, do); check(f"page: {name} goes down and up{how}", until(lambda: js("ev") == ["down1", "up0"], 1), js("ev"))
         S.host.yes = False
         for name in ("Hold to delete everything", "Hold to confirm"): n = len(js("log")); go(dict(act="hold", at=name, seconds=.5), lambda s: len(s["log"]) == n, why="did not say yes", asks=True, name=f"page: {name} asks")
         S.host.yes = True; go(dict(act="hold", at="Hold to confirm", seconds=1), lambda s: s["said"].startswith("conf held 1."), asks=True, name="page: and with his yes it is held")

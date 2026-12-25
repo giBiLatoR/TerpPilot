@@ -22,7 +22,6 @@ import native
 import page
 import reflex
 import sent
-import tongue
 from guide import Sight
 from habits import cap, foreign, key, one, short
 from pilot import CAPTION, FIRST, RISKY_LINK, SEARCHY, SHELL_APP, SHELL_WINDOW, STRONG, risky, wording
@@ -58,9 +57,6 @@ DANGLES = {"to", "the", "a", "an", "my", "for", "with", "of", "um", "uh"}      #
 KEYS = {13: "enter", 32: "space", 46: "delete"}
 QUIET = set("ACVXYZ")                   # with ctrl: these only move text about, and what a box says in the end is what counts
 
-# By these words he begins to show something himself. languages.toml has them for the other languages.
-HIMSELF = re.compile(r"\b(?:watch|show|teach|learn|record(?:ing)?|demonstrate|observe|mimic|imitate|memori[sz]e|copy|repeat|attention|steps?)\b|\b(?:how|what|while|as|like|when) i(?:'m)? (?:do|did|doing|click|type)\b|\b(?:like|after) me\b|"
-                     r"\b(?:let me|i'll|i will|i'm (?:going to|gonna)) (?:do|go) (?:it|this|that|one|first)\b|\b(?:make|create|want|need) (?:me )?(?:a |the )?(?:new )?lesson\b")
 at_point = c.WINFUNCTYPE(w.HWND, w.POINT)(("WindowFromPoint", u))      # prototypes of their own, because user32 is shared with the other files
 root_of = c.WINFUNCTYPE(w.HWND, w.HWND, w.UINT)(("GetAncestor", u))
 pressed_now = c.WINFUNCTYPE(w.SHORT, c.c_int)(("GetAsyncKeyState", u))
@@ -485,7 +481,7 @@ class Watch:
             return self.pressed(row, hwnd)
         if keys == "shift+enter" or plain == "space" or plain == "delete" and row and row["role"] in BOXES or keys == "enter" and not b:
             return                              # a part of the text, or nothing this can repeat
-        if keys == "enter" and "Omnibox" in (b["row"]["el"].CurrentClassName or ""):
+        if keys == "enter" and page.BARS.search(b["row"]["el"].CurrentClassName or ""):
             self.box = None
             return self.lead(hwnd)
         if keys == "enter" and not b["secret"] and self.lines(b):       # a new line, or does this chat send with enter? The box tells in a moment
@@ -570,7 +566,7 @@ class Watch:
             if not any(d["do"] == "yours" and d["name"] == about["name"] for d in self.steps):
                 self.add("yours", about)
             return
-        if now == was or not now or "Omnibox" in about["auto"] or not about["app"]:
+        if now == was or not now or page.BARS.search(about["auto"]) or not about["app"]:
             return
         more = len(was) > 60 and now.startswith(was)
         same = lambda d: d["do"] == "set" and all(d[k] == about[k] for k in ("name", "nth", "hwnd"))
@@ -691,7 +687,7 @@ class Teach:
     # ---- showing -------------------------------------------------------------
     def begin(self, step):
         said = re.split(r" (?:user|assistant): ", self.host.said or "")[0]
-        if not (HIMSELF.search(key(said)) or tongue.wants("lesson", said)):
+        if not re.search(r"\b(?:watch|show|teach|learn|record)\b|\b(?:make|create|want|need) (?:me )?(?:a |the )?(?:new )?lesson\b", key(said)):
             raise Trouble("he did not ask for this himself")
         if self.watch:
             raise Trouble("I am watching already")
