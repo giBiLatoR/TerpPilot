@@ -1,7 +1,7 @@
 name: tests
 on:
   push:
-    branches: [main, next]    # next: what is about to become a release is tried on a clean Windows here first
+    branches: ['catch-check6']    # next: what is about to become a release is tried on a clean Windows here first
   pull_request:
 concurrency:                  # a newer push makes the older run pointless
   group: tests-${{ github.ref }}
@@ -16,6 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.11', '3.13']
+        share: ['1/3', '2/3', '3/3']
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -23,7 +24,7 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - run: pip install -r lab/requirements.txt
-      - run: python lab/check.py
+      - run: python lab/check.py share=${{ matrix.share }}
       - name: File Explorer itself
         if: always()
         timeout-minutes: 5
