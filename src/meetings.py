@@ -510,14 +510,17 @@ class Meetings:
     def untold(self):
         """What there still is to tell him. Not that an agent needs his yes, when he has stopped it meanwhile, and no answer that he has asked for and heard, or that his next call began with."""
         with self.lock:
-            self.kept = [x for x in self.kept if (not x[3] or x[3]()) and not (x[2] and x[2].get("heard"))]
+            some = self.kept[:]
+        over = [x for x in some if x[3] and not x[3]() or x[2] and x[2].get("heard")]        # asked without the lock: an app may have to answer that, and something else can come in meanwhile
+        with self.lock:
+            self.kept = [x for x in self.kept if not any(x is y for y in over)]
             return self.kept[:]
 
     def hold(self, text, exact=False, of=None, still=None):
         """What it became in the list when it is written instead of said, or nothing. Only while a call with TerpPilot is open: without one nothing is said anyway.
         still: whether it is so yet, for what may be over before he hears of it."""
         at = self.host.live and not getattr(self.host.s, "mode", "") and self.others()
-        if not at:
+        if not at or still and not still():     # to find out with what he is busy took a moment, and it may be over since
             return None
         with self.lock:
             first, self.where, item = not self.waiting, at, [text, exact, of, still]
