@@ -797,6 +797,9 @@ class NoBar(Stop):
     """There is no address field here that takes an address. Nothing was opened, so it can go into a new tab."""
 
 
+HANDS = (16, 17, 18, 91, 92, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)          # shift, ctrl, alt and the Windows key, on either side
+
+
 class Page(Window):
     """Same as a Window for the brain: rows with ids. Only what is visible on the page is listed."""
     settle_for = 2.5
@@ -1399,8 +1402,10 @@ class Page(Window):
                 return
         raise Stop("the tab is still open; the page may be asking something first")
 
+    @native.single
     def tap(self, x, y, hwnd=None, pause=.012):
         self.stir()
+        self.fed = 0
         hwnd, p = hwnd or self.at["window_id"], w.POINT(x, y)
         u.ScreenToClient(hwnd, c.byref(p))
         spot = (p.y & 0xFFFF) << 16 | p.x & 0xFFFF
@@ -1427,6 +1432,7 @@ class Page(Window):
     def hover(self, x=None, y=None):
         """Point at the upper middle of the page, where a video is, so that it shows its buttons. His own mouse stays where it is."""
         self.stir()
+        self.fed = 0
         if self.doc:
             b, p = self.doc.CurrentBoundingRectangle, w.POINT()
             x, y = x or b.left + int(.35 * (b.right - b.left)), y or b.top + int(.35 * (b.bottom - b.top))
@@ -1580,6 +1586,58 @@ class Page(Window):
         except (comtypes.COMError, ValueError, AttributeError):
             return False
 
+    @contextlib.contextmanager
+    def held(self, keys=()):
+        """Meanwhile this window believes that these keys are held, and no others. It would count in what he holds for something else, also while he types in another program: shift for a capital there makes shift+enter of enter and ctrl+shift+a of ctrl+a, and ctrl for a copy there makes ctrl+enter, which sends in many mails and chats. His own keyboard never sees it."""
+        me, them, end = c.windll.kernel32.GetCurrentThreadId(), u.GetWindowThreadProcessId(w.HWND(self.at["window_id"]), None), time.perf_counter() + 2
+        while u.GetWindowThreadProcessId(u.GetForegroundWindow(), None) == them and any(u.GetAsyncKeyState(k) & 0x8000 for k in HANDS[:5]):       # he presses something in this very browser: all its windows share one keyboard, and there it has to count
+            if time.perf_counter() > end:
+                raise Stop("he is holding shift, ctrl or alt in this browser right now, so nothing was pressed")
+            time.sleep(.01)
+        with native.JOINED:
+            if not u.AttachThreadInput(me, them, True):
+                raise Stop("the window does not take shortcuts right now")
+            now = (c.c_ubyte * 256)()
+            try:
+                u.GetKeyboardState(now)
+                for k in HANDS:
+                    now[k] = 0x80 if k in keys else 0
+                u.SetKeyboardState(now)
+                yield
+            finally:
+                for k in HANDS:                 # as his own hands have it by now
+                    now[k] = 0x80 if u.GetAsyncKeyState(k) & 0x8000 else 0
+                u.SetKeyboardState(now)
+                u.AttachThreadInput(me, them, False)
+
+    fed = 0.0           # when it last took something handed over, with nothing left in its queue
+
+    def hears(self):
+        """Does the window take what is handed over to it? That overtakes what still waits in its queue, such as a click, so those have their turn first. No: it is gone."""
+        hwnd, out = w.HWND(self.at["window_id"]), c.c_size_t()
+        for _ in range(4 * (time.perf_counter() - self.fed > .3)):
+            time.sleep(.001)
+            if not u.SendMessageTimeoutW(hwnd, 0, 0, 0, 2, 5000, c.byref(out)):
+                if u.IsWindow(hwnd):
+                    raise Stop("the window does not answer right now, so nothing was pressed")
+                return False
+        return True
+
+    def stroke(self, code, letter=0, held=()):
+        """A key, its letter, and the key up again. Handed over: from a key in its queue a browser makes the letter by itself, and with one beside it enter sent a form twice. Firefox makes that of enter, tab, escape and backspace in any case."""
+        hwnd, scan, out = w.HWND(self.at["window_id"]), u.MapVirtualKeyW(code, 0), c.c_size_t()
+        wide = 1 << 24 if code in (33, 34, 35, 36, 37, 38, 39, 40, 46) else 0
+        down, up = (0x104, 0x105) if 18 in held and 17 not in held else (0x100, 0x101)
+        left = [(down, code, 1 | scan << 16 | wide), *[(0x102, letter, 1 | scan << 16)] * (letter > 0 and not (self.fox and letter in (8, 9, 13, 27))), (up, code, 1 | scan << 16 | wide | 3 << 30)]
+        if not self.hears():
+            return
+        with self.held(held):
+            while left and u.SendMessageTimeoutW(hwnd, *left.pop(0), 2, 800, c.byref(out)):
+                pass
+            for m in left:                      # it is still busy with the first, and gets the rest afterwards: no key stays down
+                u.PostMessageW(hwnd, *m)
+        self.fed = 0 if left else time.perf_counter()
+
     def chord(self, keys):
         """A key with ctrl, shift or alt held, for this window only: the user's own keyboard never sees it."""
         self.stir()
@@ -1588,28 +1646,12 @@ class Page(Window):
         code = KEYS.get(last) or (ord(last.upper()) if len(last) == 1 and last.isalnum() else None)
         if None in held or code is None:
             raise Stop(f"the keys {keys!r} cannot be pressed here")
-        hwnd, me = w.HWND(self.at["window_id"]), c.windll.kernel32.GetCurrentThreadId()
-        them, scan, out = u.GetWindowThreadProcessId(hwnd, None), u.MapVirtualKeyW(code, 0), c.c_size_t()
-        wide = 1 << 24 if code in (33, 34, 35, 36, 37, 38, 39, 40, 46) else 0
-        if not u.AttachThreadInput(me, them, True):
-            raise Stop("the window does not take shortcuts right now")
-        was, now = (c.c_ubyte * 256)(), (c.c_ubyte * 256)()
-        try:
-            u.GetKeyboardState(was)
-            u.GetKeyboardState(now)
-            for h in held:
-                now[h] = 0x80
-            u.SetKeyboardState(now)
-            down, up = (0x104, 0x105) if 18 in held and 17 not in held else (0x100, 0x101)
-            u.SendMessageTimeoutW(hwnd, down, code, 1 | scan << 16 | wide, 2, 800, c.byref(out))
-            if code == 13 and held in ([], [16]):
-                u.SendMessageTimeoutW(hwnd, 0x102, 13, 1 | scan << 16, 2, 800, c.byref(out))
-            elif held in ([], [16]) and len(last) == 1 and (last.isalpha() or not held):       # as a keyboard does it: some pages wait for the letter and not for the key. One that took the key is sent no letter, Chrome sees to that
-                u.SendMessageTimeoutW(hwnd, 0x102, ord(last.upper() if held else last), 1 | scan << 16, 2, 800, c.byref(out))
-            u.SendMessageTimeoutW(hwnd, up, code, 1 | scan << 16 | wide | 3 << 30, 2, 800, c.byref(out))
-        finally:
-            u.SetKeyboardState(was)
-            u.AttachThreadInput(me, them, False)
+        letter = 0
+        if code == 13 and held in ([], [16]):
+            letter = 13
+        elif held in ([], [16]) and len(last) == 1 and (last.isalpha() or not held):       # as a keyboard does it: some pages wait for the letter and not for the key. One that took the key is sent no letter, Chrome sees to that
+            letter = ord(last.upper() if held else last)
+        self.stroke(code, letter, held)
 
     def lines(self, r):
         """Does this box hold more than one line? Firefox does not say. There it is one that has a line break in it, or an editor of the page's own or a high box that is not there to search.
@@ -1795,15 +1837,20 @@ class Page(Window):
         if self.fox and not self.typing():
             raise Stop("Firefox does not say where its cursor is while it is behind other windows, so nothing was typed. Use set with the number of the box")
 
-    def chars(self, text, sure=False):
-        """sure: whoever calls has just seen the cursor in the right box."""
+    def chars(self, text, sure=False, stay=lambda: None):
+        """sure: whoever calls has just seen the cursor in the right box. stay: looks before each letter whether it is still there.
+        Every letter is taken before the next one goes. Left in the window's queue, they would come after the enter that is handed over behind them."""
         sure or self.aimed()
         self.stir()
-        hwnd, raw = self.at["window_id"], text.encode("utf-16-le")
-        for i in range(0, len(raw), 2):
-            u.PostMessageW(hwnd, 0x102, raw[i] | raw[i + 1] << 8, 1)
-            if i % 64 == 62:
-                time.sleep(.004)
+        hwnd, out, taken = w.HWND(self.at["window_id"]), c.c_size_t(), self.hears()
+        for letter in text:
+            stay()
+            raw = letter.encode("utf-16-le")
+            with self.held() if any(u.GetAsyncKeyState(k) & 0x8000 for k in HANDS[1:5]) else contextlib.nullcontext():       # with ctrl, alt or the Windows key down a letter is none
+                taken = taken and all(u.SendMessageTimeoutW(hwnd, 0x102, raw[i] | raw[i + 1] << 8, 1, 2, 5000, c.byref(out)) for i in range(0, len(raw), 2))
+            if not taken:
+                raise Stop("the window stopped taking letters, so perhaps not all of the text has arrived")
+        self.fed = time.perf_counter()
 
     def writes_in(self):
         """The box on this page that has the cursor, also while another window is in front. False: the cursor is in no box. Nothing: nobody knows."""
@@ -1825,12 +1872,7 @@ class Page(Window):
             raise Stop(f"the key {name!r} cannot be pressed here")
         if code == 13:
             self.left = self.url, self.loading(), overlay.waiting(self.body)
-        hwnd, scan = self.at["window_id"], u.MapVirtualKeyW(code, 0)
-        wide = 1 << 24 if code in (33, 34, 35, 36, 37, 38, 39, 40, 46) else 0
-        u.PostMessageW(hwnd, 0x100, code, 1 | scan << 16 | wide)
-        if code in (13, 32, 8, 27, 9):
-            u.PostMessageW(hwnd, 0x102, code, 1 | scan << 16)
-        u.PostMessageW(hwnd, 0x101, code, 1 | scan << 16 | wide | 3 << 30)
+        self.stroke(code, code if code in (13, 32, 8, 27, 9) else 0)
 
     def value_of(self, r):
         if r.get("is_password"):
