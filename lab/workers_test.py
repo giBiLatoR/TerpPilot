@@ -135,6 +135,7 @@ def box():
 def gate():
     """What the gate says to each tool call, without Claude."""
     r = json.dumps(W.Claude.mcp(None, dict(id=1, method="tools/list"))); check("the agent is told which tools it has", all(f'"name": "{x}"' in r for x in ("run", "move", "delete", "finish", "split")), r[:200])
+    import system                               # as in the program: before anything else of COM, it says how that starts
     if still:                                   # run often, so nothing of it stays in the Recycle Bin
         from win32com.shell import shell
         shell.SHFileOperation = lambda what: shutil.rmtree(what[2])
@@ -144,6 +145,7 @@ def gate():
     (named / "sub").mkdir(exist_ok=True)
     (named / "a.txt").write_text("a")
     (named / ".env").write_text("X=1")
+    private, W.private = W.private, lambda p: private(Path("C:/practice") / p.relative_to(there) if W.inside(p, there := W.real(SCRATCH)) and not W.inside(p, W.WORK / ".jobs") else p)     # the practice folder is in AppData, and that is off limits
     w = W.Worker(team, "gate", "read https://docs.stripe.com/pricing", folder=named)
     w.state = "working"
     w.begun = time.time()
@@ -188,11 +190,11 @@ def gate():
     host.yes = True
     check("deleted after a yes", "checked" in w.do_delete([str(named / "sorted")]) and not (named / "sorted").exists())
     from win32com.shell import shell
-    stick, went, kinds, bin_, n = named / "stick.jpg", [], W.k.GetDriveTypeW, shell.SHFileOperation, len(host.asked); stick.write_text("x")
-    W.k.GetDriveTypeW, shell.SHFileOperation = lambda d: 2, went.append
+    stick, went, kinds, bin_, n = named / "stick.jpg", [], system.k.GetDriveTypeW, shell.SHFileOperation, len(host.asked); stick.write_text("x")
+    system.k.GetDriveTypeW, shell.SHFileOperation = lambda d: 2, went.append
     try: w.do_delete([str(stick)]); said = "deleted"
     except pc.Trouble as e: said = str(e)
-    W.k.GetDriveTypeW, shell.SHFileOperation = kinds, bin_
+    system.k.GetDriveTypeW, shell.SHFileOperation = kinds, bin_
     check("a drive without a Recycle Bin: nothing is deleted, and he is not asked", "no Recycle Bin" in said and not went and len(host.asked) == n, (said, went))
     two = [named / "scan.pdf", SCRATCH / "taxes" / "scan 2.pdf"]; two[1].parent.mkdir(exist_ok=True); [p.write_text("x") for p in two]; host.yes = False
     try: w.do_delete([str(p) for p in two])
