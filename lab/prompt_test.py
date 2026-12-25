@@ -1,0 +1,134 @@
+"""\"Write Codex a proper prompt for ...": his few words become a whole message, he sees all of it, and it can be changed before it goes out. The model is made up here, and so are the apps. No window, nothing goes to the internet.
+`prompt_test.py claude` or `... chatgpt` lets the real model write a few, to be read by a person."""
+from here import LAB, ROOT
+import os, sys, threading, time
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.path[:0] = [ROOT, LAB]
+import agents, agents_test, privacy, t3_test as t3                             # noqa: E402
+from t3_test import BAD, W, check, says                                      # noqa: E402
+
+START, t3.HOME = time.time(), t3.HOME.with_name("t3prompt")       # of its own: other tests with a pretend T3 Code may run at the same time
+until = agents_test.until
+KEY = "ghp_" + "abcdefghij0123456789" * 2
+GOOD = "Make the three calls at the same time.\nKeep the session as it is.\nDone when the form shows sooner.\nTell me the times before and after."
+
+
+class Mind:
+    """Writes what the test wants, one after the other, and keeps what it was asked."""
+
+    def __init__(self, *texts): self.texts, self.got, self.wait, self.while_ = list(texts), [], 0, None
+
+    def ask(self, text, *_, **__):
+        self.got.append(text); time.sleep(self.wait)
+        if self.while_: self.while_()
+        x = self.texts.pop(0) if len(self.texts) > 1 else self.texts[0]
+        if isinstance(x, Exception): raise x
+        return dict(final=x)
+
+
+def made(said, *texts, yes=True, at="a1", plain=False):
+    a, h, g, *_ = (*agents_test.made(said, yes)[:2], None) if plain else t3.made(said, yes, at)
+    h.cards, h.engaged, h.mind = [], False, Mind(*texts or (GOOD,)); h.brain = lambda kind="fast": h.mind; a.look()
+
+    def approve(what, item="", many=()): h.cards.append((what, list(many) or [item])); return h.yes() if callable(h.yes) else h.yes
+    h.approve = approve; return a, h, g
+
+
+def done(a, h, n=1): return until(lambda: not a.writing and len(h.spoken) >= n)
+def sent(): return [(c[0][2], c[1]) for c in W.calls if c[0][:2] in (["thread", "send"], ["thread", "start"])]
+
+
+def words():
+    """What a model made up is found, and what it only wrote differently is not."""
+    given = "Look at src\\login.js and the `loadSettings()` in it. It takes forty seconds, 1,200 rows. The branch is fix-menu. See https://example.com/a?b=1 and version 0.4.2"
+    for text in ("Look at src/login.js.", "login.js calls loadSettings three times.", "It takes 40 seconds.", "There are 1200 rows, 1,200 of them.", "Work on fix-menu.", "Read https://example.com/a?b=1.", "It is 0.4.2.", "Check the front-end and/or the back-end.", "Read/write both, e.g. the first 3.", "`loadSettings()` waits.", "Nothing exact is here."):
+        check(f"{text!r} is all known", agents.odd(text, given) == [], agents.odd(text, given))
+    for text, what in (("Change src/session.js first.", "src/session.js"), ("Run `npm test`.", "npm test"), ("It should take 250 ms.", "250"), ("Call saveSettings after that.", "saveSettings"), ("See https://example.com/other.", "https://example.com/other"), ("Use the user_id.", "user_id"), ("Look in lib/a/b.", "lib/a/b")):
+        check(f"{text!r}: {what} is made up", agents.odd(text, given) == [what], agents.odd(text, given))
+    for text, want in (("```\nFix it now, please.\n```", "Fix it now, please."), ("Here is the message:\n\nFix **all** of it.", "Fix all of it."), ('"Fix the menu."', "Fix the menu."), ("Use 2 ** 3 there.", "Use 2 ** 3 there."), (f"Take {KEY} for it.", None), (None, "")):
+        got = agents.Agents.tidy(text); check(f"only the message is left of {str(text)[:30]!r}", KEY not in got if want is None else got == want, got)
+
+
+def goes():
+    """From his words to the chat."""
+    W.talk["a1"] = [("user_message", "The login page takes four seconds."), ("assistant_message", f"loadSettings() in src/login.js calls the server three times. The key is {KEY}.")]
+    a, h, g = made("write the login thread a proper prompt to make those calls at the same time"); W.calls.clear(); step = dict(act="ask", proper=True, to=["the login thread"], text="make those calls at the same time")
+    t = time.time(); got = a.serve(step, g); check("he hears at once that it is being written", "You see it before it goes out" in got and time.time() - t < .5, got); done(a, h)
+    check("he sees all of it, line by line, and which chat it is for", h.cards == [("Send this to Login page in T3 Code", GOOD.split("\n"))], h.cards); check("and that is what arrives, to the letter", len(sent()) == 1 and sent()[0][0] == "a1" and GOOD in sent()[0][1], sent())
+    check("the model got his words, the chat and where it goes", all(x in h.mind.got[0] for x in ("make those calls at the same time", "src/login.js", "The user: The login page takes four seconds.", "'Login page'", "lamp-shop")) and len(h.mind.got) == 1, h.mind.got[0][-900:]); check("but no key", KEY not in h.mind.got[0])
+    check("then he hears that it is there", h.spoken and "has it" in h.spoken[-1], h.spoken); check("it is out, so the brain is not told of it any more", "is not sent" not in a.around()); check("and it is not changed afterwards", "out already" in says(lambda: a.serve(dict(act="ask", proper=True, change="shorter"), g)))
+    a, h, g = made("tell the login page thread to make those calls at the same time"); W.calls.clear(); says(lambda: a.serve(dict(act="ask", to=["the login page thread"], text="Make those calls at the same time."), g)); check("without the word it goes out as he said it, as ever", not h.mind.got and not h.cards and "Make those calls at the same time." in sent()[0][1], (h.cards, sent()))
+    a, h, g = made("write the banana thread a proper prompt to fix it"); check("a chat that is not there: he hears it now, and nothing is written", "banana" in says(lambda: a.serve(dict(act="ask", proper=True, to=["the banana thread in T3 Code"], text="fix it"), g)) and not h.mind.got and not a.writing)
+    a, h, g = made("write a proper prompt"); check("for whom", "for which agent" in says(lambda: a.serve(dict(act="ask", proper=True, text="fix it"), g))); check("and what", "what should the agent do" in says(lambda: a.serve(dict(act="ask", proper=True, to=["Codex"]), g)))
+
+
+def changes():
+    """No, and then?"""
+    first, second = GOOD, "Make the three calls at the same time.\nDo not touch the tests.\nDone when the form shows sooner.\nTell me the times."
+    a, h, g = made("write the login thread a proper prompt to make those calls at the same time", first, second, yes=False); W.calls.clear(); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="make those calls at the same time"), g); done(a, h)
+    check("he says no: nothing goes out, and he can say what is wrong", not sent() and "Say what should be different" in h.spoken[-1], (sent(), h.spoken)); around = a.around(); check("the brain knows the message and how to change it", '"change":' in around and "Keep the session as it is." in around and "Login page in T3 Code" in around, around[-700:])
+    h.said, h.yes, n = "leave out the session and say that it must not touch the tests", True, len(h.spoken); g.at = "b2"; g.url = ""; got = a.serve(dict(act="ask", proper=True, change="leave out the session and say that it must not touch the tests"), g); done(a, h, n + 1)
+    check("changed: the model gets the message so far and what is wrong with it", "changing" in got and "=== The message so far ===\n" + first in h.mind.got[-1] and "must not touch the tests" in h.mind.got[-1] and "make those calls at the same time" in h.mind.got[-1], h.mind.got[-1][-700:])
+    check("he sees the new one, and it goes to the same chat, though he is in another by now", h.cards[-1] == ("Send this to Login page in T3 Code", second.split("\n")) and [x[0] for x in sent()] == ["a1"] and second in sent()[0][1], (h.cards, sent()))
+    a, h, g = made("write the login thread a proper prompt to make those calls at the same time", yes=False); W.calls.clear(); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="make those calls at the same time"), g); done(a, h); h.yes, n = True, len(h.spoken); a.serve(dict(act="ask", proper=True), g); done(a, h, n + 1)
+    check('"send it after all": the very same, and no model is asked', len(h.mind.got) == 1 and len(sent()) == 1 and GOOD in sent()[0][1] and len(h.cards) == 2, (sent(), h.cards))
+    a, h, g = made("write the login thread a proper prompt to fix it", yes=False); W.calls.clear(); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); done(a, h); h.yes, n = True, len(h.spoken); a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"]), g); done(a, h, n + 1); check('"no, to the Firefox one"', [x[0] for x in sent()] == ["b2"], sent())
+    a, h, g = made("write the login thread a proper prompt to fix it"); h.yes = lambda: setattr(h, "engaged", True); W.calls.clear(); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); until(lambda: not a.writing); check('"no, shorter" is being done already: nobody talks into it', not h.spoken and not sent(), h.spoken)
+    check("nothing to change", "no message here" in says(lambda: made("make it shorter")[0].serve(dict(act="ask", proper=True, change="shorter"), g))); a.forget(0); check("forgotten with the rest", a.draft is None and "is not sent" not in a.around())
+    a, h, g = made("write the login thread a proper prompt to fix it", yes=False); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); done(a, h); hides = privacy.names.hides
+    try: privacy.names.hides = lambda app, title="": "it" if "Login" in title else ""; check("of a chat that is private now the brain hears nothing", "Keep the session" not in a.around())
+    finally: privacy.names.hides = hides
+
+
+def fresh():
+    """A new chat, in the project he named."""
+    folder = Path(W.projects[1]["workspaceRoot"]); folder.mkdir(parents=True, exist_ok=True); (folder / "forecast.py").write_text("x", "utf-8"); (folder / ".secret").write_text("x", "utf-8")
+    text = "Show the wind too.\nStart in forecast.py.\nLeave the rain as it is.\nTell me how you checked it."
+    a, h, g = made("start a new thread in the weather notes project with a proper prompt to show the wind too", text, "Show the wind.\nOnly that.\nStart in forecast.py.\nTell me when it is done.", yes=False); W.calls.clear(); a.serve(dict(act="new", proper=True, app="T3 Code", text="show the wind too"), g); done(a, h)
+    check("what lies in its folder is known", "forecast.py" in h.mind.got[0] and ".secret" not in h.mind.got[0] and "knows nothing but this message" in h.mind.got[0] and len(h.mind.got) == 1, h.mind.got[0][-400:]); check("he sees where it goes", h.cards[0][0] == "Send this to a new chat in weather notes in T3 Code" and h.cards[0][1] == text.split("\n"), h.cards)
+    h.said, h.yes, n = "no, shorter", True, len(h.spoken); a.serve(dict(act="ask", proper=True, change="shorter"), g); done(a, h, n + 1); check('"shorter" names no project, and it still begins in the same one', len(sent()) == 1 and sent()[0][0] == "p2" and "Only that." in sent()[0][1], sent())
+    a, h, g = made("start a new codex chat with a proper prompt to compare two lamps", plain=True); a.serve(dict(act="new", proper=True, app="Codex", text="compare two lamps for my desk and say which one is brighter")); done(a, h); check("in Codex the chat is called what he wanted, and not after the first line of the message", "compare two lamps for my desk and" in h.spoken[-1] and h.cards, h.spoken)
+    a, h, g = made("start a new thread in the banana project with a proper prompt to fix it"); got = says(lambda: a.serve(dict(act="new", proper=True, app="T3 Code", folder="banana", text="fix it"), g)); check("a project that is not there: he hears it before anything is written", "no project 'banana'" in got and not h.mind.got, got)
+
+
+def wrong():
+    """What can go wrong while it is written."""
+    a, h, g = made("write the login thread a proper prompt to fix it", "Fix it in src/other.js, please, and tell me.", "Fix it, find out where, and tell me."); W.calls.clear(); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); done(a, h)
+    check("a file that nobody spoke of: it is written once more, without", len(h.mind.got) == 2 and "src/other.js. Write the message again" in h.mind.got[1] and "other.js" not in sent()[0][1], (h.mind.got[-1][-300:], sent()))
+    a, h, g = made("write the login thread a proper prompt to fix it", "Fix it in src/other.js, please, and tell me."); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); done(a, h, 2); check("still there: he hears where to look", "src/other.js" in h.spoken[0] and "do not know where" in h.spoken[0] and len(h.mind.got) == 2, h.spoken)
+    for text, why in ((agents.ConnectError("claude: no answer"), "no answer"), (RuntimeError("x"), "nothing was sent"), ("Ok.", "nothing was sent")):
+        a, h, g = made("write the login thread a proper prompt to fix it", text); W.calls.clear(); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); done(a, h); check(f"the model {'says ' + text if isinstance(text, str) else 'fails'}: he hears it, and nothing goes out", why in h.spoken[-1] and not sent() and not h.cards and not a.writing, h.spoken)
+    a, h, g = made("write the login thread a proper prompt to fix it"); W.calls.clear(); h.mind.while_ = lambda: a.stop(); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); until(lambda: not a.writing); check('"stop" while it is written: no card and no message', not h.cards and not sent() and not h.spoken, (h.cards, h.spoken))
+    for since, left in ((60, 0), (0, 1)):
+        a, h, g = made("write the login thread a proper prompt to fix it"); W.calls.clear(); h.mind.while_ = lambda: a.forget(time.time() - since if since else time.time() + 1); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); until(lambda: not a.writing); check(f'"forget the last minute" while it is being written: {"it goes on, that was before" if left else "it is not shown any more"}', len(h.cards) == left and bool(a.draft) == bool(left), (h.cards, a.draft))
+    hides = privacy.names.hides
+    try:
+        a, h, g = made("write the login thread a proper prompt to fix it"); W.calls.clear(); h.mind.while_ = lambda: setattr(privacy.names, "hides", lambda app, title="": "it" if "Login" in title else ""); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); done(a, h); check("the chat gets private while it is written: nothing goes there", not sent() and not h.cards and "do not see that one" in h.spoken[-1], (h.spoken, h.cards))
+    finally: privacy.names.hides = hides
+    a, h, g = made("write the login thread a proper prompt to fix it"); W.calls.clear(); h.mind.wait = .3; step = dict(act="ask", proper=True, to=["the login thread"], text="fix it"); a.serve(step, g); check("said twice: one message", "at that message already" in a.serve(step, g)); done(a, h); check("and one question", len(sent()) == 1 and len(h.cards) == 1, h.cards)
+    a, h, g = made("write the login and the firefox thread a proper prompt to fix it"); W.calls.clear(); a.serve(dict(act="send", proper=True, to=["the login thread", "the firefox menu thread"], text="fix it"), g); done(a, h); check("two of them: the same message, shown for each", sorted(x[0] for x in sent()) == ["a1", "b2"] and len(h.cards) == 2 and len(h.mind.got) == 1 and "2 agents" in h.mind.got[0], (sent(), h.cards))
+    a, h, g = made("write codex a proper prompt to fix the test", plain=True); a.hub["codex"].down = agents.NotOpen("codex: Codex is not open"); a.look(); a.serve(dict(act="ask", proper=True, to=["Codex"], text="fix the test")); done(a, h); check("its app is closed: the message is written, shown and kept until it is open", len(h.cards) == 1 and [k["text"] for k in a.kept] == [GOOD] and "not open" in h.spoken[-1], (h.spoken, h.cards, a.kept)); a.stop()
+    W.talk["a1"] = []; a, h, g = made("write the login thread a proper prompt to fix it"); W.calls.clear(); a.serve(dict(act="ask", proper=True, to=["the login thread"], text="fix it"), g); done(a, h); check("a chat without a word in it yet", len(sent()) == 1, h.spoken)
+    fake = agents_test.made()[0]; check("what a model at home carries stays short", len(fake.SHORT) < 900 and "proper prompt" in fake.SHORT, len(fake.SHORT)); check("and it gets the rest when he asks for one", all(fake.WHEN.search(x) for x in ("write codex a proper prompt to fix the menu", "turn that into a good prompt for claude", "give the login thread detailed instructions")) and not fake.WHEN.search("open the command prompt"))
+
+
+def real(use):
+    """The real model. A person reads what it writes."""
+    import host, parts
+    parts.NOW = parts.read("none"); parts.NOW["brain"]["use"] = use; mind = host.Mind("brain"); mind.warm()
+    W.talk["a1"] = [("user_message", "The login page takes four seconds to show the form. Find out why."), ("assistant_message", "The form waits for `loadSettings()` in src/login.js, which calls the server three times one after the other. `session.js` needs the result of the first one. I have not changed anything.")]
+    for act, said, text in (("ask", "write the login thread a proper prompt to make those calls run at the same time but don't break the session thing", "make those calls run at the same time but don't break the session thing"), ("ask", "give the login thread a detailed prompt, is it worth caching the settings", "is it worth caching the settings"),
+                            ("new", "start a new thread in lamp shop with a proper prompt to clean up the prices", "clean up the prices")):
+        a, h, g = made(said); h.mind = SimpleNamespace(ask=mind.ask); t = time.time(); got = a.worded(text, "", None, [a.find("the login thread")] if act == "ask" else None, a.project("lamp-shop", False, g, text)[0] if act == "new" else None, said); print(f"--- {said}\n{got[0]}\n    ({time.time() - t:.1f} s, made up: {got[1] or 'nothing'})\n", flush=True)
+
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("127.0.0.1", 0), t3.Server); threading.Thread(target=server.serve_forever, daemon=True).start()
+    for p in W.projects: p["workspaceRoot"] = str(t3.HOME / "code" / Path(p["workspaceRoot"]).name)
+    t3.home(server.server_address[1])
+    if sys.argv[1:]: real(sys.argv[1]); sys.stdout.flush(); os._exit(0)
+    words(); goes(); changes(); fresh(); wrong()
+    print("prompt: " + (f"{len(BAD)} bad: {BAD}" if BAD else "all good") + f", after {time.time() - START:.0f} s"); sys.stdout.flush(); os._exit(bool(BAD))
