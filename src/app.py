@@ -2486,6 +2486,8 @@ class Session:
         self.terppilot.roll.stop()
         self.dictation.drop()
         self.host.stop(spare=spare) if spare else self.host.stop()
+        if not quiet:
+            door.each(self.host, "letgo", wait=1)       # what is only being put together for him to hear
         if everybody:
             door.ask(self.host, "captions", "off")
         self.ringing = False

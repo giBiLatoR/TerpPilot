@@ -422,7 +422,26 @@ def by_name():
     check("and it is one word for each word", agents.spelled("\u0917\u0940\u0924\u093e \u0926\u0947\u0935\u0940") == ["\u0917\u0940\u0924\u093e", "\u0926\u0947\u0935\u0940"], agents.spelled("\u0917\u0940\u0924\u093e \u0926\u0947\u0935\u0940"))
 
 
+def last_hour():
+    """"Read the last hour and give me a summary": of the thread that is open, and what he missed is everywhere."""
+    a, h, g, *_ = made(at="c3"); mind = []; h.brain = lambda kind: SimpleNamespace(ask=lambda text: mind.append(text) or dict(final="All is well.")); h.live = True; hides = privacy.names.hides
+    W.talk["c3"], W.talk["a1"] = [("user_message", "Look at the lamp price"), ("assistant_message", "The lamp costs ten now.")], [("user_message", "Fix the login"), ("assistant_message", "The login works.")]
+    def hears(text):
+        mind.clear(); n, step = len(h.pushed), quick(a, text, g); first = step and says(lambda: a.serve(step, g)); end = time.time() + 5
+        while step and len(h.pushed) == n and time.time() < end: time.sleep(.02)
+        return step and step["to"], first, "".join(mind)
+    for text in ("Read the last hour and give me a summary", "Sum up the last two hours", "Catch me up on this thread"):
+        to, first, asked = hears(text); check(f'"{text}": the one that is open', to == ["this thread"] and "Reading Price list in T3 Code" in first and "ten now" in asked and "login works" not in asked, (to, first, asked[-300:]))
+    for text in ("What did I miss?", "What happened in the last hour?", "What did my agents do in the last hour?", "Catch me up"):
+        to, first, asked = hears(text); check(f'"{text}": all of them', to == [] and "ten now" in asked and "login works" in asked, (to, first, asked[-300:]))
+    to, first, asked = hears("What did Codex do in the last hour?"); check("Codex works in T3 Code as well", to == ["codex"] and "ten now" in asked and "The user: Send the report" in asked and "Fix the Firefox menu" not in asked, (to, first, asked[-600:]))
+    check("and then \"go there\" is the one that was summed up", hears("Catch me up on the login page thread")[0] == ["the login page thread"] and (a.lately() or {}).get("id") == "a1", a.lately())
+    g.at = g.url = ""; g.read(); check("no thread is open: all of them", hears("Read the last hour and give me a summary")[0] == []); g.at = "c3"; g.read()
+    try: privacy.names.hides = lambda app, title="": "it" if "lamp-shop" in str(title).lower() else ""; a.look(); to, first, asked = hears("What did I miss?"); check("the threads of a private project are left out", "ten now" not in asked and "login works" not in asked, (first, asked[-300:]))
+    finally: privacy.names.hides = hides; a.look()
+
+
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server); PORT = server.server_address[1]; threading.Thread(target=server.serve_forever, daemon=True).start(); home(PORT)
-    connection(); places(); there(); stands(); sends(); meanwhile(); by_name()
+    connection(); places(); there(); stands(); sends(); meanwhile(); by_name(); last_hour()
     print("t3: " + (f"{len(BAD)} bad: {BAD}" if BAD else "all good") + f", after {time.time() - START:.0f} s"); sys.stdout.flush(); os._exit(bool(BAD))
