@@ -104,7 +104,7 @@ class Rig:
         class Host:
             draw = Fake(touch=lambda *a, **k: None, untouch=lambda: None); known = []
             said, order, terppilot, hands = property(lambda s: L.spoken), property(lambda s: L.order), L, L.hands
-            approve = staticmethod(lambda what, item="": rig.approve(what, item)); log = push = shell = staticmethod(lambda *a, **k: None)
+            approve = staticmethod(lambda what, item="", still=None: rig.approve(what, item)); log = push = shell = staticmethod(lambda *a, **k: None)
             say = staticmethod(lambda x, exact=False: host.Host.say(Fake(push=lambda **k: None, s=Fake(speak=rig.said_aloud.append)), x, exact)); know = staticmethod(rig.known.append)
             def owner(s, do): return next((a for a in s.addons.values() if do in a.DO), None)
             def quick(s, text, window): return None
