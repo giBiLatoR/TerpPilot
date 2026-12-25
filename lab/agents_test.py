@@ -30,7 +30,7 @@ class Host:
     def know(self, x): self.known.append(x)
     def log(self, kind, **d): self.logged.append(dict(d, kind=kind))
     def shell(self, do, **d): self.pushed.append(dict(d, shell=do))
-    def approve(self, what, item=""): self.asked.append(what); return self.yes
+    def approve(self, what, item="", still=None): self.asked.append(what); return self.yes
 
 
 class App(Adapter):
@@ -45,8 +45,8 @@ class App(Adapter):
         return [dict(app=self.name, id=i, title=t, state=s, updated=time.time() - age, status=st, extra="", steps=0) for i, t, s, age, st in self.rows]
 
     def send(self, conv, text, sender=None, note="", wait=True):
-        if conv["status"] == "closed":
-            raise NotOpen(self.name + ": that session is closed")
+        if isinstance(self.down, NotOpen) or conv["status"] == "closed":
+            raise self.down or NotOpen(self.name + ": that session is closed")
         self.sent.append((conv["id"], text, sender, note))
         self.talk[conv["id"]] = [dict(role="inbox", text=text, at=time.time())], time.time()
         return receipt_for(text)
@@ -451,7 +451,7 @@ def chief():
     a.close()
     def lets_go(a, h):
         hours(a, h)
-        h.approve = lambda what, item="": "does not go out" in a.serve(dict(do="agent", act="drop"))        # "stop", and a yes behind it
+        h.approve = lambda what, item="", still=None: "does not go out" in a.serve(dict(do="agent", act="drop"))        # "stop", and a yes behind it
     a, h, app, asked = late("tell Claude the tests passed", "Claude", "The tests passed", lets_go)
     assert not app.sent and not a.kept
     a.close()
