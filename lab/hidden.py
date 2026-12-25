@@ -49,7 +49,7 @@ def once(name):
     lines = [x for x in said.splitlines() if x.strip()]
     bad = [x for x in lines if x.lstrip().startswith(("FAIL", "WRONG", "Traceback")) or "Error: " in x]
     stuck = [x for x in lines if x.startswith("  File ") and str(check.TOP.name) in x][-12:] if any("most recent call first" in x for x in lines) else []           # after four minutes: where it stood then
-    return good, [] if good else bad[:12] + stuck + ["..."] + lines[-6:], round(time.time() - start)
+    return good, [] if good else bad[:12] + stuck + ["..."] + lines[-34:], round(time.time() - start)
 
 
 def main(words):
