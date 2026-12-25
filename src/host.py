@@ -122,9 +122,13 @@ class Mind:
             self.real, self.sent = brain.warm(), 0
         return self.real
 
-    def ask(self, text, on_text=None, picture=None):
+    def ask(self, text, on_text=None, picture=None, still=None):
+        """still: whether he wants it yet, and it may go out yet. Asked when it is its turn, because another question can take a while."""
         with self.lock:
-            brain, self.who = self.ready(), door.me()
+            brain = self.ready()
+            if still and not still():
+                raise pilot.Halt()
+            self.who = door.me()
             self.sent += len(text) + 6000 * bool(picture)
             try:
                 answer = brain.ask(text + tongue.note(), on_text, picture)
