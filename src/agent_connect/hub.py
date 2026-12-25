@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as Late
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as Late, wait as waiting
 from typing import Dict, List, Optional
 
 from .core import Adapter, ConnectError, app_names, canonical_app, get_adapter
@@ -30,15 +30,23 @@ class Hub:
     def __getitem__(self, app: str) -> Adapter:
         return self.apps[app if app in self.apps else canonical_app(app)]
 
-    def list(self, limit: int = 60, wait: float = 6.0, only: Optional[List[str]] = None) -> List[dict]:
-        """One slow or closed app never holds up or breaks the others."""
+    def list(self, limit: int = 60, wait: float = 6.0, only: Optional[List[str]] = None, fresh: bool = False) -> List[dict]:
+        """One slow or closed app never holds up or breaks the others. fresh: how it is from now on, not what an app was asked a moment ago."""
         names = [n if n in self.apps else canonical_app(n) for n in only] if only else list(self.apps)
+        began = [self._asking[n] for n in names if n in self._asking] if fresh else []
+        if began:
+            until = time.time() + wait
+            waiting(began, wait)
+            wait = max(0.0, until - time.time())
+        old = [f for f in began if not f.done()]
         for n in names:                             # an app still busy with the last question is not asked twice
             if n not in self._asking or self._asking[n].done():
                 self._asking[n] = self._pool.submit(self.apps[n].list, limit)
         end, out = time.time() + wait, []
         for n in names:
             try:
+                if self._asking[n] in old:
+                    raise Late
                 rows = self._last[n] = self._asking[n].result(max(0.0, end - time.time()))
                 out.append({"app": n, "ok": True, "why": "", "rows": rows})
             except Late:
