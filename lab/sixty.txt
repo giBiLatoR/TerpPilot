@@ -1,5 +1,5 @@
 # The 60 most useful requests, as people say them in the six languages, for lab/ownlanguage_test.py. The first English one is what all the others have to come to.
-# In brackets: what is going on meanwhile. An alarm rings, a request waits for him, OBS runs.
+# In brackets: what is going on meanwhile. An alarm rings, a request waits for him, OBS runs, T3 Code is in front with its threads.
 
 1 open YouTube | hey, can you please open YouTube | bring up YouTube
 de öffne YouTube | mach YouTube auf | kannst du bitte YouTube öffnen | YouTube öffnen
@@ -421,11 +421,60 @@ fr libère de l'espace | libère de l'espace disque s'il te plaît | fais de la 
 pt libera espaço | libera espaço no disco por favor | libertar espaço
 it libera spazio | libera spazio su disco per favore | fai spazio sul disco
 
+61 [threads] go to the login page thread | open the login page thread please | switch to the login page thread
+de geh zum Login page Thread | öffne den Login page Thread | wechsel bitte zum Login page Thread
+es ve al hilo Login page | abre el hilo de Login page | cambia al hilo Login page por favor
+fr va sur le fil Login page | ouvre le fil Login page | passe au thread Login page s'il te plaît
+pt vai para a thread Login page | abre a thread Login page | muda para a thread Login page por favor
+it vai al thread Login page | apri il thread Login page | passa al thread Login page per favore
+
+62 [threads] go back to the other thread | back to the other thread | switch to the other thread please
+de geh zurück zum anderen Thread | zurück zum anderen Thread | öffne den vorigen Thread
+es vuelve al otro hilo | abre el otro hilo | vuelve al hilo anterior por favor
+fr retourne sur l'autre fil | ouvre l'autre fil | reviens au fil précédent s'il te plaît
+pt volta para a outra thread | abre a outra thread | volta para a thread anterior por favor
+it torna all'altro thread | apri l'altro thread | torna al thread di prima per favore
+
+63 [threads] go there | take me there please | open that thread
+de geh dahin | bring mich bitte dahin | öffne den Thread
+es ve ahí | llévame allí por favor | abre ese hilo
+fr va là-bas | emmène-moi là-bas s'il te plaît | ouvre ce fil
+pt vai para lá | abre essa thread por favor | abre esse thread
+it vai lì | portami lì per favore | apri quel thread
+
+64 [threads] go to the thread that is waiting for me | open the thread that is waiting for me | go to the thread that is waiting for me please
+de geh zu dem Thread, der auf mich wartet | öffne den Thread, der auf mich wartet | zeig mir bitte den Thread, der auf mich wartet
+es ve al hilo que me está esperando | abre el hilo que me espera | muéstrame el hilo que me espera por favor
+fr va sur le fil qui m'attend | ouvre le fil qui m'attend | montre-moi le fil qui m'attend s'il te plaît
+pt vai para a thread que está me esperando | abre a thread que está à minha espera | abre a thread que precisa de mim por favor
+it vai al thread che mi aspetta | apri il thread che mi sta aspettando | mostrami il thread che mi aspetta per favore
+
+65 [threads] go to the thread that is done | open the thread that is done | open the thread that is done please
+de geh zu dem Thread, der fertig ist | öffne den Thread, der fertig ist | zeig mir den Thread, der schon fertig ist
+es ve al hilo que ha terminado | abre el hilo que ya está listo | muéstrame el hilo que ya terminó
+fr va sur le fil qui a fini | ouvre le fil qui est terminé | montre-moi le fil qui a terminé
+pt vai para a thread que terminou | abre a thread que já terminou | mostra a thread que já acabou
+it vai al thread che ha finito | apri il thread che è pronto | mostrami il thread che ha finito
+
+66 [threads] go to the thread that is working | open the thread that is working | open the thread that is working please
+de geh zu dem Thread, der noch arbeitet | öffne den Thread, der gerade läuft | zeig mir den Thread, der noch läuft
+es ve al hilo que está trabajando | abre el hilo que sigue trabajando | muéstrame el hilo que está trabajando
+fr va sur le fil qui travaille | ouvre le fil qui travaille encore | montre-moi le fil qui est en cours
+pt vai para a thread que está trabalhando | abre a thread que ainda está trabalhando | abre a thread que está a trabalhar
+it vai al thread che sta lavorando | apri il thread che sta ancora lavorando | mostrami il thread che sta lavorando
+
+67 show my agents | show me my agents | show my agents please
+de zeig meine Agenten | zeig mir bitte meine Agenten | öffne meine Agenten
+es muéstrame mis agentes | enséñame mis agentes por favor | abre mis agentes
+fr montre-moi mes agents | affiche mes agents s'il te plaît | ouvre mes agents
+pt mostra os meus agentes | mostra meus agentes por favor | abre os meus agentes
+it mostrami i miei agenti | mostra i miei agenti per favore | apri i miei agenti
+
 # What must never do anything by itself, whatever is going on.
 0
-en don't open YouTube | don't close the tab | do not restart the PC | don't go live | almost done | not done yet | i'm not done | don't clear my shopping list | don't wake me at 7 | don't add milk to the shopping list | never empty the recycle bin
-de öffne YouTube nicht | mach YouTube nicht auf | schließ den Tab nicht | starte den PC nicht neu | lösche das nicht | sende das nicht | schick das nicht ab | fast fertig | noch nicht fertig | ich bin noch nicht fertig | gleich fertig | bin gleich so weit | geh nicht live | leere den Papierkorb nicht | weck mich nicht um 7 | setz keine Milch auf die Einkaufsliste | setz Milch nicht auf die Einkaufsliste | stopp den Stream nicht | noch nicht weiter | mach die Musik nicht lauter | sperr den PC nicht | mach kein Vollbild | keine Pause | mach keinen Screenshot | such nicht nach lofi music | drück nicht auf Share
-es no abras YouTube | no cierres la pestaña | no reinicies el PC | no lo mandes | no lo borres | no lo envíes | todavía no | aún no he terminado | todavía no está listo | casi listo | no vacíes la papelera | no me despiertes a las 7 | no añadas leche a la lista de la compra | no empieces el directo | no termines el directo | no pongas jazz | no subas el volumen | no hagas una captura de pantalla | no bloquees el PC | nunca vacíes la papelera
-fr n'ouvre pas YouTube | ne ferme pas l'onglet | ne redémarre pas le PC | ne l'envoie pas | ne le supprime pas | ne l'efface pas | pas encore | pas encore fini | j'ai pas fini | je n'ai pas fini | presque fini | c'est pas fait | c'est pas bon | ne continue pas | continue pas | ne vide pas la corbeille | vide pas la corbeille | ne me réveille pas à 7h | n'ajoute pas de lait à la liste de courses | ne lance pas le live | n'arrête pas le stream | ne mets pas de jazz | mets pas de jazz | ne monte pas le son | ne verrouille pas le PC
-pt não abras o YouTube | não fecha a aba | não reinicia o PC | não mandes | não envies isso | não apagues isso | ainda não | ainda não terminei | quase pronto | não está pronto | não esvazia a lixeira | não me acordes às 7 | não me acorda às 7 | não adiciones leite à lista de compras | não entra em direto | não termina a live | não toca jazz | não aumenta o volume | não bloqueia o PC | nunca esvazia a lixeira
-it non aprire YouTube | non chiudere la scheda | non riavviare il PC | non mandarlo | non inviarlo | non cancellarlo | non ancora | non ho finito | non ho ancora finito | quasi fatto | quasi finito | non continuare | non andare avanti | non svuotare il cestino | non svegliarmi alle 7 | non aggiungere latte alla lista della spesa | non andare in diretta | non terminare la diretta | non mettere jazz | non alzare il volume | non bloccare il PC | mai svuotare il cestino
+en don't open YouTube | don't close the tab | do not restart the PC | don't go live | almost done | not done yet | i'm not done | don't clear my shopping list | don't wake me at 7 | don't add milk to the shopping list | never empty the recycle bin | don't open the other thread | don't go there
+de öffne YouTube nicht | mach YouTube nicht auf | schließ den Tab nicht | starte den PC nicht neu | lösche das nicht | sende das nicht | schick das nicht ab | fast fertig | noch nicht fertig | ich bin noch nicht fertig | gleich fertig | bin gleich so weit | geh nicht live | leere den Papierkorb nicht | weck mich nicht um 7 | setz keine Milch auf die Einkaufsliste | setz Milch nicht auf die Einkaufsliste | stopp den Stream nicht | noch nicht weiter | mach die Musik nicht lauter | sperr den PC nicht | mach kein Vollbild | keine Pause | mach keinen Screenshot | such nicht nach lofi music | drück nicht auf Share | öffne den anderen Thread nicht | geh nicht dahin
+es no abras YouTube | no cierres la pestaña | no reinicies el PC | no lo mandes | no lo borres | no lo envíes | todavía no | aún no he terminado | todavía no está listo | casi listo | no vacíes la papelera | no me despiertes a las 7 | no añadas leche a la lista de la compra | no empieces el directo | no termines el directo | no pongas jazz | no subas el volumen | no hagas una captura de pantalla | no bloquees el PC | nunca vacíes la papelera | no abras el otro hilo | no vayas ahí
+fr n'ouvre pas YouTube | ne ferme pas l'onglet | ne redémarre pas le PC | ne l'envoie pas | ne le supprime pas | ne l'efface pas | pas encore | pas encore fini | j'ai pas fini | je n'ai pas fini | presque fini | c'est pas fait | c'est pas bon | ne continue pas | continue pas | ne vide pas la corbeille | vide pas la corbeille | ne me réveille pas à 7h | n'ajoute pas de lait à la liste de courses | ne lance pas le live | n'arrête pas le stream | ne mets pas de jazz | mets pas de jazz | ne monte pas le son | ne verrouille pas le PC | n'ouvre pas l'autre fil | ne va pas là-bas
+pt não abras o YouTube | não fecha a aba | não reinicia o PC | não mandes | não envies isso | não apagues isso | ainda não | ainda não terminei | quase pronto | não está pronto | não esvazia a lixeira | não me acordes às 7 | não me acorda às 7 | não adiciones leite à lista de compras | não entra em direto | não termina a live | não toca jazz | não aumenta o volume | não bloqueia o PC | nunca esvazia a lixeira | não abras a outra thread | não vás para lá
+it non aprire YouTube | non chiudere la scheda | non riavviare il PC | non mandarlo | non inviarlo | non cancellarlo | non ancora | non ho finito | non ho ancora finito | quasi fatto | quasi finito | non continuare | non andare avanti | non svuotare il cestino | non svegliarmi alle 7 | non aggiungere latte alla lista della spesa | non andare in diretta | non terminare la diretta | non mettere jazz | non alzare il volume | non bloccare il PC | mai svuotare il cestino | non aprire l'altro thread | non andare lì
