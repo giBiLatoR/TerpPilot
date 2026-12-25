@@ -54,7 +54,7 @@ class Rig(practice.Rig):
         super().__init__(window, steps, said, brain=brain, **k)
         self.did += [f"opened {s['app']}" for s in self.L.steps if s["do"] == "open"]
 
-    def approve(self, what, item=""):
+    def approve(self, what, item="", still=None):
         self.asked.append((what, item)); self.cards.append(str((getattr(self.L, "card", None) or {}).get("new") or ""))
         return self.yes
 
