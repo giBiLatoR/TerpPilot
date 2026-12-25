@@ -5,6 +5,7 @@ On pages: drop-downs, dates, sliders, trees, menus that open in steps, lists tha
 Everything happens in the window itself, by messages and Windows' accessibility: no window comes to the front, the keyboard and the mouse stay where they are.
 Each change is read back. What did not take raises a ValueError with the reason in plain words, and gives nothing if a control is not of a kind it knows.
 """
+import contextlib
 import ctypes as c
 import datetime
 import json
@@ -1039,5 +1040,6 @@ def page_menu(page, path, r, check=lambda: None):
                 got = popped(1)
         return [] if path else [[g[0]] for g in got]
     except BaseException:                           # a stop, too
-        page.key("escape")
+        with contextlib.suppress(Exception):
+            page.key("escape")
         raise

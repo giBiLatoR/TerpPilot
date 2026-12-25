@@ -108,11 +108,13 @@ class Pen:
         u.ScreenToClient(self.hwnd, c.byref(p))
         return (p.y & 0xFFFF) << 16 | p.x & 0xFFFF
 
+    @native.single
     def send(self, messages, hold=()):
         """Posted, unless keys are to be held with it, or he holds one that must not count: then the window is told so for that moment only. A trip has told it already."""
         if self.trip or not hold and not self.stuck and not any(u.GetAsyncKeyState(m) & 0x8000 for m in MODS[:3]):
             for m in messages:
-                u.PostMessageW(self.hwnd, *m)
+                if m[0] != 0x102:               # the window makes the letter of a key in its queue by itself. With this one, holding enter sent everything twice
+                    u.PostMessageW(self.hwnd, *m)
             return
         them, me, out = u.GetWindowThreadProcessId(self.hwnd, None), k.GetCurrentThreadId(), c.c_size_t()
         was = (c.c_ubyte * 256)()

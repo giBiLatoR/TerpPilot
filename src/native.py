@@ -2,6 +2,7 @@
 import base64
 import contextlib
 import ctypes as c
+import functools
 import io
 import os
 import sys
@@ -23,6 +24,16 @@ CB_GETCOUNT, CB_GETLBTEXT, CB_GETLBTEXTLEN = 0x146, 0x148, 0x149
 
 
 LOOKS, PRESSES, TOLD = threading.Lock(), {}, {}
+JOINED = threading.RLock()      # while a browser shares its keyboard with one of our threads. A second one would press its keys with the ctrl of the first
+
+
+def single(do):
+    """One of these at a time."""
+    @functools.wraps(do)
+    def alone(*a, **more):
+        with JOINED:
+            return do(*a, **more)
+    return alone
 
 
 def since(key, who, ask=None):
