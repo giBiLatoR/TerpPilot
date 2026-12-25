@@ -9,6 +9,7 @@ import ctypes as c
 import json
 import re
 import threading
+import time
 import unicodedata
 from contextlib import contextmanager
 
@@ -259,7 +260,11 @@ class Meetings:
         if act in ("talk", "write", "missed"):
             if not self.host.said:              # another program neither hears what came in nor decides about it
                 raise pc.Trouble("only the user can ask for that")
-            if act != "write" and not (self.where if act == "talk" else self.untold()):
+            if act == "missed" and (some := self.untold()):
+                return self.missed(some)
+            if act == "missed" and self.kept:
+                return "I am still looking whether that is so. Ask again in a moment."
+            if act == "missed" or act == "talk" and not self.where:
                 return "Nothing was written instead of said."
             return getattr(self, act)()
         act, mic = act.removesuffix(" mic"), act.endswith(" mic")
@@ -508,16 +513,23 @@ class Meetings:
         return self.waiting and any(x is item for x in self.kept)
 
     def untold(self):
-        """What there still is to tell him. Not that an agent needs his yes, when he has stopped it meanwhile, and no answer that he has asked for and heard, or that his next call began with."""
-        with self.lock:
-            self.kept = [x for x in self.kept if (not x[3] or x[3]()) and not (x[2] and x[2].get("heard"))]
-            return self.kept[:]
+        """What there still is to tell him. Not that an agent needs his yes, when he has stopped it meanwhile, and no answer that he has asked for and heard, or that his next call began with. Nothing as long as that takes too long to be sure."""
+        for _ in range(4):
+            begun = time.monotonic()
+            with self.lock:
+                some = self.kept[:]
+            over = [x for x in some if x[3] and not x[3]() or x[2] and x[2].get("heard")]        # asked without the lock: an app may have to answer that, and something else can come in meanwhile
+            with self.lock:
+                self.kept = [x for x in self.kept if not any(x is y for y in over)]
+                if all(any(x is y for y in some) for x in self.kept) and time.monotonic() - begun < .3 + .03 * len(some):        # else the first of them may be over by now, or a new one was not asked about
+                    return self.kept[:]
+        return []
 
     def hold(self, text, exact=False, of=None, still=None):
         """What it became in the list when it is written instead of said, or nothing. Only while a call with TerpPilot is open: without one nothing is said anyway.
         still: whether it is so yet, for what may be over before he hears of it."""
         at = self.host.live and not getattr(self.host.s, "mode", "") and self.others()
-        if not at:
+        if not at or still and not still():     # to find out with what he is busy took a moment, and it may be over since
             return None
         with self.lock:
             first, self.where, item = not self.waiting, at, [text, exact, of, still]
@@ -534,12 +546,17 @@ class Meetings:
         clear = 0
         while clear < 2 and not self.off.wait(self.EVERY):       # twice, because a call may let go of the microphone for a moment
             clear = 0 if self.others() else clear + 1
-        self.untold()
-        with self.lock:
-            self.waiting, some = False, self.kept[:]
-            shy = some and some[0][1] and veil.why(self.host)       # somebody else's words are not for whoever sees his screen
-            if len(some) == 1 and not shy:
-                self.kept.clear()
+        while True:
+            some = self.untold()
+            with self.lock:
+                some = [x for x in some if any(x is y for y in self.kept)]          # he can have asked for them just now
+                if len(some) < len(self.kept) and not self.off.is_set():         # one came in just now, and nobody asked yet whether it is still so
+                    continue
+                self.waiting = False
+                shy = some and some[0][1] and veil.why(self.host)       # somebody else's words are not for whoever sees his screen
+                if len(some) == 1 and not shy:
+                    self.kept.clear()
+                break
         if len(some) == 1 and shy:
             self.host.say("Something came in meanwhile. Say \u201cwhat came in\u201d to hear it.")
         elif len(some) > 1:
@@ -550,9 +567,11 @@ class Meetings:
     def say(self, text, exact, of=None):
         self.host.quote(text, secret=exact == "secret") if exact else self.host.say(text, of=of)
 
-    def missed(self):
+    def missed(self, some):
+        """some: those that he may hear. What came in since then he hears of when he is done."""
         with self.lock:
-            some, self.kept = self.kept, []
+            some = [x for x in self.kept if any(x is y for y in some)]
+            self.kept = [x for x in self.kept if not any(x is y for y in some)]
         if not self.host.live or getattr(self.host.s, "mode", ""):          # nobody says it. One after the other on the bar he would see the last one, and that only until "What came in" stands there
             if any(x[1] for x in some):             # somebody else's words: what comes of this is in no log
                 self.host.private()
