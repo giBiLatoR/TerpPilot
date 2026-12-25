@@ -49,6 +49,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - Asked for something that was so already, like a window that is on that monitor, it now tells you. Before, nothing moved and nothing was said.
 - "Pause the music", "next song" and "louder" work at once while something else is being done, instead of after it.
 - "Doom scroll for me" and "scroll through my feed" begin at once, without asking a model.
+- Sending a message in a chat that shows "Working..." while it answers now says "Sent" as soon as the message stands on the page and the box stays empty, instead of waiting ten seconds.
 
 ### Known gaps
 

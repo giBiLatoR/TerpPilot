@@ -1887,7 +1887,7 @@ class TerpPilot:
         """The checks that do not hold. Decided by the host from the window, not claimed by the model."""
         page = hasattr(window, "tap")
         begun = start = still = time.perf_counter()
-        last = None
+        last, sent_at = None, None
 
         press = self.pressed if self.pressed and self.pressed.window == window.at["window_id"] else None
         self.no = ""
@@ -1933,11 +1933,14 @@ class TerpPilot:
                 press.idle = not press.moved(window)
                 if self.no:
                     return missing
+                sent_at = (sent_at or now) if page and not lost and press.sent(window) else None
+                if sent_at and now - sent_at >= 1.2:        # the message stands outside the box and stayed there long enough to catch a quick rollback
+                    busy = False
                 right = [] if busy or lost else [x for x in expect if press.meant(x, window, self.goal)]
                 missing, press.right = [x for x in missing if x not in right], bool(right)
                 if right and not missing:
                     return missing
-            if not missing and not (press and press.old and (press.idle or busy)):
+            if not missing and not (press and (press.old and (press.idle or busy) or busy and press.asks_empty(expect))):
                 return missing
             self.check()
             if busy:

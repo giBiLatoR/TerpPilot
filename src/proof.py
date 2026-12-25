@@ -22,6 +22,7 @@ WRONG = re.compile(r"\b(?:errors?|invalid|incorrect|wrong|fail(?:ed|ure|s)?|deni
 FINE = re.compile(r"\b(?:no|0|zero|without(?: any)?)\s+(?:\w+\s+)?(?:errors?|problems?|failures?|issues?)\b", re.I)
 BUSY = re.compile(r"\W*(?:please wait|one moment|(?:loading|saving|sending|submitting|uploading|processing|working|verifying|checking|posting|updating|deleting|creating|connecting|publishing|"
                   r"signing in|placing)(?: (?!was|is|done)[\w']+){0,4})\s*(?:\.{2,3}|…)?\W*", re.I)
+ANSWERS = re.compile(r"\W*working\b", re.I)
 # Twice is not the same as once, even when the first press can be seen to have done something. Of all others that is only feared when nothing was seen.
 COMMITS = re.compile(r"\b(?:save|add|create|send|submit|post|publish|book|order|pay|buy|confirm|register|sign up|upload|import|apply|insert|duplicate|delete|remove|invite|reply|share)\b", re.I)
 # Pressing these a second time does no harm.
@@ -246,6 +247,8 @@ class Press:
         self.home = getattr(window, "home", None)           # the window a dialog belongs to
         self.window, self.was, self.words, self.place = window.at["window_id"], state(window), {flat(t) for t in said(window)}, self.spot(window)
         self.rows, self.url = window.rows if page else {i: dict(r, value=dict(sets).get(i, r.get("value"))) for i, r in window.rows.items()}, getattr(window, "url", "")
+        self.filled = {i: flat(r.get("value")) for i, r in self.rows.items()
+                       if r["role"] == "Edit" and flat(r.get("value")) and any(t in flat(r.get("value")) for t in self.typed)}
         self.body = getattr(window, "body", None)
         self.ocr, self.sure = getattr(window, "ocr", ""), False       # what its picture said; and did its picture change
         self.text = "\n".join([getattr(window, "text", "")] + [t for _, t in sets if not page])       # a normal window was not read again after it was filled in
@@ -322,6 +325,8 @@ class Press:
         if self.ticks:                      # "150%" has the tick now, and "100%" lost it
             x, tick = check if isinstance(check, str) else isinstance(check, dict) and check.get("shows"), self.tick()
             return bool(x and tick and tick[1]) and (within(x, self.step["path"][-1]) or within(self.step["path"][-1], x))
+        if isinstance(check, dict) and check.get("id") in self.filled and check.get("value") == "" and self.sent(window):
+            return True                     # the box was replaced on a new page, and its text now stands outside of any box
         had, now = self.rows.get(self.step.get("id")), self.now(self.step.get("id"), window)
         if self.step["do"] != "click" or not had or had.get("seen") or not isinstance(check, (str, dict)):
             return False
@@ -403,6 +408,26 @@ class Press:
         """Does it say itself that it is not done yet? After ten seconds of that nobody waits for it any more."""
         self.slow = self.slow or time.perf_counter()
         return time.perf_counter() - self.slow < 10 and any(BUSY.fullmatch(t) for t in self.new(window).values())
+
+    def emptied(self, window):
+        """Are all boxes that held typed text right before this press now empty?"""
+        return bool(self.filled) and all((b := self.now(i, window)) is not None and not flat(b.get("value")) for i in self.filled)
+
+    def asks_empty(self, expect):
+        """Is it to be shown by one of these boxes being empty? Then it is empty as well while the message is still on its way."""
+        return any(isinstance(x, dict) and x.get("id") in self.filled and x.get("value") == "" for x in expect)
+
+    def sent(self, window):
+        """Did a typed text leave its box and appear anew on the page outside of any box? "Working..." is then about the answer, as in the chats with an AI. With "Sending..." it is still on its way."""
+        if not self.filled or any(BUSY.fullmatch(t) and not ANSWERS.match(t) for t in self.new(window).values()):
+            return False
+        boxes = [flat(r.get("value")) for r in window.rows.values() if r["role"] == "Edit"]
+        cleared = self.emptied(window) or hasattr(window, "tap") and self.went(window) and not any(v in b for v in self.filled.values() for b in boxes)
+        if not cleared:
+            return False
+        new = [k for k, v in self.new(window).items() if not bad(around(k, self.typed)) and not BUSY.fullmatch(v)]
+        joined = " ".join(new)
+        return any(not any(within(v, w) for w in self.words) and (any(within(v, k) for k in new) or len(v) >= 8 and within(v, joined)) for v in self.filled.values())
 
     def nothing(self, window):
         """Is everything exactly as it was before the press?"""
