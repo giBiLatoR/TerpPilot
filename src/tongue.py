@@ -712,7 +712,8 @@ def named(table, text):
 def say(text):
     """One of the program's own lines, in his language. Anything else is the brain's, and that answers in his language by itself."""
     if code != "en" and text.startswith("Okay, "):       # "Okay, 1 hour 30 minutes." has no line of its own, "Okay, 90 minutes." has one
-        text = re.sub(r"^(Okay, (?:in )?)(\d+) (hour|minute)s? (\d+) (?:minute|second)s?\b(?! \d)", lambda m: f"{m[1]}{60 * int(m[2]) + int(m[4])} {'minutes' if m[3] == 'hour' else 'seconds'}", text)
+        text = re.sub(r"^(Okay, (?:in )?)(\d+) hours? (\d+) minutes?\b", lambda m: f"{m[1]}{60 * int(m[2]) + int(m[3])} minutes", text)
+        text = re.sub(r"^(Okay, (?:in )?)(\d+) (hour|minute)s? (\d+) seconds?\b", lambda m: f"{m[1]}{(3600 if m[3] == 'hour' else 60) * int(m[2]) + int(m[4])} seconds", text)
     for rule, line in known(code).says if code != "en" else ():
         m = rule.fullmatch(text)
         if m:
