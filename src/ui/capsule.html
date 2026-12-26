@@ -232,7 +232,8 @@ let reading=0,part=false,tipped=-1,passed={text:'',at:-1e9};function read(){cons
 /* Beside a screen reader, see access.py. Some read all that stands there and some only what is new, so only the newest text stands there, and each for long enough to be noticed. */
 let A={mode:'',talks:false,shut:false,answer:'usual',pace:2,press:''};
 const WAITING={'aloud':[],'ask-aloud':[]};
-for(const k of document.querySelectorAll('#pick kbd'))k.ariaHidden='true';      // the button says its keys itself (aria-keyshortcuts)
+for(const k of document.querySelectorAll('#pick kbd')){k.dir='ltr';k.ariaHidden='true'}      // the button says its keys itself (aria-keyshortcuts)
+const answerKeys=['yes','no'].map(id=>$(id).querySelector('kbd').textContent).join(' / ');
 function tellReader(t,ask){if(ask!=='card'&&t===passed.text&&now()-passed.at<1500)return;passed={text:t,at:now()};const where=ask?'ask-aloud':'aloud',all=WAITING[where];if(all.push(t)>1)return;
  const next=()=>{if(!all.length)return;const p=document.createElement('p');p.textContent=all[0];$(where).replaceChildren(p);setTimeout(()=>{all.shift();next()},A.mode?400:0)};next()}
 /* How big he wants all of it, and how clear; see barsize.py. On a small screen it gets as big as still leaves room for a question with its two answers. Everything below counts in
@@ -606,7 +607,7 @@ function back(){clearTimeout(leaving);leaving=0;gone=true;if(over==='tab')over=f
 function byKey(){const here=has();if(holding){const on=!(here&&keys);aim(on);if(!on)back()}else write(!(typing&&here&&!cur))}
 /* The question gets the keyboard, or only says how it can. hand: a video or a call is on, and a spoken yes may be theirs. Beside a screen reader it may be that one's, and it is told the keys either way */
 let manual=false;
-const HOW={key:()=>'Press '+A.press+' when your answer is marked',rest:()=>'Rest the mouse on your answer',buttons:()=>(keys||!writeKey?'':writeKey+' → ')+'Alt + Y / Alt + N'};
+const HOW={key:()=>'Press '+A.press+' when your answer is marked',rest:()=>'Rest the mouse on your answer',buttons:()=>'\u2066'+(keys||!writeKey?'':writeKey+' → ')+answerKeys+'\u2069'};
 function answerHint(){return HOW[A.answer]?.()||(manual?HOW.buttons():'')}
 function aim(on,why){keys=on;text[1]=[facts,why||answerHint()||(hand&&!A.mode?(hand==='live'?'You are live':'Somebody else can be heard')+', so press "'+$('yes').firstChild.nodeValue+'"'+(on||!writeKey?'':' or '+writeKey+', then Alt + Y'):on||live()&&!hand&&facts?'':live()&&!hand?'Say yes or no':writeKey?writeKey+', then Alt + Y or Alt + N':'')].filter(Boolean).join('\n');paint();if(on){$('ask').focus();grab($('ask'))}}
 function earlier(e,by){const b=$('box'),same=b.value===past[at];if(b.clientHeight>40&&!same&&b.selectionEnd)return;if(by<0?!at:at===past.length)return;

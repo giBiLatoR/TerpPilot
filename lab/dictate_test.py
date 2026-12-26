@@ -7,7 +7,7 @@
     TERPPILOT_LAB=dictation python lab/aside.py lab/dictate_test.py bar        from the key to the box through the real bar, with a clip in place of the microphone
 """
 from here import LAB, ROOT, SCRATCH
-import difflib, os, sys, time
+import difflib, os, re, sys, time
 from types import SimpleNamespace as Fake
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
 import dictate, words
@@ -188,7 +188,6 @@ def interrupted():
 
 def spelling_preview():
     import io
-    import re
 
     class File:
         def __init__(self, data=b""):
@@ -245,6 +244,9 @@ def rules():
     check("a name from words.txt is written right, and his Will is not put into I will", with_file(knows, said), "I will ask Zsofia and Yavuz about Claude Code and Terp Lab.")
     check("nobody can tell what is an everyday word: no single word from that file", with_file(None, said), "I will ask Zsofya and Yavuz about Claude Code and Terp Lab.")
     # App names as they are misheard. The same words in an ordinary sentence stay as they are
+    pattern, name = words._app("grog", "Grok")[0]       # building a rule after import still uses the end of a name
+    check("a whole app name", re.sub(pattern, name, "Open grog.", flags=re.I), "Open Grok.")
+    check("an ordinary word", re.sub(pattern, name, "Open grog recipes.", flags=re.I), "Open grog recipes.")
     for said, want in (("Open cloud code and tell it to run the tests.", "Open Claude Code and tell it to run the tests."), ("Ask cloud and codecs what they think.", "Ask Claude and Codex what they think."), ("Open cloud, please.", "Open Claude, please."), ("Did cloud code finish?", "Did Claude Code finish?"),
                        ("which is better, Chat G P T or cloud?", "which is better, ChatGPT or Claude?"), ("Ask chat GBT.", "Ask ChatGPT."), ("Open code X.", "Open Codex."), ("tell Grok but to check the posts", "tell Grokbot to check the posts"), ("Ask grog to explain it.", "Ask Grok to explain it."),
                        ("Hey, Turpilot, stop.", "Hey, TerpPilot, stop."), ("Hey twerp, open this cord.", "Hey Terp, open Discord."), ("play jazz on spot a fly", "play jazz on Spotify"), ("Open vs. code.", "Open VS Code."), ("search for desks on read it", "search for desks on Reddit"), ("open git hub and you tube", "open GitHub and YouTube"),
@@ -678,7 +680,7 @@ def boxes():
         return got
     # a key nobody has; that it was pressed is only told to the thread that waits for it
     seen = []; key = dictate.Key("Ctrl+Alt+Shift+F24", seen.append); check("the key is taken", key.name, "Ctrl+Alt+Shift+F24"); check("and can be changed", key.change("Ctrl+Alt+Shift+F23"), "Ctrl+Alt+Shift+F23"); check("nonsense leaves the old one", key.change("Shift+Q"), "Ctrl+Alt+Shift+F23")
-    dictate.native.u.PostThreadMessageW(key.thread, 0x312, 7, 0); check("down, and up", later(lambda: list(seen), [True, False]), [True, False])
+    dictate.native.u.PostThreadMessageW(key.thread, 0x312, key.number, 0); check("down, and up", later(lambda: list(seen), [True, False]), [True, False])
     try:
         k = desk.Desk("pad", "pad.ps1"); x = next(x for x in h.call("list_windows")["data"]["windows"] if x["pid"] == k.pid and x["title"])
         def window(): made = Window(h, k.pid, x["window_id"]); made.app = "pad"; return made
