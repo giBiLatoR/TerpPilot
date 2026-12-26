@@ -676,10 +676,10 @@ def parts(text):
 
 # In front of a request these are no chatter: "Don't do it yet. Close the calculator.", "If my mom calls. Close it.", "In ten minutes. Pause it.", "And then my boss goes. Close it."
 # "Like I said. Open Discord." and "That's not what I said. Open Discord." are chatter all the same
-NOT_NOW = re.compile(r"(?!(?:(?:like|as) i (?:just )?(?:said|told you)(?: before| already)?|(?:no )?(?:that's|this is|it's) (?:not )?(?:exactly )?what i (?:just )?said)$)(?:(?:(?:please|just|okay|ok|no|but|and|so|hey) )*(?:(?:don't|dont|do not)\b(?! (?:worry|mind|know|think|care|like|get me wrong|panic|need|have|want|feel|understand|remember)\b)|wait (?:until|till|for|a|with)\b|hold off\b|not (?:yet|now)\b|never\b(?! ?mind)|under no\b|i (?:don't|never) want you to\b|you (?:should|must) (?:never|not)\b|(?:say|suppose|imagine|pretend|let's say|assume) (?:that )?(?:i|he|she|they|you|we)\b|repeat after me\b|"
+NOT_NOW = re.compile(r"(?!(?:(?:like|as) i (?:just )?(?:said|told you)(?: before| already)?|(?:no )?(?:that's|this is|it's) (?:not )?(?:exactly )?what i (?:just )?said)$)(?:(?:(?:please|just|okay|ok|no|but|and|so|hey|well|terp ?pilot|terp) )*(?:(?:don't|dont|do not)\b(?! (?:worry|mind|know|think|care|like|get me wrong|panic|need|have|want|feel|understand|remember)\b)|wait (?:until|till|for|a|with)\b|hold off\b|not (?:yet|now)\b|never\b(?! ?mind)|under no\b|i (?:don't|never) want you to\b|you (?:should|must) (?:never|not)\b|(?:say|suppose|imagine|pretend|let's say|assume) (?:that )?(?:i|he|she|they|you|we)\b|repeat after me\b|"
                      r"(?:each|every) (?:other )?(?:\w+ )?(?:day|night|morning|evening|afternoon|week|weekend|weekday|month|hour|\w+day)\b|on (?:weekdays|weekends|the weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b|(?:next|this) (?:week|month|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b(?! (?:was|is|has|i|we)\b)|"
                      r"in a (?:(?:little )?(?:bit|while)|moment)$|soon$|in case\b|at the (?:very )?end of\b|"
-                     r"(?:if|when|whenever|once|until|till|unless|as soon as|after|every time|while)\b(?! (?:you|all$|that$|again$|more$|possible|(?:we're|i'm|you're) at it|it's (?:ok|okay|not|no|possible)))|(?:in|for) (?:(?!i\b|the\b|my\b)[\w.]+ ){1,4}?(?:seconds?|minutes?|mins?|hours?|days?)$|(?:at|by|around) (?!the way$|last$|least$|all$)(?:[\w:'.]++ ?){1,4}$|(?:tomorrow|tonight|later)(?: (?:at|on|in|morning|night|evening|today|tonight)\b.*)?$).*|"
+                     r"(?:only (?:if|when|later)|a (?:bit|little) later)\b|(?:if|when|whenever|once|until|till|unless|as soon as|after|every time|while)\b(?! (?:you (?:can|could|would|don't mind|(?:get|have) a (?:chance|moment|minute))$|all$|that$|again$|more$|possible|(?:we're|i'm|you're) at it|it's (?:ok|okay|not|no|possible)))|(?:in|for) (?:(?!i\b|the\b|my\b)[\w.]+ ){1,4}?(?:seconds?|minutes?|mins?|hours?|days?)$|(?:at|by|around) (?!the way$|last$|least$|all$)(?:[\w:'.]++ ?){1,4}$|(?:tomorrow|tonight|later)(?: (?:at|on|in|morning|night|evening|today|tonight)\b.*)?$).*|"
                      r".*\b(?:not|don't|dont) .*\byet|.*\b(?:say|says|said|saying|goes|asks?(?: me)?|asked(?: me)?|(?:was|were|is|am|are|i'm|he's|she's|they're|be) like|(?:said|says|say) to (?:me|him|her|them|us)|(?:told|tells?|telling) (?:me|him|her|them|us)|for example|for instance))")
 
 
@@ -701,7 +701,7 @@ def gist(text):
         core = plain(first).split()
         if not any(words.has_order(p) or shaped(p) for p in said[1:]) or CORRECTS.match(" ".join(words.clean(said[1]))) and words.has_order(first):
             break
-        if NOT_NOW.fullmatch(" ".join(words.clean(first))) and not words.has_order(first):
+        if LITERAL.match(said[1]) or NOT_NOW.fullmatch(" ".join(words.clean(first))) and not words.has_order(first):
             break
         broken = bool(core) and core[-1] in UNFINISHED and bool(VERBS.match(" ".join(core))) and not HUNT.match(" ".join(core))
         chatter = (not words.has_order(first) and not shaped(first) and not ALSO_ASKS.match(" ".join(core)) and "?" not in first and not (core and core[-1] in DANGLING | UNFINISHED - {"this", "that", "new", "like"})

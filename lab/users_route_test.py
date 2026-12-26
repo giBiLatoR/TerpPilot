@@ -52,7 +52,9 @@ MODEL = [
     "open Netflix and turn the volume to 40 when I say movie night", "mute it and close this tab every night at eleven", "open Discord and turn the volume to 30 whenever I say stream mode", "open Netflix and turn the volume to 40, call that movie night",
     # what stands in front is no chatter
     "Don't do it yet. Close the calculator.", "Don't do anything yet. Close this tab.", "Wait until I say go. Close the calculator.", "Hold off for a second. Close this tab.", "Not yet. Close the calculator.", "Under no circumstances. Close the calculator.",
+    "Only if I say go. Close this tab.", "If you see the warning. Close the calculator.", "If you can see the button. Click Share.", "Hey TerpPilot, in five minutes. Close this tab.", "Well, unless I say otherwise. Close the calculator.", "A bit later. Close this tab.",
     "If my mom calls. Close the calculator.", "In ten minutes. Turn the volume to fifty.", "When I'm done eating. Close the calculator.", "At six o'clock. Turn the volume to fifty.", "Until I come back. Mute it.",
+    'Here is an example. "Close this tab."', 'The exact words were. "Open Discord."', 'Not a command. "Close the calculator."',
     "And then my boss goes. Close the calculator.", "He was like. Open Discord.", "For example. Close the calculator.", "I didn't say. Close the calculator.",
     "no full screen", "no full screen please", "okay no full screen", "no scrolling", "no mute", "no alarm tomorrow at 7", "no timer for ten minutes",
     # searches
@@ -81,6 +83,7 @@ AT_ONCE = {
     "open notepad and type \"no wait\"": ["app notepad", "model"], "Open Hacker News and tell me the top story": ["tab Hacker News", "model"], "open Discord and tell me when Sam writes": ["app discord", "model"], "open Discord and tell me if I have messages": ["app discord", "model"],
     "mute the video and unmute it in five minutes": ["pc mute", "model"], "open Discord and turn it down a bit": ["app discord", "pc quieter"],
     "Don't worry. Close the calculator.": ["close calculator"], "My ears hurt. Turn it down.": ["pc quieter"], "Before I forget. Set a timer for ten minutes.": ["timer 10 minutes"], "When you get a chance. Open Discord.": ["app discord"], "If you don't mind. Turn it down.": ["pc quieter"],
+    "When you have a moment. Open Discord.": ["app discord"],
     "By the way. Open Discord.": ["app discord"], "While we're at it. Open Discord.": ["app discord"], "Okay he's asleep. Turn the volume to ten.": ["pc volume 10"], "My kid keeps yelling at it. Open Discord.": ["app discord"],
     "launch Discord": ["app discord"], "Open You Tube": ["tab A song - YouTube"], "Open Discord please dear": ["app discord"], "Set a timer for ten minutes for the tea please dear": ["timer 10 minutes, for tea"], "No, full screen.": ["full full screen"], "no, pause it": ["pc pause"], "no louder": ["pc louder"], "no, the home button": ["click Home"], "exit full screen": ["unfull normal size"],
     "Close this tab. Close this tab.": ["pc close tab"], "Next song. Next song.": ["pc next"] * 2, "Louder. Louder.": ["pc louder"] * 2,
