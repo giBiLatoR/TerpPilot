@@ -15,6 +15,7 @@ import urllib.request
 from inspect import cleandoc
 
 import native
+import saves
 import truth
 import words
 
@@ -433,7 +434,8 @@ class Guard:
         if len(fits) == 1:
             self.note(f"{step['do']} {step.get('id')} is not {step['name']!r}, but {fits[0]} is"[:200])
             step["id"] = fits[0]
-        elif not row or not stems(want) & stems(has):           # a name that is only shortened or put in other words will do
+        elif not row or not stems(want) & stems(has) or (step["do"] == "click" and row["role"] in ("Button", "SplitButton", "MenuItem") and
+                                                         (saves.NAME.search(want) or saves.NAME.search(has)) and not (saves.names(step["name"]) and saves.names(row["label"]))):      # "Save as" must not press "Save"
             there = ", ".join(f"{i} is {json.dumps(rows[i].get('label'), ensure_ascii=False)}" for i in (fits or [step.get("id")])[:4] if i in rows)
             self.back("name", f"{json.dumps(step['name'], ensure_ascii=False)} is not control {step.get('id')}{' (' + there + ')' if there else ''}. Copy name and id from the same line of the window", True)
 

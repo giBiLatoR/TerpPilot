@@ -287,6 +287,9 @@ def second():
     got = looked("Maya wants nine", click(1), put(14, "nine"), now=maya); check("and a text field the word", got[1] == put(14, "nine"), got)
     got = looked("Gift wrap it", put(13, True), put(13, "false"), now={13: dict(selected=False)}); check("a box is ticked by clicking it, and only if needed", got == [click(13), "so already"], got)
     got = looked("Save it", click(14, name="Save order")); check("the wrong number for the right name", got == [click(15, name="Save order")], got)
+    for want, has in (("Save as...", "Save"), ("Save", "Don't save"), ("Save as", "Don't save"), ("Don't save", "Save as"), ("Speichern unter", "Speichern")):
+        got = looked(want, click(0, name=want), window=SimpleWin((B, has, None)))
+        check(f"asking for {want} never presses {has} instead", str(got[0]).startswith("stop: "), got)
     got = looked("New name", put(12, "Ada", name="Customer")); check("a field, not the label beside it", got == [put(8, "Ada", name="Customer")], got)
     got = looked("Set it", click(99, name="Send invoice"), click(99, name="Delete order"), click(3, name="Priya's mat order"), click(7, name="Save contact")); check("a control that is not there is not pressed, one that is found is, and so is a name in other words",
         got[0].startswith("stop: ") and got[1] == click(7, name="Delete order") and got[2] == click(3, name="Priya's mat order") and got[3].startswith("stop: "), got)
