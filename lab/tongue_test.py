@@ -74,8 +74,13 @@ ok("the language files and their examples disagree: " + str(sorted(tongue.FILES 
 ok("each language needs examples of a time and a list", THERE.keys() == tongue.ALL.keys())
 for w in tongue.WRONG: ok(w, False)
 # The stand-ins for the marks of Thai and Hindi differ between versions of Python, so a file holds the words as people write them
-for f in [*(Path(tongue.__file__).parent / "languages").glob("*.toml"), *(Path(__file__).parent / "languages").glob("*.toml")]:
-    ok(f"{f.name}: letters that only the program uses", not set(tongue.SIGNS.values()) & set(f.read_text("utf-8")))
+languages = Path(tongue.__file__).parent / "languages"
+for f in [*languages.glob("*.toml"), *(Path(__file__).parent / "languages").glob("*.toml")]:
+    source = f.read_text("utf-8")
+    ok(f"{f.name}: letters that only the program uses", not set(tongue.SIGNS.values()) & set(source))
+    if f.parent == languages:
+        roots = set(tomllib.loads(source))
+        ok(f"{f.name}: expected only [{f.stem}] at the top, found {sorted(roots)}", roots == {f.stem})
 if "es" not in tongue.ALL: sys.exit("\n".join(tongue.WRONG))
 whole = tongue.ALL["es"]
 for c, d in GROUP.items():
@@ -161,6 +166,15 @@ SAID["zh"] = {"搜索「钢琴。打开Spotify」": ["search for 钢琴.打开Sp
 for c, said in SAID.items():
     tongue.use(c)
     for text, want in said.items(): ok(f"{c}: {text!r} gives {tongue.parts(text)}", tongue.parts(text) == (want or [text]))
+# A search in a chat belongs to the planner, even with a search box on the page in front.
+for c, chat, plain in (("ca", "Busca en aquest xat factures", "Busca factures"), ("cs", "Vyhledej v tomto chatu faktury", "Vyhledej faktury")):
+    if c not in GROUP: continue
+    tongue.use(c)
+    page = Fake(tabs=[tab(1, "Practice", True)], body=[dict(row(2, "Search"), role="Edit")], tap=None, url="")
+    parts = tongue.parts(chat)
+    ok(f"{c}: {chat!r} became {parts}", parts == [chat] and reflex.find(parts[0], page) is None)
+    found = reflex.find(tongue.parts(plain)[0], page)
+    ok(f"{c}: {plain!r} missed the search box", found and found.kind == "search" and found.value == (page.body[0], plain.split()[-1], None))
 # hands-free: what a person says who has no keyboard, and what only sounds like it. No native speaker has checked these phrases
 KEYS = dict(de={"Drück die Eingabetaste.": "press enter", "Drück bitte die Escapetaste": "press escape", "Seite runter": "page down", "Scroll nach rechts": "scroll right", "Alles markieren": "select all", "Kopier das": "copy that", "Füg das ein": "paste", "Nächstes Feld": "next field", "Rechtsklick auf 14": "right click 14", "Größere Nummern": "bigger numbers"},
             es={"Pulsa intro.": "press enter", "Pulsa la tecla escape, por favor": "press escape", "Baja una página": "page down", "Desplázate a la derecha": "scroll right", "Selecciona todo": "select all", "Copia esto": "copy that", "Pega esto aquí": "paste", "Siguiente campo": "next field", "Haz clic derecho en el cinco": "right click 5", "Números más grandes": "bigger numbers"},
@@ -264,12 +278,13 @@ for c in GROUP:
     ok(f"{c}: tomorrow just after midnight needs a question", rings(c, alarm, NOW - 8 * 3600) == [None])
 for c, said, *want in (("es", "Recuérdame a las 9 de la noche llamar a mamá", "21:00", "2026-12-24", "to llamar a mamá"), ("es", "Recuérdame a las 8 de la mañana llamar al médico", "08:00", "2026-12-25", "to llamar al médico"),
                        ("es", "Recuérdame todos los días a las 9 de la noche tomar la pastilla", "21:00", list(range(7)), "to tomar la pastilla"), ("es", "Recuérdame a las 9 de llamar a mamá", "21:00", "2026-12-24", "to llamar a mamá"),
+                       ("es", "Avísame a las 8 am de apagar la estufa", "08:00", "2026-12-25", "to apagar la estufa"), ("es", "Avísame a las 2 pm de salir", "14:00", "2026-12-24", "to salir"),
                        ("es", "Recuérdame el lunes a las 9 llamar a Ana", "09:00", "2026-12-28", "to llamar a ana"), ("es", "Recuérdame a las 7 y media llamar a Ana", "19:30", "2026-12-24", "to llamar a ana"), ("es", "Pon la alarma para el lunes a las 8", "08:00", "2026-12-28", None),
                        ("fr", "Rappelle-moi à 3 heures de l'après-midi d'appeler maman", "15:00", "2026-12-24", "to appeler maman"), ("pt", "Me lembra amanhã às 8 de ligar pro João", "08:00", "2026-12-25", "to ligar pro joão"), ("pt", "Põe um alarme para a uma da tarde", "13:00", "2026-12-24", None),
-                       ("it", "Ricordami alle 9 di sera di chiamare", "21:00", "2026-12-24", "to chiamare"), ("de", "Erinnere mich um 9 am Montag an den Anruf", "09:00", "2026-12-28", "to den anruf")):
+                       ("it", "Ricordami ogni mattina alle otto di annaffiare", "08:00", list(range(7)), "to annaffiare"), ("it", "Ricordami alle 9 di sera di chiamare", "21:00", "2026-12-24", "to chiamare"), ("de", "Erinnere mich um 9 am Montag an den Anruf", "09:00", "2026-12-28", "to den anruf")):
     ok(f"{c}: {said!r} rings {rings(c, said)}", rings(c, said) == [tuple(want)])
-for c, some in dict(es="a las 12 de la noche apagar el horno|a las 9 de la noche|a las 9 en la noche llamar a Ana|a las 5 de madrugada salir|el 15 de marzo a las 9 llamar a Ana|el 3 de enero pagar el alquiler|el 15 pagar el alquiler|a las 7 y a las 9 tomar la pastilla|a las 9 del lunes llamar a Ana|a las 9 llamar a Ana mañana|a las 9 llamar a Ana el 15",
-                    pt="a 15 de março de pagar a renda|a 15 de pagar a renda|às 8 de amanhã de ligar pro João|às 9 de ligar pro João à noite", it="alle 8 di domani di chiamare Anna|alle 2 di notte di controllare il server|alle 11 di notte di spegnere tutto",
+for c, some in dict(es="a las nueve con treinta la cita|a las nueve con una llamada|a las 12 de la noche apagar el horno|a las 9 de la noche|a las 9 en la noche llamar a Ana|a las 5 de madrugada salir|el 15 de marzo a las 9 llamar a Ana|el 3 de enero pagar el alquiler|el 15 pagar el alquiler|a las 7 y a las 9 tomar la pastilla|a las 9 del lunes llamar a Ana|a las 9 llamar a Ana mañana|a las 9 llamar a Ana el 15",
+                    pt="a 15 de março de pagar a renda|a 15 de pagar a renda|às 8 de amanhã de ligar pro João|às 9 de ligar pro João à noite", it="alle 8 di domani di chiamare Anna|alle 2 di notte di controllare il server|alle 11 di notte di spegnere tutto|ogni mattina alle otto di annaffiare per una settimana|ogni mattina alle otto di annaffiare per 1 settimana|ogni mattina alle otto di annaffiare per 1 mese|ogni mattina alle otto di annaffiare per 1 anno|ogni giorno alle nove di chiamare per 10 giorni|ogni lunedì alle dieci di telefonare fino a Natale|ogni sera alle otto di uscire tranne i festivi",
                     fr="à 9 heures d'appeler Anna le 15 mars|à 9 heures d'appeler Anna demain|à 2 heures de la nuit de vérifier le serveur", de="um 9 an den Anruf morgen|um 9 an den Anruf am 15. März").items():
     for x in some.split("|"): said = dict(es="Recuérdame ", pt="Lembra-me ", it="Ricordami ", fr="Rappelle-moi ", de="Erinnere mich ")[c] + x; ok(f"{c}: {said!r} rings {rings(c, said)}", rings(c, said) == [None])
 for c, said in (("es", "Pon una alarma para el 15"), ("it", "Svegliami alle 5 di notte"), ("de", "Wecker um 5 vor 0"), ("fr", "Réveille-moi à 0 heures moins 10"), ("es", "Despiértame a las 0 menos 10")): ok(f"{c}: {said!r} rings {rings(c, said)}", rings(c, said) == [None])

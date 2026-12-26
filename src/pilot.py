@@ -2979,7 +2979,9 @@ class TerpPilot:
                 status, say = "stopped", ""
                 extra.pop("proof", None)
             elif game and status == "done":
-                status, say, later = horizon.report_match(game.result(extra, self.window), goal, talk, game.mate)
+                score = game.result(extra, self.window)
+                evidence = game.evidence(self.window) if score else ()
+                status, say, later = horizon.report_match(score, goal, talk, game.mate, evidence=evidence)
             if status == "stopped":
                 self.drop()
             self.open = status == "ask"
@@ -3197,6 +3199,11 @@ class TerpPilot:
                         row = dict(self.window.rows.get(step.get("id")) or {})
                         if left_target():
                             return finish("stopped", "")
+                        launch = game and game.launch_control(step, row)
+                        if launch and (not game.start or game.played or step["do"] != "click"):
+                            return finish("ask", "That would start another game. I left the board alone.")
+                        if game and game.start and not launch:
+                            return finish("ask", "I need a New Game button before I can start this game.")
                         if game and (why := progress.reconsider(self.deeds, step, row)):
                             trouble, rethink, fault = why, True, False
                             continue
@@ -3214,6 +3221,8 @@ class TerpPilot:
                             prior = None
                             self.goes_on = None         # he has just answered about it
                             self.emit("repair", why=str(e))
+                            if game and (launch or game.launch_control(e.step, self.window.rows.get(e.step.get("id")) or {})):
+                                return finish("stopped", "")
                             self.act(e.step, self.window, meant, True, **pin)
                         except More as e:       # as above, only a moment later
                             misheard, more, acted = (None, e.goal, True) if already_acted else (e.goal, None, False)
@@ -3227,6 +3236,11 @@ class TerpPilot:
                         self.heed.after()
                         self.stuck = None
                         self.deeds.append(truth.done(step, row, self.led))
+                        if launch:
+                            if len(self.steps) != recorded + 1:
+                                return finish("stopped", "")
+                            game.start, game.launching = False, True
+                            ending = dict(do="look")    # drain every action planned on the old board
                         self.touched[row.get("label")] = row.get("role")
                         if self.kept and (self.kept.state == "no" or self.kept.mixed):
                             self.kept.told, failed = True, True
@@ -3310,7 +3324,7 @@ class TerpPilot:
                 now = points() + "\n" + now
                 prompt = ("Now he said it. Goal: " if new else "The goal was misheard, and nothing was done for it yet. The goal is really: ") + f"{json.dumps(goal, ensure_ascii=False)}{advice()}{done_already()}{said if new else ''}{now}"
                 if progress:
-                    game = horizon.match(goal, self.window, talk)
+                    game = horizon.match(goal, self.window, talk, launch=not self.steps)
                     prompt += progress.remind(goal, game, deeds=self.deeds) if mode or game else ""
                 continue
             if broke:                       # a new brain knows nothing of this goal: it is told all of it, and what is done already
@@ -3339,7 +3353,7 @@ class TerpPilot:
                 mode = watch_mode(goal)
                 if mode == "sessions":
                     self.window = None
-                game = horizon.match(goal, self.window, talk) if progress else None
+                game = horizon.match(goal, self.window, talk, launch=not self.steps) if progress else None
                 tries.clear()               # those were about the first half of it
                 self.spoken, self.goal = "" if self.guest else spoken, goal
                 manual += "" if self.guest or not desktop else ahead()
@@ -3572,7 +3586,11 @@ class TerpPilot:
                         return finish("stopped", "")
                 else:
                     view = look()
-                if game and game.recap and (final := board_ending()):
+                    if game and game.launching:
+                        view = game.wait_for_board(self.window, view, lambda: self.halted or self.gone(), look)
+                        if view is None:
+                            return finish("stopped", "")
+                if game and not game.launching and game.recap and (final := board_ending()):
                     return final
             except Stop as e:
                 if not desktop:
