@@ -73,6 +73,7 @@ CASES = [
     ("s-shows", "/chat/1?s", MSG, "click <Send>", f'shows "{MSG}"', False, 8.0, "Failed to send message"),
     ("sok-shows", "/chat/1?sok", MSG, "click <Send>", f'shows "{MSG}"', True, 5.0, None),
     ("dopt-shows", "/chat/1?dopt", MSG, "click <Send>", f'shows "{MSG}"', False, 8.0, "Failed to send message"),
+    *((f"{x}-changed", f"/chat/1?{x}", MSG, "click <Send>", "changed <Message>", False, 8.0, "Failed to send message") for x in ("d", "dopt", "s")),
     ("e-fail", "/chat/1?e", DUP, "click <Send>", f'shows "{DUP}"', False, 8.0, "Could not send duplicate"),
     ("e-silent", "/chat/1?e2", DUP, "click <Send>", f'shows "{DUP}"', False, 8.0, "already held"),
     # as it always was: what says that it is busy gets its ten seconds

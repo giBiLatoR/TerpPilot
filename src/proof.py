@@ -432,14 +432,16 @@ class Press:
         return bool(self.filled) and all((b := self.now(i, window)) is not None and not ((x := flat(b.get("value"))) and (v in x or x in v)) for i, v in self.filled.items())
 
     def clears(self, check):
-        """Is it to be shown by a box being empty that had his text in it?"""
-        return isinstance(check, dict) and check.get("id") in self.filled and check.get("value") == ""
+        """Is it to be shown by a box being empty or changed that had his text in it?"""
+        return isinstance(check, dict) and (check.get("id") in self.filled and check.get("value") == "" or check.get("changed") in self.filled and self.sends())
+
+    GRACE = 1.2       # a chat may put the words back after clearing the box
 
     def arrived(self, window, sent=None):
         """Has the message been sent for good? A page that takes it back does so in the first moments, so it has to stand there for as long. sent: what sent() has just said."""
         now = time.perf_counter()
         self.since = (self.since or now) if (self.sent(window) if sent is None else sent) else None
-        self.answered = bool(self.since) and now - self.since >= 1.2
+        self.answered = bool(self.since) and now - self.since >= self.GRACE
         return self.answered
 
     def waiting(self, window):
