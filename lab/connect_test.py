@@ -37,6 +37,15 @@ def chat():
     check("another session with the same process number does not take the old one's place", closed)
 
 
+def recent():
+    ad, now = claude.ClaudeAdapter(), time.time()
+    records = {i: dict(cliSessionId=str(i), lastActivityAt=int((now - 1000 + i) * 1000)) for i in range(1000)}
+    ad._entries, ad._records = lambda: [], lambda: records
+    check("the latest closed chat is still there among a thousand", ad.list(limit=80)[0]["id"] == "999")
+    records[999]["lastActivityAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    check("also with a date instead of milliseconds", ad.list(limit=80)[0]["id"] == "999")
+
+
 HELPER = r'''
 import json, os, sys
 n = int(open(sys.argv[1]).read() or 0) if os.path.exists(sys.argv[1]) else 0
@@ -61,5 +70,5 @@ def helper():
 
 
 if __name__ == "__main__":
-    chat(); helper()
+    chat(); recent(); helper()
     print("\nWRONG: " + "; ".join(bad) if bad else "\nall right"); sys.exit(bool(bad))
