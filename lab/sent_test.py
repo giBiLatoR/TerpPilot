@@ -4,7 +4,7 @@
     TERPPILOT_LAB=sent python lab/aside.py lab/sent_test.py window         the whole app: a practice page, a private window and a private site in a test Chrome, and the panel itself
     TERPPILOT_LAB=sent python lab/sent_test.py copy                        the copy button of the real panel, with a clipboard of its own: never his
 """
-from here import LAB, ROOT, SCRATCH
+from here import SCRATCH
 import json, os, re, shutil, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,6 +44,37 @@ steps = lambda *s: "\n".join(json.dumps(x) for x in s)
 flat = lambda v: json.dumps(v, ensure_ascii=False)
 
 
+def counts():
+    """Only logical model attempts during the task, even after the timeline fills."""
+    import sent
+    book = sent.Book()
+    def ask(role="plan"):
+        return book.ask(dict(use="local", model="private-name", to="", role=role, rules=1), "private-question", None, 0)
+    book.begin("")
+    for _ in range(sent.CALLS + 3): ask()
+    book.begin("spoken request")
+    ask("web")
+    ask("other")
+    book.over("spoken request", "stopped", "", 271)
+    ask()                                     # still on the timeline, after it was over
+    v = book.view()
+    check("spoken read-ahead and all later attempts through Stop count, even past the detail limit", v["attempts"] == dict(planner=sent.CALLS + 3, other=2) and v["left"] == 6 and len(v["parts"]) == sent.CALLS, v["attempts"])
+    check("the shareable summary only adds numbers", f"Task duration 271 ms. Planner attempts {sent.CALLS + 3}. Other model attempts 2." in v["report"] and "Details omitted for 6 additional calls." in v["report"] and "private-" not in v["report"], v["report"][:600])
+    book.begin("without a model")
+    book.over("without a model", "done", "", 0)
+    ask("other")
+    v = book.view()
+    check("later work cannot turn a local shortcut into a model request", v["attempts"] == dict(planner=0, other=0) and v["parts"][0]["after"] and "Task duration 0 ms." in v["report"], v)
+    book.begin("still working")
+    for _ in range(sent.CALLS + 2): ask()
+    book.list[-1].calls[-1].wall = cutoff = time.time() + 1        # even where many calls share the same tick
+    book.forget(cutoff)
+    check("after a partial Forget the retained calls are not claimed as an exact total", book.view()["attempts"] is None)
+    book.forget()
+    ask("other")
+    check("Forget clears even the calls without details", book.view()["attempts"] == dict(planner=0, other=1) and book.view()["left"] == 0)
+
+
 def rules():
     import soak_test as soak, app, parts, privacy, sent
     mind = dict(use="local", model="qwen3.8-27b-of-berta.gguf", address=f"http://127.0.0.1:{served()}/v1", context=200000, sees=True, effort="", extra={}); parts.where = lambda m: ("here", "127.0.0.1", int(m["address"].split(":")[2][:-3]))
@@ -52,6 +83,7 @@ def rules():
 
     # exactly what went over the wire, and nothing that did not
     check("before the first request the page is empty, warming up is no request", view()["of"] == 0, view())
+    counts()
     for i in range(30):
         Model.says[:] = [[steps(dict(do="remember", note=f"thing {i}"), dict(do="look")), '{"do":"answer","say":"Noted."}'], ['{"do":"think","needs":"nothing"}', "It depends on you."], []][i % 3]; ask(f"request number {i}")
         kept = [(c.text, c.picture) for c in book.list[-1].calls]
@@ -61,10 +93,14 @@ def rules():
     v = view(2); a, step, b = v["parts"]; check("a request, in order: asked, the step, asked again", [x["kind"] for x in v["parts"]] == ["call", "step", "call"] and v["goal"] == "request number 27" and v["status"] == "answer" and v["say"] == "Noted.", v)
     check("what he wanted, in words", any(p["title"] == "What you asked" and p["lines"][0] == "request number 27" for p in a["sent"]), a["sent"]); check("and what the model wrote", b["got"] == ["Say: Noted."] and a["got"][-1] == "Look again", (a["got"], b["got"]))
     check("the times fit together", 0 <= a["at"] <= a["at"] + a["first"] <= a["at"] + a["ms"] <= b["at"] + 50 and b["at"] + b["ms"] <= v["ms"] + 50 and a["at"] <= step["at"], (a["at"], a["first"], a["ms"], step["at"], b["at"], v["ms"]))
+    check("one request with two planner attempts", v["attempts"] == dict(planner=2, other=0), v["attempts"])
     v = view(1); check("a hard question: who was asked", [x["role"] for x in v["parts"]] == ["plan", "other"] and v["parts"][1]["got"] == ["It depends on you."] and v["parts"][0]["to"] == "", v)
+    check("the thinker counts separately from the planner", v["attempts"] == dict(planner=1, other=1), v["attempts"])
     n = len(Model.got); ask("Add milk to my shopping list"); v = view(); check("done without a model: the page says that", v["goal"].startswith("Add milk") and not [x for x in v["parts"] if x["kind"] == "call"] and len(Model.got) == n and "No model was asked." in v["report"], v)
     Model.says[:] = ["DOWN"]; ask("something"); v = view(); check("no answer: which one, and why", v["status"] == "error" and v["parts"][-1]["wrong"], v)
+    check("an unanswered planner request counts", v["attempts"]["planner"] >= 1 and f"Task duration {v['ms']} ms." in v["report"], v["attempts"])
     Model.wait = 1.5; r = soak.later(s, "a slow one"); time.sleep(.7); v = view(); check("while it is at work", v["live"] and v["goal"] == "a slow one" and v["parts"][0]["ms"] is None, v); s.stop(); r(10); Model.wait = 0; check("stopped", view()["status"] == "stopped", view())
+    check("an in-flight planner attempt still counts after Stop", v["attempts"] == view()["attempts"] == dict(planner=1, other=0), view()["attempts"])
 
     # a window he began to speak at, then the request
     book.begin(""); early = book.ask(dict(use="local", model="m", to="", role="plan", rules=1), "He has just begun to say something.", None, 0); early.end = time.perf_counter(); time.sleep(.02); book.begin("close it"); book.over("close it", "done", "Closed.", 5)
