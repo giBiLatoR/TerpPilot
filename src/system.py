@@ -1190,6 +1190,19 @@ def move_identity(path):
     return stamp
 
 
+def move_key(stamp):
+    """The volume, file ID and last write survive a rename. Windows updates ChangeTime."""
+    if stamp:
+        return stamp.hex() if isinstance(stamp, bytes) else f"{stamp[0].hex()}:{stamp[1]}"
+
+
+class DragMoves(list):
+    """Keep the old three-field move and bin rows. Their identities travel beside them."""
+    def __init__(self):
+        super().__init__()
+        self.identities = {}
+
+
 def discard_duplicate(a, b, original, receipt):
     """Keep a stable handle on the unchanged original while undoing just our copy."""
     if not original or not receipt:
@@ -2338,10 +2351,13 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
                 undo.made(self.host, list(new), "the copy" if len(new) == 1 else "the copies", was=new)
 
     @contextlib.contextmanager
-    def noting(self, step, what, made=(), plan=()):
+    def noting(self, step, what, made=(), plan=(), *, verify_moves=False):
         """What is done to files in here is written down, also when it breaks off halfway, so it can be put back. step gets its number, and with that undo finds it.
         plan: all that is going to happen, written down first, for when the PC goes off in the middle of it."""
         did, one = [], dict(id=max([x["id"] for x in self.kept["done"]], default=0) + 1, at=time.time(), what=what, did=list(plan), made=list(made))
+        if verify_moves:
+            did = DragMoves()
+            one["move_ids"] = did.identities
         self.kept["done"].append(one)
         plan and self.save()
         try:
@@ -2511,10 +2527,14 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
             except (OSError, Trouble, ValueError) as e:
                 now = dict(getattr(e, "left", ()))
                 todo = [[kind, a, now.get(b, b)] for kind, a, b in todo]
+        blocked = set()
         while todo and not self.halt:
             kind, a, *b = row = todo.pop()
+            guarded = kind == "move" and "move_ids" in one
             try:
                 if kind == "bin":
+                    if a in blocked:
+                        raise Trouble("its replacement could not be put back")
                     drive = os.path.splitdrive(really_at(a))[0]
                     if b and b[0]:
                         note = binned(a, b[0])
@@ -2526,18 +2546,28 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
                     no = f"There is another {name(a)} there now. The old one is still in the Recycle Bin." if os.path.lexists(a) else f"{name(a)} is not in the Recycle Bin any more."
                     ok = unbin(a, note)
                 else:
-                    if os.path.lexists(a) and not os.path.lexists(b[0]):
+                    if guarded:
+                        ids = one["move_ids"]
+                        expected = ids.get(b[0]) if isinstance(ids, dict) else None
+                        if not expected or move_key(copy_identity(b[0], existing=True)) != expected:
+                            raise Trouble("I could not verify that it is still the file I moved")
+                    elif os.path.lexists(a) and not os.path.lexists(b[0]):
                         continue
                     no = f"There is another {name(a)} in {place(a)} now, so I left both." if os.path.exists(b[0]) else f"{name(b[0])} is not in {place(b[0])} any more."
                     ok = os.path.exists(b[0]) and (not os.path.lexists(a) or os.path.normcase(a) == os.path.normcase(b[0]))
                     os.makedirs(os.path.dirname(a), exist_ok=True)
-                    ok and self.carry(b[0], a, True, home=True)
+                    ok and self.carry(b[0], a, True, home=True, **(dict(expected=expected) if guarded else {}))
             except (OSError, Trouble) as e:
                 self.held = self.held or isinstance(e, PermissionError) or isinstance(e.__context__, PermissionError)      # another program has it open, and that ends
                 ok, no = False, f"{name(a)} is still in the Recycle Bin. Windows did not let me take it out." if kind == "bin" and isinstance(e, PermissionError) else \
                     f"{name(a if kind == 'bin' else row[-1])} stays where it is: {str(e).rstrip('.')[:120]}."
             count += 1
             if not ok:
+                if guarded:
+                    # A replacement's bin row follows its move on the way back.
+                    # Keep both for retry, even when the destination is missing.
+                    self.held = True
+                    blocked.add(b[0])
                 lost.append(a)
                 why.append(no)
                 stay.append(row)
@@ -2556,10 +2586,27 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
         self.save()
         return lost, why, count
 
-    def carry(self, a, b, move, did=None, new=None, stopped=None, home=False):
+    def carry(self, a, b, move, did=None, new=None, stopped=None, home=False, *, expected=None):
         """Move, rename or copy one thing. What is already there is never replaced without a yes, and then it goes to the Recycle Bin. stopped: has he called it off, for who has a stop of its own. home: it goes back to where it was."""
         stopped = stopped or (lambda: self.halt)
         evidence, created = {}, {}
+        record = move and isinstance(did, DragMoves)
+
+        def checked_source():
+            # A temporary sharing violation can outlast the file itself.
+            # Recheck the very same object on every retry and mount fallback.
+            if record or expected:
+                current = move_identity(a)
+                if current != original or expected and move_key(current) != expected:
+                    raise Trouble("the file changed before I could move it")
+                if stopped():
+                    raise Trouble("stopped; the original is untouched")
+                return move_key(current)
+
+        def rename():
+            identity = checked_source()
+            os.rename(a, b)
+            return identity
 
         def transfer(x, y, stop):
             created[y] = poured(x, y, stop)
@@ -2581,19 +2628,24 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
         if os.path.exists(b) and not same and within(a, b):       # Harbor in Harbor: the old one takes along what was to come in its place
             raise Trouble(f"{os.path.basename(a)} is inside the {os.path.basename(b)} that it would replace, so I left both as they are")
         replace = os.path.exists(b) and not same
+        if expected and (same or replace):
+            raise Trouble("the original place is no longer free")
         size_, far = os.path.getsize(a), not same and os.path.splitdrive(a)[0].casefold() != os.path.splitdrive(b)[0].casefold()
         folder = os.path.isdir(a)               # asked now: a stick that is pulled out halfway takes the answer along
         destination = replacing(self.host, a, b, did if move else None, stopped) if replace else contextlib.nullcontext()
         with destination as original:
             try:
+                if (record or expected) and not original:
+                    original = move_identity(a)
                 if move and not far:
                     try:
-                        patient(lambda: os.rename(a, b), .6)
+                        identity = patient(rename, .6)
                     except OSError as e:            # the same letter, and still another drive: his Documents can be a link to one
                         if e.errno != errno.EXDEV and getattr(e, "winerror", 0) != 17:
                             raise
                         far = True
                 if far or not move:
+                    checked_source()
                     ours = not os.path.lexists(b)
                     if folder:
                         copy_folder(a, b, bring, stopped, created, evidence)
@@ -2634,6 +2686,8 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
         if move:
             self.found, self.every = ([b if x == a else x for x in y] for y in (self.found, self.whole()))
             if did is not None:
+                if record:
+                    did.identities[b] = move_key(created[b]) if far else identity
                 did.append(["move", a, b])
         elif new is not None:
             new[b] = evidence

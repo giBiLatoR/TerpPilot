@@ -139,6 +139,135 @@ def gone_home(why="held", readonly=False, by="book"):
 check("it goes back from another drive, and a program holds it there: there is one of it afterwards, so the next try can work", lambda: [gone_home(by=x) for x in ("book", "agent")] == [(True, False, True, True)] * 2)
 check("  a write-protected one too, and it keeps that", lambda: [gone_home(readonly=True, by=x) for x in ("book", "agent")] == [(True, False, True, False)] * 2)
 check("  somebody took the first one away meanwhile: the copy is all there is, and stays", lambda: [gone_home("gone", by=x) for x in ("book", "agent")] == [(False, True, False, False)] * 2)
+
+
+def dragged_back(change):
+    """Move, stop and reload the journal. Neither the drive nor the Recycle Bin is real."""
+    import json
+    a, b = r"C:\in\photo.png", r"C:\out\photo.png"
+    original = b"directory" if change == "folder" else (b"photo", 10, 20)
+    files, restored, attempts = {a: original, b: b"old"}, [], []
+    s = object.__new__(system.System)
+    s.host, s.files, s.kept, s.home, s.found, s.halt = Fake(), Fake(dirty=set()), dict(done=[]), None, [], False
+
+    @contextlib.contextmanager
+    def replace(host, src, dest, did, stop):
+        assert (src, dest) == (a, b)
+        files.pop(b)
+        yield original
+        did.append(["bin", b, "receipt"])
+
+    def rename(src, dest):
+        if src == b:
+            attempts.append(src)
+            if change in ("sharing", "stop") and len(attempts) == 1:
+                if change == "stop":
+                    s.halt = True
+                else:
+                    files[b] = (b"another", 10, 20)
+                raise PermissionError("temporarily open")
+        assert dest not in files
+        stamp = files.pop(src)
+        files[dest] = stamp if isinstance(stamp, bytes) else (*stamp[:2], stamp[2] + 1)
+
+    def unbin(path, note):
+        restored.append((path, note))
+        assert path not in files
+        files[path] = b"old"
+        return True
+
+    path = Fake(**vars(os.path))
+    path.exists = path.lexists = files.__contains__
+    path.realpath, path.getsize, path.isdir = str, lambda p: 10, lambda p: change == "folder"
+    disk = Fake(path=path, sep=os.sep, rename=rename, makedirs=lambda *a, **k: None)
+    with instead((system, "os", disk), (system, "copy_identity", lambda p, **kw: files.get(p)),
+                 (system, "replacing", replace), (system, "really_at", str), (system, "binned", lambda p, note: note), (system, "unbin", unbin)):
+        step = {}
+        try:
+            with s.noting(step, "moved", verify_moves=change != "legacy") as did:
+                s.carry(a, b, True, did)
+                raise pc.Trouble("stopped")
+        except pc.Trouble as e:
+            assert str(e) == "stopped"
+        s.kept = json.loads(json.dumps(s.kept))
+        one, landed = s.kept["done"][0], files[b]
+        rows = [["bin", b, "receipt"], ["move", a, b]]
+        assert step["book"] == one["id"] and one["did"] == rows
+        if change == "legacy":
+            assert "move_ids" not in one
+        else:
+            key = one["move_ids"][b]
+            if change == "missing":
+                del files[b]
+            elif change == "receipt":
+                one["move_ids"].clear()
+            elif change not in ("sharing", "stop"):
+                files[b] = {"folder": b"another", "replaced": (b"another", 10, 20), "edited": (b"photo", 11, 20), "unreadable": None}[change]
+            lost, _, count = s.returned(one)
+            assert len(lost) == count == (1 if change == "stop" else 2) and s.held and one["did"] == rows and a not in files and not restored
+            assert len(attempts) == int(change in ("sharing", "stop"))
+            files[b], one["move_ids"][b] = landed, key
+        return (s.returned(one) == ([], [], 2) and not s.kept["done"] and restored == [(b, "receipt")]
+                and files[b] == b"old" and (files[a] == original if change == "folder" else files[a][:2] == original[:2]))
+
+
+for change in ("replaced", "edited", "folder", "missing", "unreadable", "receipt", "sharing", "stop"):
+    check(f"undo a drag after restart: {change} blocks the move and the bin until retry", lambda: dragged_back(change))
+check("a move saved before drag identities still goes back", lambda: dragged_back("legacy"))
+
+
+def dragged_forward(change):
+    """Windows refuses the first rename after replacement approval. The
+    second attempt still belongs to the approved source, not just its name."""
+    a, b = r"C:\in\photo.png", r"C:\out\photo.png"
+    approved, old = (b"photo", 10, 20), (b"old", 7, 8)
+    after = {"same": approved, "replaced": (b"other", 10, 20), "edited": (b"photo", 11, 21)}[change]
+    files, attempts, recycled, step = {a: approved, b: old}, [], {}, {}
+    s = object.__new__(system.System)
+    s.host, s.files, s.kept, s.home, s.found, s.halt = Host(), Fake(dirty=set()), dict(done=[]), None, [], False
+
+    def recycle(path, notes):
+        assert path == b and files[a] == approved and len(s.host.asked) == 1
+        recycled["receipt"] = files.pop(path)
+        notes[path] = "receipt"
+
+    def restore(path, note):
+        assert path == b and path not in files
+        files[path] = recycled.pop(note)
+        return True
+
+    def rename(src, dest):
+        assert (src, dest) == (a, b) and b not in files
+        attempts.append(files[a])
+        if len(attempts) == 1:
+            files[a] = after
+            raise PermissionError("temporarily open")
+        stamp = files.pop(a)
+        files[b] = (*stamp[:2], stamp[2] + 1)  # rename changes ChangeTime
+
+    path = Fake(**vars(os.path))
+    path.exists = path.lexists = files.__contains__
+    path.realpath, path.getsize, path.isdir = str, lambda p: 10, lambda p: False
+    disk = Fake(path=path, sep=os.sep, rename=rename)
+    with instead((system, "os", disk), (system, "copy_handle", lambda p, **kw: contextlib.nullcontext(files.get(p))),
+                 (system, "copy_stamp", lambda stamp, **kw: stamp), (undo, "file_digest", lambda p, stopped: files[p][0]),
+                 (system, "bin_takes", lambda paths: None), (system, "recycle", recycle),
+                 (system, "binned", lambda p, note: note), (system, "unbin", restore)):
+        try:
+            with s.noting(step, "moved", verify_moves=True) as did:
+                s.carry(a, b, True, did)
+        except pc.Trouble:
+            return (change != "same" and attempts == [approved] and files == {a: after, b: old}
+                    and not recycled and not s.kept["done"] and "book" not in step)
+        return (change == "same" and attempts == [approved, approved] and a not in files and files[b][:2] == approved[:2]
+                and recycled == {"receipt": old} and did == [["bin", b, "receipt"], ["move", a, b]]
+                and s.kept["done"][0]["move_ids"][b] == system.move_key(files[b]))
+
+
+for change in ("replaced", "edited", "same"):
+    check(f"retry a drag after approval: {change} source", lambda: dragged_forward(change))
+
+
 def grows(far):
     """A log that a program goes on writing to while it is moved."""
     a, b, real = A / "app.log", B / "app.log", os.rename; b.exists() and b.unlink(); a.write_bytes(b"x" * 50); did = []

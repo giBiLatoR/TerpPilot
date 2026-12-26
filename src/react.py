@@ -528,12 +528,40 @@ class React:
 
     @staticmethod
     def shot(page):
-        """Every fourth point of what the page shows, and where its corner is."""
-        import numpy as np
+        """Full pixels and screen origin. Only the component search is subsampled."""
         import strokes
         image, (x, y) = strokes.picture(page.at["window_id"])
         l, t, r, b = pages.box_of(page.doc)
-        return np.ascontiguousarray(image[max(0, t - y):b - y, max(0, l - x):r - x][::2, ::2]), (max(l, x), max(t, y))
+        view = image[max(0, t - y):max(0, b - y), max(0, l - x):max(0, r - x)]
+        if not view.size:
+            raise Trouble("the page is outside the window")
+        return view, (max(l, x), max(t, y))
+
+    @staticmethod
+    def mask(view, colour):
+        import cv2
+        hsv = cv2.cvtColor(view, cv2.COLOR_BGR2HSV)
+        return functools.reduce(cv2.bitwise_or, [cv2.inRange(hsv, (a, 90, 70), (z, 255, 255)) for a, z in COLOURS[colour]])
+
+    @staticmethod
+    def clear_spot(shot, spot, colour, box=None):
+        """Judge the exact physical pixel, including odd positions between samples."""
+        import cv2
+        view, (left, top) = shot
+        x, y = spot[0] - left, spot[1] - top
+        if not (0 <= y < view.shape[0] and 0 <= x < view.shape[1]):
+            return False
+        hue, saturation, value = cv2.cvtColor(view[y:y + 1, x:x + 1], cv2.COLOR_BGR2HSV)[0, 0]
+        if saturation >= 90 and value >= 70 and not any(a <= hue <= z for a, z in COLOURS[colour]):
+            return False
+        if box is None:                         # the original component was just found
+            return True
+        # White or black lettering is fine only while the coloured patch is still there.
+        l, t, r, b = box
+        if not (l <= spot[0] < r and t <= spot[1] < b):
+            return False
+        region = view[max(0, t - top):max(0, b - top):2, max(0, l - left):max(0, r - left):2]
+        return bool(region.size and cv2.countNonZero(React.mask(region, colour)) >= 60)
 
     @staticmethod
     def shapes(shot, colour):
@@ -541,21 +569,20 @@ class React:
         import cv2
         import numpy as np
         import strokes
-        part, (x, y) = shot
+        frame, (x, y) = shot
+        part = np.ascontiguousarray(frame[::2, ::2])
         if colour:
-            part = cv2.cvtColor(part, cv2.COLOR_BGR2HSV)
-            on, slim, full = functools.reduce(cv2.bitwise_or, [cv2.inRange(part, (a, 90, 70), (z, 255, 255)) for a, z in COLOURS[colour]]), 5, .4
+            on, slim, full = React.mask(part, colour), 5, .4
         else:
             paper = np.array(strokes.paper(part), int)
             on, slim, full = cv2.bitwise_not(cv2.inRange(part, np.clip(paper - 40, 0, 255), np.clip(paper + 40, 0, 255))), 1.25, .5
         n, _, boxes, middles = cv2.connectedComponentsWithStats(on)
         for (l, t, wide, high, many), (mx, my) in zip(boxes[1:].tolist(), middles[1:].tolist()):
             if many >= 60 and min(wide, high) * slim >= max(wide, high) and many > full * wide * high and (colour or 12 <= wide <= 100):       # 16 by 16. A frame, a line and a word are no targets
-                if colour and not on[round(my), round(mx)]:         # another target may cover the middle. White or black writing is fine
-                    _, saturation, value = part[round(my), round(mx)]
-                    if saturation >= 90 and value >= 70:
-                        continue
-                yield dict(spot=(x + round(2 * mx), y + round(2 * my)), at=(x + 2 * l, y + 2 * t, x + 2 * (l + wide), y + 2 * (t + high)))
+                spot = x + round(2 * mx), y + round(2 * my)
+                if colour and not React.clear_spot(shot, spot, colour):
+                    continue
+                yield dict(spot=spot, at=(x + 2 * l, y + 2 * t, x + 2 * (l + wide), y + 2 * (t + high)))
 
     def gliding(self, page, box):
         """Where it is by now, or None. A browser does not tell of a thing that glides, so its picture shows the places and the page says at which of them this one lies."""
@@ -602,10 +629,9 @@ class React:
         import cv2
 
         def mask():
-            view, corner = self.shot(page)
-            part = cv2.cvtColor(view, cv2.COLOR_BGR2HSV)
-            out = functools.reduce(cv2.bitwise_or, [cv2.inRange(part, (a, 90, 70), (z, 255, 255)) for a, z in COLOURS[colour]])
-            return out, view, corner
+            frame, corner = self.shot(page)
+            view = frame[::2, ::2].copy()
+            return React.mask(view, colour), view, corner
         (first, last, _), deep, still_at = mask(), pages.depth(page.doc), 0.0
 
         def look():
@@ -745,6 +771,12 @@ class React:
     def press(self, row, page, step, seen):
         """The last look before the press, and then the press. Gives whether he was asked."""
         pilot, scene, web = self.host.terppilot, None, not isinstance(page, Pane)
+        colour = str(step.get("colour") or "").strip().casefold() if "spot" in row else ""
+        patch = row["at"] if colour else None
+        def ready(x, y):
+            if colour and not self.clear_spot(self.shot(page), (x, y), colour, patch):
+                raise Stop("the colour at that spot changed")
+            pilot.check()
         if "spot" in row:                       # only a place in the picture: whatever lies there has to be harmless as well
             (x, y), scene = row["spot"], self.scene(page)
             hits = [q for q in scene if pages.ROLES.get(q[0]) in reflex.PRESSABLE | {"CheckBox"} and pages.holds_spot(q[2], x, y)]
@@ -758,7 +790,7 @@ class React:
                 self.before = self.rest(page, row)
                 if says := next((name for _, name, at, _ in scene if (pages.inside(at, row["at"]) or pages.holds_spot(at, x, y)) and (risky(name) or STAKES.search(name))), ""):
                     raise Trouble(f"what turned that colour says {words.shown(says)[:80]!r}, so I did not press it")
-                pilot.check()
+                ready(x, y)
                 page.tap(x, y, pause=PAUSE)
                 return self.took.append(round(1000 * (time.perf_counter() - seen)))
             least = min(hits, key=lambda q: (q[2][2] - q[2][0]) * (q[2][3] - q[2][1]))
@@ -777,6 +809,7 @@ class React:
                 page.steady()
                 page.rows[row["id"]] = row
                 risk = self.question(page, row) or risk
+            ready(x, y)
             try:
                 pilot.act(dict(dict(do="click", id=row["id"]) if web else page.twin(row), careful=risk), page if web else page.real)
             except PermissionError as e:
@@ -805,7 +838,7 @@ class React:
             (x, y), got = spot, True
         if got is not True and not (got and pages.inside(got[0], (box[0] - 40, box[1] - 40, box[2] + 40, box[3] + 40))):       # in earnest: what lies there has to be the thing itself
             raise Stop("something lies over it" if box[0] <= x < box[2] and box[1] <= y < box[3] else "it does not stand still")
-        pilot.check()
+        ready(x, y)
         if web:
             page.tap(x, y, pause=PAUSE)
         elif not page.push(row, box):
