@@ -99,13 +99,13 @@ def asking(cue):
 
 
 class Runs:
+    paused_window = None        # for going on in this session only: a window number does not belong in the file
     sign, which = "", None      # until begun: then none of this is on
-    known = frozenset()         # the windows there were then
-    watched = None              # the window that a "wait until" looked at: what comes next is meant for that one
 
     def begun(self):
         """From Habits.__init__, before the file is read."""
         self.state["course"] = {}
+        self.target = threading.local()         # each run stays with the window it waited for, even while another runs
         self.lesson, self.which, self.lately, self.sign = tutor.Lesson(), None, ("", 0), secrets.token_hex(8)
         self.errands = []               # what a schedule or a watcher has handed in and is not through yet
         self.pausing, self.since_run, self.own, self.at_step = False, False, False, ""        # at_step: the step of a run that is being done. since_run: he asked for something else after the run. own: this request was about a routine
@@ -252,14 +252,13 @@ class Runs:
         self.state["course"] = run
         self.off(name, asks, todo, run)
 
-    def off(self, name, asks, todo, run):
+    def off(self, name, asks, todo, run, target=None):
         self.running.add(name)
         self.runs += 1
         self.pausing = self.since_run = False
-        self.watched = None
         if name:
             self.lately = name, time.time()
-        threading.Thread(target=self.go, args=(name, asks, self.turn, todo, run, self.remote()), daemon=True).start()
+        threading.Thread(target=self.go, args=(name, asks, self.turn, todo, run, self.remote(), target), daemon=True).start()
 
     # ---- running -----------------------------------------------------------
     def written(self, run):
@@ -283,8 +282,10 @@ class Runs:
             return self.host.push(t="habit", do="course", steps=[])
         self.host.push(t="habit", do="course", name=s["name"], steps=[dict(text=x, state=y or "todo") for x, y in zip(s["steps"], s["state"])], at=s["at"], how=s["how"], why=s["why"], going=going, can=course.can(run, going))
 
-    def go(self, name, asks, turn, todo, run, phone=False):
+    def go(self, name, asks, turn, todo, run, phone=False, target=None):
         """Every step is a request of its own, so each one is read back, and asked about if it sends or deletes something. phone: it was started there, so no step of it counts as his own word."""
+        if target:
+            self.target.watched, self.target.known = target
         bad, start, shown, late, ask, n, ended = [], time.perf_counter(), any(seen for _, seen, _ in asks), False, "", 0, False
         title, on = sentence(name) or "Your request", lambda: self.turn == turn and not self.closed
         try:
@@ -344,6 +345,8 @@ class Runs:
                 self.host.teach.armed = None    # a step that never got its turn must not wait for his next words
             if self.state["course"] and self.state["course"] is not run and course.open(run) and not self.on_way():       # another one ran meanwhile. "Try again" is about the one that stopped last
                 self.state["course"] = run
+            if self.state["course"] is run:
+                self.paused_window = (self.target.watched, self.target.known) if how == "paused" and getattr(self.target, "watched", None) else None
             if len(self.running) < 2:           # else the other one has yet to see it
                 self.pausing = False
             self.running.discard(name)          # last: from here on he can have it go on, and that is another thread
@@ -378,17 +381,18 @@ class Runs:
         if hwnd:
             now, front = self.standing(), self.front()
             if any(isinstance(x, dict) and (x.get("do") in MOVES or x.get("do") == "pc" and x.get("app")) for x in (r or {}).get("steps") or ()) or now and hwnd not in now:
-                self.watched = None             # it went somewhere, or closed that window: from here on it is the one in front again
+                self.target.watched = None             # it went somewhere, or closed that window: from here on it is the one in front again
             elif before and front and front not in before:
-                self.watched = front            # what this step opened, such as "Save as"
+                self.target.watched = front            # what this step opened, such as "Save as"
         return r
 
     def follow(self):
         """The window that the steps after a "wait until" are for, or None for the one in front. A dialog that it opened since takes its place."""
-        hwnd, front = self.watched, self.front() if self.watched else None
-        if front and front != hwnd and self.known and front not in self.known and self.kin(front, hwnd):
-            self.watched = front
-        return self.watched
+        hwnd = getattr(self.target, "watched", None)
+        front = self.front() if hwnd else None
+        if front and front != hwnd and self.target.known and front not in self.target.known and self.kin(front, hwnd):
+            self.target.watched = hwnd = front
+        return hwnd
 
     def cue(self, cue, on, phone=False):
         """A step that is no request. Gives what host.do gives."""
@@ -445,7 +449,7 @@ class Runs:
             began = time.monotonic()
             try:
                 if cues.holds(cue, self.shown(hwnd)):
-                    self.watched, self.known = hwnd, self.standing()
+                    self.target.watched, self.target.known = hwnd, self.standing()
                     return dict(status="done")
                 blind = 0
             except Trouble as e:
@@ -553,6 +557,9 @@ class Runs:
         else:
             had = s.get("cues") if isinstance(s.get("cues"), list) and len(s["cues"]) == len(s["steps"]) else [cue if (cue := cues.parse(x)) and cue["kind"] in ("wait", "until", "ask", "say") else None for x in s["steps"]]
             asks = [(ask, None, cue) for ask, cue in zip(s["steps"], had)]
+        target = self.paused_window if how in ("resume", "skip") and s["how"] == "paused" else None
+        if target and target[0] not in self.standing():
+            raise Trouble("I cannot find the window the routine waited for, so I left it paused")
         if run.pop("asked", None) and how == "resume" and s["how"] == "paused" and (at_ask := asking(asks[s["at"]][2])):       # "go on" is what that step waits for
             if at_ask is True:
                 course.mark(run, s["at"], "done")
@@ -584,7 +591,7 @@ class Runs:
                 self.jot()
             self.followed()
             return f"That was the last step, so {name or 'it'} is done"
-        self.off(name, asks, todo, run)
+        self.off(name, asks, todo, run, target)
 
     def partly(self, step, _=None):
         """A routine with other steps than usual, this once."""

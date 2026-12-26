@@ -103,6 +103,16 @@ ok("another request of his in the meantime is an ordinary one", all(h.quick(x) i
 say(h, "pause the routine"); over(h); ok("paused in a wait, and said so", h.state["course"]["how"] == "paused" and "paused" in host.told[-1], h.state["course"])
 h.close()
 
+# ---- a pause after a wait
+host, h = begin("paused_window", stream_mode=["wait until it says Ready", "ask me before you go on", "type hello"])
+h.window, host.yes, at, told, do = "Ready", False, [7], [], host.do
+h.front, h.standing = lambda: at[0], lambda: {7, 9}
+host.do = lambda text, **more: (told.append(more.get("window")), do(text, **more))[1]
+h.begin("stream mode"); over(h); at[0] = 9; h.standing = lambda: {9}
+ok("if the window is gone it cannot type into another one", isinstance(say(h, "go on"), Trouble) and not told)
+h.standing = lambda: {7, 9}; say(h, "go on"); over(h)
+ok("go on after a question keeps the window the routine waited for", told == [7], told); h.close()
+
 # ---- a step that is still in line
 host, h = begin("queue", stream_mode=FOUR); gate = host.gates["start the recording"] = threading.Event(); host.answers["start the recording"] = [dict(status="stopped")]
 h.begin("stream mode"); until(lambda: len(host.did) == 2); h.stop(); why = say(h, "go on with stream mode")
@@ -121,6 +131,14 @@ until(lambda: any("stopped at step 3" in x for x in host.told), 2)
 ok("picked up the moment it ends: what is said about the first one still fits", seen == [] or any("stopped at step 3 of 4" in x and "Say try again, or skip it" in x for x in host.told), (seen, host.told)); h.close()
 
 # ---- two at once
+host, h = begin("windows", stream_mode=["wait until it says Ready", "press Tab", "type hello"], focus=["say: all set"])
+h.window, at, told, do = "Ready", [7], [], host.do
+h.front, h.standing = lambda: at[0], lambda: {7, 9}
+host.do = lambda text, **more: (told.append(more.get("window")), do(text, **more))[1]
+gate = host.gates["press Tab"] = threading.Event(); h.begin("stream mode"); until(lambda: host.did)
+at[0] = 9; h.begin("focus"); until(lambda: h.running == {"stream mode"}); gate.set(); over(h)
+ok("starting another routine leaves the first one at the window it waited for", told == [None, 7], told); h.close()
+
 host, h = begin("two", stream_mode=FOUR, focus=["close Discord", "close Twitch"]); gate = host.gates["start the recording"] = threading.Event(); host.answers["start the recording"] = [LATE]
 h.begin("stream mode"); until(lambda: len(host.did) == 2); h.begin("focus"); until(lambda: h.running == {"stream mode"})
 until(lambda: h.state["course"]["how"] == "finished")

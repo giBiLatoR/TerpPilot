@@ -143,6 +143,13 @@ def between():
         r = go(file="photo", to="Taxes"); check("from another app a folder window is always asked about", H.asked == ["Move photo.png to Taxes"] and (a / "photo.png").exists(), str(r))
         r = go(file="photo", to="Upload"); check("and never a folder that is not open", "no folder of that name is open" in str(r), str(r)); view.at["window_id"] = 11
         r = go(file="nothing", to="Taxes"); check("a file that is not there", "do not see" in str(r), str(r))
+        from unittest.mock import patch
+        other, moves, H.yes = ("D:" if b.drive.upper() == "C:" else "C:") + r"\other\paper.pdf", [], True
+        with patch.object(H.system, "carry", lambda p, to, move, **k: moves.append((os.path.basename(p), move))):
+            for pair in ([str(a / "photo.png"), other], [other, str(a / "photo.png")]):
+                H.asked.clear(); moves.clear(); S.filed(pair, "Taxes", False)
+                check("a file from another drive is copied, whatever comes first", sorted(moves) == [("paper.pdf", False), ("photo.png", True)] and H.asked == ["Move photo.png and copy paper.pdf to Taxes"], str((moves, H.asked)))
+        H.yes = False
         # two tabs in one window, and only one of them is seen. tabs: what Windows would say
         u, look, sees = carry.pages.u, carry.shows, [str(b), []]; tabs = {11: [7, 8]}
         from types import SimpleNamespace as Fake

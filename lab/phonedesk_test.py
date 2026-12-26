@@ -254,11 +254,11 @@ def word():
     h.said = "when I say good night, mute the PC"; no(lambda: b.his("routine", "Save good night", "good night", "mute the PC")); check("and a routine", len(h.asked) == 2, h.asked)
     ran, h.asked = [], []; h.do = lambda ask, **more: ran.append((ask, more)) or dict(status="done"); h.log = h.say = lambda *a, **k: None; h.addons, h.order = {}, ""
     b.state = dict(routines={"codex": dict(steps=["tell codex {it}"]), "night": dict(steps=["mute the PC", "lock the PC"])}); b.running, b.runs, b.turn, b.closed, b.recent = set(), 0, 0, False, [(time.time(), "tell codex yes", False)]
-    b.state.update(course=None); b.timers = None; b.lock = threading.RLock(); b.jot = lambda: None; b.pausing, b.watched = False, None
+    b.begun(); b.timers = None; b.lock = threading.RLock(); b.jot = lambda: None
     def goes(phone):
         run = habits.course.new("codex", ["tell codex yes"]); run["cues"] = [None]; b.state["course"] = run; b.go("codex", [("tell codex yes", None, None)], 0, [0], run, phone)
     goes(True); goes(False); check("a routine it started: no step is his own word", ran == [("tell codex yes", dict(phone=True)), ("tell codex yes", {})], ran)
-    b.names, b.go, n = {"codex": "codex", "night": "night"}, lambda *a: ran.append(a), len(ran); h.said = "run codex with yes"; b.run(dict(name="codex", **{"with": "yes"}), None); until(lambda: len(ran) > n); check("it is passed on", ran[-1][0] == "codex" and ran[-1][-1] is True, ran[-1])
+    b.names, b.go, n = {"codex": "codex", "night": "night"}, lambda name, asks, turn, todo, run, phone, *rest: ran.append((name, phone)), len(ran); h.said = "run codex with yes"; b.run(dict(name="codex", **{"with": "yes"}), None); until(lambda: len(ran) > n); check("it is passed on", ran[-1][0] == "codex" and ran[-1][-1] is True, ran[-1])
     h.said = "remember that as party"; h.asked = []; why = no(lambda: b.keep(dict(name="party"), None)); check("what is kept stands on the card", h.asked == [("Save party", "tell codex yes")] and "said no" in (why or ""), (h.asked, why))
     h.said = "take lock the PC out of the routine night"; h.asked = []; why = no(lambda: b.drop(dict(name="night", step="lock the PC"), None)); check("a step is not taken out unasked", h.asked == [("Take this out of night", "lock the PC")] and len(b.state["routines"]["night"]["steps"]) == 2, (h.asked, why))
     t = teach.Teach.__new__(teach.Teach); t.host = h; check("nothing is shown from a phone", "at the PC" in (no(lambda: t.serve(dict(act="name", name="party"))) or ""))

@@ -1500,6 +1500,8 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
                     pass
                 rows, me, it = seen()
             if edge and me and it:
+                if not over(me, it, 1 - n):     # level with it in the next column is not before or after it
+                    return "it did not land there: it is somewhere else on the page now" if moved(me) else self.nothing(got)
                 line = sorted((r for r in rows if r["role"] == it["role"] and over(r, it, 1 - n)), key=lambda r: mid(r, n))
                 if len(line) > 1 and any(r is me for r in line):
                     i, j = [next(i for i, r in enumerate(line) if r is x) for x in (me, it)]
@@ -1666,16 +1668,17 @@ Add "real":true only if he says to use his mouse. After drag and sketch end with
         paths = [p for p in paths if os.path.normcase(os.path.dirname(p)) != os.path.normcase(folder)]
         if not paths:
             raise Trouble("it is in that folder already")
-        move = os.path.splitdrive(paths[0])[0].casefold() == os.path.splitdrive(folder)[0].casefold()
-        names = ", ".join(os.path.basename(p) for p in paths)
-        what = f"{'Move' if move else 'Copy'} {names[:200]} to {os.path.basename(folder) or folder}"
+        move = lambda p: os.path.splitdrive(p)[0].casefold() == os.path.splitdrive(folder)[0].casefold()
+        names = lambda same: ", ".join(os.path.basename(p) for p in paths if move(p) == same)[:200]
+        near, far = names(True), names(False)
+        what = (f"Move {near} and copy {far}" if near and far else f"Move {near}" if near else f"Copy {far}") + f" to {os.path.basename(folder) or folder}"
         if here:
             s.allowed("move", what)
         elif not self.host.approve(what):       # he may have meant a place on the page
             raise Declined("the user said no, so nothing was moved")
         for p in paths:
             self.going()
-            s.carry(p, os.path.join(folder, os.path.basename(p)), move, stopped=lambda: self.halt)
+            s.carry(p, os.path.join(folder, os.path.basename(p)), move(p), stopped=lambda: self.halt)
 
     def rect(self, window):
         r = w.RECT()
