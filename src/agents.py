@@ -92,7 +92,7 @@ FIRST = re.compile(r"(?:.*\band(?: then)? )?(?:(?:also|now|just|please|(?:can|co
 PUT = re.compile(r"(?:(?:okay|ok|hey|so|and|now|please|can you|could you|would you) )*(?:send|write|post|put|paste|type|pass|forward) (?P<what>.+) (?:to|in|into) (?P<to>.+?)(?:,? (?:please|now))*[.!]?")
 NOT_NOW = re.compile(r"\b(?:if|when|once|unless|until|after|before|whether|never|not|dont)\b|n't\b")
 STOP_TASK = re.compile(r"the (?:one|agent|session|thread) (?:(?:who|that) is )?(?P<work>(?:fixing|working on) (?:the )?(?P<topic>[\w-]+(?: [\w-]+){0,11}))")
-STOP_MESSAGE = re.compile(r"(?:please )?(?:tell|ask) (?P<to>" + STOP_TASK.pattern + r") to (?:please )?stop(?: now| please)?")
+STOP_MESSAGE = re.compile(r"(?:please )?(?:tell|ask) (?P<to>" + STOP_TASK.pattern + r") to (?:please )?stop(?: now| right now| immediately)?(?: please)?")
 LOOSE = set("new old other others next first second third previous earlier current open closed waiting blocked stuck done finished ready working running busy active same whole right wrong left main top bottom long short big small "
             "this that these those both all every each it them him her claude codex gpt opus sonnet haiku gemini antigravity grok not or but".split())      # no name by itself: "the new thread" is hardly the one called "New logo"
 # "Start a new Opus thread in the lamp shop project with ... to ..."
@@ -411,7 +411,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             return ()
         return [dict(a, rows=[r for r in a["rows"] if not self.veiled(r)]) for a in self.known]
 
-    def look(self, wait=5.0, only=None, pending=None):
+    def look(self, wait=5.0, only=None, pending=None, *, exhaustive=False):
         rules = self.session_rules()
         asked = list(only or self.hub.apps)
         free = [n for n in asked if not self.private(n)]        # an app he wants left alone is not even asked
@@ -420,7 +420,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         if pending is not None:
             for n in set(pending) - set(free):
                 pending.pop(n)
-        got = self.hub.list(limit=80, wait=wait, only=free, **({"pending": pending} if pending is not None else {})) if free else []
+        got = self.hub.list(limit=500 if exhaustive else 80, wait=wait, only=free, **({"pending": pending} if pending is not None else {})) if free else []
         if self.session_rules() != rules:
             if pending is not None:
                 pending.clear()
@@ -432,7 +432,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             twice = self.T3S if self.private("t3") or any(x["app"] == "t3" and x["ok"] for x in (got if "t3" in free else self.known)) else ()
             a["rows"] = [r for r in a["rows"] if r.get("kind") not in self.HIDDEN and r.get("kind") not in twice and not self.veiled(r)]
         got += [dict(app=n, ok=False, why=privacy.CLOSED.format(self.private(n) or APPS.get(n, n)), rows=[]) for n in asked if n not in free]
-        if not only and pending is None:
+        if not only and pending is None and not exhaustive:
             self.known, self.fresh, self._listed_under = got, time.time(), rules
         return got
 
@@ -751,7 +751,13 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         if not set(want) - FILLER - LOOSE - SMALL:
             raise pc.Trouble("Which task do you mean? Say the session title and the app.")
         fits, working = [], False
-        for a in self.look():
+        requested = set(self.hub.apps)
+        got = self.look(exhaustive=True)
+        if len(got) != len(requested) or {a["app"] for a in got} != requested:
+            raise pc.Trouble("I could not check all the apps. Nothing was sent.")
+        for a in got:
+            if a.get("partial"):
+                raise pc.Trouble(f"I could not check every session in {APPS[a['app']]}. Say the session title and app. Nothing was sent.")
             if not a["ok"] and a["why"] != f"{APPS[a['app']]} is not open" and not self.private(a["app"]):
                 raise pc.Trouble(f"I could not check {APPS[a['app']]}. Say which app and session you mean.")
             for row in a["rows"]:
@@ -780,12 +786,13 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                 raise pc.Trouble("The session changed or you stopped me. Nothing was sent.")
             return row
 
-        conv = target()
+        conv = dict(target())
+        identity = self.digest_identity(conv)
         self.about_these([conv])
         with agentlog.asking() as asked:
             self.allow(text, conv["title"], conv["app"], his=False)
         now = target()
-        if any(now.get(k) != conv.get(k) for k in ("app", "id", "title", "place", "extra", "_project", "by", "_pid")):
+        if self.digest_identity(now) != identity:
             raise pc.Trouble("The session changed. Nothing was sent.")
         try:
             got = self.deliver(now, text, False, said=said, asked=asked, keep_closed=False)
@@ -793,8 +800,25 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             raise pc.Trouble(f"I could not confirm delivery of the stop request: {plain(e)}") from e
         return f"I sent a stop request. {self.name(now)} {got}. I cannot confirm the work stopped."
 
+    @staticmethod
+    def stop_task(text):
+        text = " ".join(text.lower().split()).replace("’", "'").replace("'", "").rstrip(".!?")
+        m = STOP_MESSAGE.fullmatch(text)
+        if m and not NOT_NOW.search(text) and not re.search(r"\b(?:and|or|but|then|to|except)\b", m["topic"]):
+            return m
+
     def serve(self, step, window=None):
         act = step.get("act")
+        # A plan can paraphrase the message or name one app on its own.
+        # Resolve the owner's description across apps even on that path.
+        if act in ("send", "ask", "new", "compare", "brief"):
+            original = getattr(self.host, "order", None) or self.host.said or ""
+            if task := self.stop_task(original):
+                if act not in ("send", "ask") or step.get("pack") or step.get("from"):
+                    raise pc.Trouble("I can only ask the matching session to stop. Nothing was sent.")
+                return self.request_stop(task)
+            if re.search(r"\b(?:tell|ask) the (?:one|agent|session|thread) (?:who is |that is )?(?:fixing|working on) .*\bstop\b", " ".join(original.lower().split())):
+                raise pc.Trouble("I could not tell exactly when or what to stop. Nothing was sent.")
         if act == "status":
             return self.status(observe=getattr(step, "observe", None))
         if act == "waiting":
@@ -2379,7 +2403,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
 
     def quick(self, text, window=None):
         text = text.replace("'", "")
-        if (m := STOP_MESSAGE.fullmatch(text)) and not NOT_NOW.search(text) and not re.search(r"\b(?:and|or|but|then|to|except)\b", m["topic"]):
+        if m := self.stop_task(text):
             return dict(do="agent", act="send", to=m["to"], text=f"Stop {m['work']}.")
         if step := self.leads(text, window):
             return dict(step, do="agent")

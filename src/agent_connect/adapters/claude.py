@@ -24,8 +24,8 @@ import uuid
 from typing import List, Optional
 
 from .. import procs
-from ..core import (IDLE, NEEDS_YOU, WORKING, Adapter, ConnectError, History, NotOpen, frame_text, parse_frame, receipt_for,
-                    rest_state, strip_frame)
+from ..core import (IDLE, NEEDS_YOU, WORKING, Adapter, ConnectError, History, NotOpen, ThreadList, frame_text, parse_frame,
+                    receipt_for, rest_state, strip_frame)
 
 _TAIL_BYTES = 1_500_000
 _ENVELOPE = re.compile(r'^<cross-session-message([^>]*)>\n(.*)\n</cross-session-message>\s*$', re.S)
@@ -177,7 +177,7 @@ class ClaudeAdapter(Adapter):
         return rows
 
     def list(self, limit: int = 20) -> List[dict]:
-        return self._all()[:limit]
+        return ThreadList(self._all(), limit)
 
     def resolve(self, ident: str) -> dict:
         try:

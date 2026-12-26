@@ -22,8 +22,8 @@ import uuid
 from typing import List, Optional
 
 from .. import __version__, procs
-from ..core import (DONE, IDLE, WORKING, Adapter, ConnectError, History, frame_text, parse_frame, receipt_for, rest_state,
-                    strip_frame, when)
+from ..core import (DONE, IDLE, WORKING, Adapter, ConnectError, History, ThreadList, frame_text, parse_frame, receipt_for,
+                    rest_state, strip_frame, when)
 
 _ids = threading.Lock()
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
@@ -198,18 +198,49 @@ class CodexAdapter(Adapter):
 
     # ------------------------------------------------------------------ reads
 
-    def _threads(self, limit: int) -> List[dict]:
+    def _threads(self, limit: int) -> ThreadList:
         # From Codex's own index. Without useStateDbOnly it first reads through every rollout file on the
         # disk (33 GB here): 24 s for a list that takes 60 ms.
-        data = self._server().call("thread/list", {"limit": limit, "sortKey": "updated_at", "sortDirection": "desc",
-                                                   "useStateDbOnly": True}, timeout=20).get("data")
-        if not isinstance(data, list):
-            raise ConnectError("codex: incomplete thread list")
-        return data[:limit]
+        # The panel and watches need only one page. Larger target lookups
+        # can follow up to five pages, sharing one deadline.
+        pages = 5 if limit > 100 else 1
+        end = time.monotonic() + (3 if pages > 1 else 20)
+        rows, ids, cursors = [], set(), set()
+        params = {"sortKey": "updated_at", "sortDirection": "desc", "useStateDbOnly": True}
+        for _ in range(pages):
+            left = end - time.monotonic()
+            if left <= 0:
+                break
+            size = min(100, limit - len(rows))
+            reply = self._server().call("thread/list", dict(params, limit=size), timeout=left)
+            data = reply.get("data") if isinstance(reply, dict) else None
+            if not isinstance(data, list):
+                raise ConnectError("codex: incomplete thread list")
+            for t in data[:size]:
+                ident = t.get("id") if isinstance(t, dict) else None
+                if not isinstance(ident, str) or not ident or ident in ids:
+                    raise ConnectError("codex: incomplete thread list")
+                ids.add(ident)
+                rows.append(t)
+            if len(data) > size:
+                break
+            # Older servers omit the cursor. Only a short first page can
+            # stand alone in that case. Never infer the end mid-pagination.
+            if "nextCursor" not in reply:
+                return ThreadList(rows, limit, partial=bool(cursors) or len(data) >= size)
+            cursor = reply["nextCursor"]
+            if cursor is None:
+                return ThreadList(rows, limit)
+            if len(rows) >= limit or not isinstance(cursor, str) or not cursor or cursor in cursors:
+                break
+            cursors.add(cursor)
+            params["cursor"] = cursor
+        return ThreadList(rows, limit, partial=True)
 
     def list(self, limit: int = 20) -> List[dict]:
         rows = []
-        for t in self._threads(limit):
+        threads = self._threads(limit)
+        for t in threads:
             preview = strip_frame(t.get("preview") or "").strip()
             title = t.get("name") or (preview.splitlines() or [""])[0][:80] or "(untitled)"
             rows.append({"app": "codex", "id": t.get("id"), "title": title, "status": (t.get("status") or {}).get("type") or "?",
@@ -239,7 +270,7 @@ class CodexAdapter(Adapter):
                 if stamp and r["state"] == DONE and self._stamp(r) == stamp:
                     self._finished[r["id"]] = stamp
         self._working = {r["id"] for r in rows if r["state"] == WORKING}
-        return rows
+        return ThreadList(rows, limit, partial=threads.partial)
 
     @staticmethod
     def _stamp(row):

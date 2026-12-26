@@ -116,6 +116,8 @@ def stop_by_task():
         assert step == dict(do="agent", act="send", to="the one fixing the login bug", text="Stop fixing the login bug.")
         assert not a.quick("stop") and not a.quick("tell the one fixing the login bug not to stop")
         assert not a.quick("tell the one fixing the login bug to stop when the tests pass")
+        for ending in ("immediately", "right now", "now please"):
+            assert a.quick("tell the one fixing the login bug to stop " + ending) == step
         send = lambda: a.serve(step)
         login = ("c1", "Fix login bug", WORKING, 30, "busy")
         report = ("x1", "Build report", WORKING, 10, "active")
@@ -136,7 +138,27 @@ def stop_by_task():
             for state in (WORKING, IDLE):
                 claude.rows = [("c1", "Fix login bug", state, 9 * 86400, "")]
                 fails(send, "Which one", "Claude", "Codex")
-            codex.rows = [report]
+            # Neither a model-supplied app nor the 80 visible rows decide which task.
+            narrow = lambda: a.serve(dict(step, to="the login bug thread in Claude", text="Stop"))
+            with patch.object(h, "order", raw[:-1] + " immediately.", create=True):
+                fails(narrow, "Which one", "Claude", "Codex")
+                claude.rows, codex.rows = [login], [report]
+                rows = a.look()
+                baseline = a.known
+                with patch.object(a.hub, "list", return_value=[dict(x, partial=x["app"] == "codex") for x in rows]) as listing:
+                    fails(narrow, "every session in Codex")
+                    assert listing.call_args.kwargs["limit"] == 500 and a.known is baseline
+                with patch.object(a.hub, "list", return_value=[x for x in rows if x["app"] != "codex"]):
+                    fails(narrow, "check all")
+                with patch.object(h, "approve", return_value=False) as approval:
+                    fails(narrow, "nothing was sent")
+                    assert approval.call_count == 1 and "Stop fixing the login bug." in approval.call_args.args[0]
+                with patch.object(h, "approve", side_effect=lambda *_: setattr(codex, "rows", [("x2", *login[1:])]) or True):
+                    fails(narrow, "Which one")
+                with patch.object(h, "order", raw[:-1] + " after the tests pass."):
+                    fails(narrow, "nothing was sent")
+                assert not any(app.sent for app in apps.values())
+            claude.rows, codex.rows = [("c1", "Fix login bug", IDLE, 9 * 86400, "")], [report]
             fails(send, "working session")                   # an idle match alone
             claude.rows = [("c1", "Fix logon bug", WORKING, 30, "busy")]
             fails(send, "working session")                   # no near spellings

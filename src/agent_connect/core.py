@@ -27,6 +27,14 @@ WORKING, IDLE, NEEDS_YOU, DONE = "working", "idle", "needs_you", "done"
 FRESH = 3600        # finished within the last hour counts as "done", after that it is just idle
 
 
+class ThreadList(list):
+    """Visible threads with coverage attached to this reply, including late replies."""
+
+    def __init__(self, rows, limit, *, partial=False):
+        super().__init__(rows[:limit])
+        self.partial = bool(partial or len(rows) > limit)
+
+
 class History(list):
     """A normal message list that can report a provider's shorter read limit."""
 
