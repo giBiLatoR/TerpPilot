@@ -280,7 +280,7 @@ class Around:
 
     def __init__(self, desktop, own=lambda: [], closed=lambda: False, taught=lambda: []):
         """own: more words, from his list and his notes. closed: not now, for example while a yes or no is waited for.
-        taught: "Your words" from the settings, the only ones of his that ElevenLabs is told too. His notes and data/words.txt stay here."""
+        taught: "Your words" from the settings, the only ones of his a speech server is told too. His notes and data/words.txt stay here."""
         self.desktop, self.own, self.closed, self.taught, self.told = desktop, own, closed, taught, []
         self.far, self.open, self.shown = False, False, []      # do the ears send names out of this PC, may those of this window go, and which are they?
         self.at, self.when, self.took, self.likely, self.busy = None, 0.0, 0.0, None, threading.Lock()
@@ -315,15 +315,31 @@ class Around:
             out.pop()
         return out
 
-    def hints(self):
-        """For scribe.py: his own words, and the names in the window in front, once they have been read. Nothing for an app he keeps private, and nothing of another window."""
+    def hints(self, *, fresh=False):
+        """His own words, and the names in the window in front, once they have been read. Nothing for an app he keeps private, and nothing of another window."""
         time.sleep(.01)                                 # look() was called just now
         with self.busy:
             front = self.desktop.front
             may = self.likely and self.open and self.at == front and not self.closed() and not self.desktop.private(front)      # he may have made it private since
+            if fresh and (not may or self.few(self.taught()) != self.told or self.desktop.inside(front) != self.shown):
+                return list(scribe.OWN)                  # by the end of a phrase another tab may be showing in the same window
             if self.closed() or self.desktop.private(front):
                 return list(scribe.OWN)
             return scribe.hints(x for x in self.told + (self.shown if may else []) if not privacy.names.hides(title=x))
+
+    def prompt(self):
+        """A speech server hears at the end of a phrase. If the names or the last privacy check take too long, it goes without them."""
+        if self.busy.locked() or not self.open or self.closed() or self.at != self.desktop.front:
+            return ""
+        names = []
+        def look():
+            try:
+                names.extend([n for n in self.hints(fresh=True) if not fixed(" ".join(words.clean(n)))])
+            except Exception:                           # a window may have gone away
+                pass
+        thread = threading.Thread(target=look, daemon=True)
+        thread.start(); thread.join(scribe.HOLD)
+        return ", ".join(names) if not thread.is_alive() and len(names) > len(scribe.OWN) and not self.closed() and self.at == self.desktop.front else ""
 
     def mend(self, text, judge, spare):
         likely = self.likely
