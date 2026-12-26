@@ -153,9 +153,14 @@ def extra(goal, step, row, window):
 def missing(goal, window, before, touched):
     """The boxes and choices he speaks of that nothing was done with, and that are not as he wants them. before: the window at the start. touched: the names that were pressed.
     What was right at the start and is not now was put back by the program, as a form does once it is saved."""
-    if MANY.search(goal) or TAKEN_BACK.search(goal):
+    if TAKEN_BACK.search(goal):
         return []
     there, was = ticks(window), {(n, role): on for n, role, on in ticks(before)}
+    if MANY.search(goal):        # "both" alone says little, but he may have named the two boxes exactly
+        pair = re.fullmatch(r"(?:please )?(?:turn (?:on|off)|enable|disable|(?:un)?tick|(?:un)?check) both (.+?) and (.+)", goal.casefold().strip(" .!"))
+        there = [(n, role, on) for n, role, on in there if pair and role == "CheckBox" and n.casefold() in pair.groups()]
+        if len(there) != 2 or there[0][0].casefold() == there[1][0].casefold():
+            return []
     names = [n for n, *_ in there]
     meant = lambda n, role: spoken(goal, n, names) if role != "Button" else len(own := set(core(n))) > 1 and own <= set(roots(goal))       # pages are full of buttons that stay down, such as "Like this video"
     chosen = any(role == "RadioButton" and n in touched and spoken(goal, n) for n, role, on in there)       # "from Monday to Friday" speaks of both
