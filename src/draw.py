@@ -24,8 +24,10 @@ import diagram
 import reflex
 import scene
 import script
+import sent
 import sheet
 import undo
+import words
 from pilot import Stop
 from strokes import Draft, asked
 
@@ -216,6 +218,9 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
             return self.clear()
         if step.get("undo") or step.get("erase"):
             return self.erase(step.get("erase"))
+        if (step.get("diagram") or step.get("explain") or step.get("topic") or step.get("picture")) and words.post_drawing(getattr(self.host, "goal", "") or ""):
+            # The planner may have said "explain" without "about", or passed only "this tweet".
+            step = dict(do="draw", diagram="this post", about="post")
         if step.get("explain") or step.get("topic"):
             return self.explain(str(step.get("explain") or step["topic"]), str(step.get("about") or "") in ("screen", "window", "page"), window, step.get("title"), step)
         if step.get("diagram") or step.get("change"):
@@ -259,13 +264,48 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
             raise pc.Trouble(f"I cannot find {missing[0]!r} in this window" if missing else "that drawing made no sense")
         return "Drawn, except on these, which are not in the window: " + json.dumps(missing) if missing else None
 
+    def post(self, window):
+        """Read only the selection or the open post itself. On a feed, the first post can be anybody's."""
+        missing = "Open the post or select its visible text, then ask me to draw it again."
+        goal = self.host.goal
+        if not words.post_drawing(goal):         # the planner's "about" cannot authorize reading a window
+            raise pc.Trouble("Ask me to draw the post first.")
+        if not hasattr(window, "tap"):
+            raise pc.Trouble(missing)
+        if sent.BOOK.shut(window.at["window_id"]):
+            raise pc.Trouble("I can't read a private window.")
+        self.host.private()
+        window.steady()                         # Page.allow checks the private list before reading the page
+        if not window.doc or window.asks:
+            raise pc.Trouble(missing)
+        url, doc = window.url, window.doc
+        selected = re.search(r"(?i)\b(?:selected|highlighted)\b", goal)
+        if not selected and not re.match(r"(?i)^https?://(?:(?:www|mobile)\.)?(?:x|twitter)\.com/", url):
+            raise pc.Trouble("Select the post and ask me to draw the selected post.")
+        visible = " ".join(r["label"] for r in window.body if r["role"] in ("Text", "Hyperlink") and not r.get("is_password"))
+        system = self.host.addons.get("system")
+        text = system.selected(window).strip() if system else ""
+        if not text and not selected:
+            # X quotes the post in the title of a permalink. Never take a stale title or a reply from below it.
+            if re.fullmatch(r"(?i)https?://(?:(?:www|mobile)\.)?(?:x|twitter)\.com/\w+/status/\d+/?(?:[?#].*)?", url):
+                quote = re.search(r'(?is) on (?:X|Twitter): ["\u201c](.+)["\u201d] / (?:X|Twitter)\b', window.title)
+                if quote:
+                    text = re.sub(r"(?:\s+https://t\.co/\w+)+$", "", quote[1]).strip()
+        self.host.terppilot.check()               # Stop while waiting for a page or its selection
+        if (not text or len(text) > 6000 or flat(text) not in flat(visible) or window.url != url or window.doc is not doc
+                or doc.CurrentIsOffscreen or address(doc) != url.split("#")[0] or sent.BOOK.shut(window.at["window_id"])):
+            raise pc.Trouble(missing)
+        return text
+
     def diagram(self, what, change, window, step={}, ready=None):
         """A whole diagram on a board of its own: thought up by the model that knows the craft, laid out by diagram.py. The headline is there long before the rest.
         ready: one that is thought up already, and that the board in Excalidraw did not take."""
         if change and not self.script:
             raise pc.Trouble("there is no diagram of mine to change")
+        post = self.post(window) if step.get("about") == "post" and not change else ""
+        isolated = bool(post or change and self.script.get("isolated"))
         self.host.shown = time.time() + 14
-        draft = self.sheet = ready or Draft(self.host, what, change, self.script["script"] if change else "")
+        draft = self.sheet = ready or Draft(self.host, what, change, self.script["script"] if change else "", post=post, isolated=isolated)
         at = self.place(step, window, self.script["batch"] if change else None)
         s, W, H = at["scale"], at["w"], at["h"]
         bh = min(H - 130 * s, .86 * H)
@@ -279,11 +319,23 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
             batch, pen = self.batch, scene.Scene(dict(screen=(0, 0, W, H)), s, board=True)
         draft.batch = batch
 
-        def onto(groups):
+        def onto(groups, final=False):
             """On the board, but never after a stop: that is looked at and drawn in one go."""
+            receipt = threading.Event() if final else None
             with self.lock:
                 self.going(draft)
-                return self.put(groups, at, batch=batch)
+                ids = self.put(groups, at, batch=batch, receipt=receipt)
+                seq = self.seq
+            if receipt:                         # a board or a title alone is not a diagram
+                try:
+                    self.wait(receipt, draft, seconds=2)
+                    if not receipt.is_set():
+                        with self.lock:
+                            self.drop([m for m in self.made if m["batch"] == batch])
+                        raise pc.Trouble("the drawing window did not answer")
+                finally:
+                    self.acks.pop(seq, None)
+            return ids
         plate = lambda: onto([dict(id="board", k="board", under=True, parts=[pen.plate(x, y, bw, bh)])])
         self.wait(draft.titled if not change else draft.over, draft, plate if not change else None)
         head, subs, down, there = [], [], y + pad, {}             # the words that stand on top, where the room under them begins, and the things on the board: which drawing each of them is
@@ -300,7 +352,7 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
                 subs = write([e for e in es if e["stage"] > -2])
             head, down = [title, sub], y + pad + k * (d - b)
 
-        def lay(picture, most, first=0):
+        def lay(picture, most, first=0, final=False):
             """The things where they belong: what is there already glides to its new place, what is new gets drawn."""
             body = [e for e in diagram.excalidraw(picture, "d", True) if e["stage"] >= 1]
             a, b, c_, d = sheet.around(body)
@@ -308,7 +360,7 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
             j = min((bw - 2 * pad) / (c_ - a), free / (d - b), most * s)
             place = mid - j * (a + c_) / 2, down + 34 * s + min(30 * s, (free - j * (d - b)) / 2) - j * b, j        # close to the headline: what stays empty is at the bottom, and goes in the end
             groups, long = sheet.things(body, *place, there, first)
-            ids = onto(groups)
+            ids = onto(groups, final)
             with self.lock:                             # a second try may have fewer of them
                 gone = [m for m in self.made if m["id"] in set(there.values()) - set(ids)]
             if gone:
@@ -344,11 +396,11 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
         extra = draft.picture.extra
         if extra["title"] or extra["sub"]:
             headline(extra["title"] or extra["sub"], extra["sub"] if extra["title"] else "")
-        body, place, long = lay(draft.picture, 1.75, 0 if there or not change else 350)
+        body, place, long = lay(draft.picture, 1.75, 0 if there or not change else 350, final=True)
         rest, long = sheet.groups([e for e in body if e["stage"] >= 90], *place, first=max(long, 280 if there else 0))
         onto(rest)
         self.trim(batch, pad)
-        self.script = dict(script=draft.text, title=extra["title"] or what, batch=batch)
+        self.script = dict(script=draft.text, title=extra["title"] or what, batch=batch, isolated=isolated)
         self.wait(None, draft, seconds=long / 1000 + .3)
         self.host.shown = time.time() + 3
         self.host.log("diagram", topic=(what or change)[:80], pieces=len(there) + len(rest), where="screen")
@@ -456,7 +508,7 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
         self.follow()
         return out, missing
 
-    def put(self, groups, at, still=False, wait=False, gap=110, start=0, batch=None, here=False, **more):
+    def put(self, groups, at, still=False, wait=False, gap=110, start=0, batch=None, here=False, receipt=None, **more):
         """Send placed shapes to the page of that monitor, and remember them. here: their places are right as they are, also when the drawing has gone to another screen."""
         sent = []
         with self.lock:
@@ -473,19 +525,23 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
                 self.made = [m for m in self.made if m["id"] != item["id"]] + [item]
                 sent.append(dict(self.wire(item), at=g.get("at", start + gap * n)))
             self.tell()
-            if wait:
-                self.acks[seq] = threading.Event()
+            if wait or receipt:
+                self.acks[seq] = receipt or threading.Event()
             self.drawn_at = time.time()
-        self.host.shell("show-overlay", screen=at["id"])        # the page tells when it is empty again, and the window goes away
-        self.host.push(t="draw", op="add", screen=at["id"], seq=seq, still=still, glide=any(g.get("same") for g in groups), groups=sent)
-        if wait and not self.acks[seq].wait(2):
+        try:
+            self.host.shell("show-overlay", screen=at["id"])        # the page tells when it is empty again, and the window goes away
+            self.host.push(t="draw", op="add", screen=at["id"], seq=seq, still=still, glide=any(g.get("same") for g in groups), groups=sent)
+            if wait and not self.acks[seq].wait(2):
+                with self.lock:
+                    ids = {s["id"] for s in sent}
+                    self.made = [m for m in self.made if m["id"] not in ids]
+                self.tell()
+                raise pc.Trouble("the drawing window did not answer")
+        except Exception:
             self.acks.pop(seq, None)
-            with self.lock:
-                ids = {s["id"] for s in sent}
-                self.made = [m for m in self.made if m["id"] not in ids]
-            self.tell()
-            raise pc.Trouble("the drawing window did not answer")
-        self.acks.pop(seq, None)
+            raise
+        if wait:
+            self.acks.pop(seq, None)
         return [s["id"] for s in sent]
 
     @staticmethod
@@ -506,8 +562,8 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
             return self.clear()
         if d["t"] == "draw bar":                                # it was opened again
             return self.tell(True)
-        if d["t"] == "draw done" and d.get("seq") in self.acks and d.get("n"):
-            self.acks[d["seq"]].set()
+        if d["t"] == "draw done" and d.get("n") and (receipt := self.acks.get(d.get("seq"))):
+            receipt.set()
         elif d["t"] == "shell up":
             self.here()
         elif d["t"] == "draw ready":                            # it was opened again: it gets back what belongs on it
@@ -1018,6 +1074,8 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
         text = re.sub(r"^(?:ok |okay |please |now |hey |and )+|(?: please| now| thanks| thank you)+$", "", text.strip())
         if (m := self.CARRY.fullmatch(text)) and any(not x["glue"] for x in self.made):
             return dict(do="draw", to=monitors.word(m[1]))
+        if words.post_drawing(text):
+            return dict(do="draw", diagram="this post", about="post")
         if what := asked(text, window):
             return dict(do="draw", diagram=what)
         if self.CLEAR.fullmatch(text) and (self.made or "draw" in text or "board" in text or "annotation" in text):
