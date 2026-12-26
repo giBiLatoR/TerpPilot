@@ -1075,7 +1075,9 @@ They are checked here, so end with done and no checks. Answer questions about th
         first, last, total = start if head is None else head + 1, box[2], None
         if last > first:
             low = (last, box[1], last, box[3])
-            adds = any(re.match(rf"=(?:SUM|SUBTOTAL|AVERAGE)\((?:\d+,)?[A-Z]+{first + 1}(?::[A-Z]+{last})?\)", str(f).replace("$", "")) for f in app.formulas(low)[0])
+            formulas = app.formulas(low)[0]
+            adds = any(re.match(rf"=(?:SUM|SUBTOTAL|AVERAGE)\((?:\d+,)?[A-Z]+{first + 1}(?::[A-Z]+{last})?\)", str(f).replace("$", "")) for f in formulas)
+            adds = adds or any((m := re.fullmatch(r"(?i)=(?:COUNT|MAX|MIN)\(([^)]+)\)", str(f))) and boxed(m[1]) == (first, x, last - 1, x) for x, f in enumerate(formulas, box[1]))
             if adds or ADDED.match(str(next((v for v in app.values(low)[0] if v != ""), ""))):
                 total, last = last, last - 1
         name = str(top[head - box[0]][col - box[1]]) if head is not None and head - box[0] < len(top) else ""

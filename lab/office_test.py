@@ -112,6 +112,8 @@ def table(d, look=True):
     check("back to the first one, however he writes it", lambda: d.cells(sheet=d.first.upper()) == f"Showing {d.first}.")
     check("work on another sheet without showing it", lambda: d.cells(put=[["a"], ["b"]], at="B1", on="next year") and f'Sheet "{d.first}"' in d.around())
     check("columns it does not know are said, not guessed", lambda: refuses(lambda: d.cells(total="Weight"), says="no column called") is True and refuses(lambda: d.cells(total="Item"), says="no numbers") is True)
+    d.cells(put=[["Thing", "Amount"], ["Pen", 5], ["Paper", 9]], at="Q1"); d.cells(total="Amount", **{"as": "count"})
+    check("the count under a column is not added to its sum", lambda: d.cells(total="Amount") == "There is a total in R4 already." and d.grid("R4:R5") == [[2], [""]] or d.grid("R2:R5")); d.cells(yes=True, delete="Q:R")
     check("empty rows go in", lambda: d.cells(insert="2:3") and d.grid("A2:A4") == [[""], [""], ["Desk"]] and d.undo() and d.grid("A2") == [["Desk"]] or d.grid("A2:A4"))
     check("his own ctrl+z would clear them too, and undo is one entry", lambda: d.cells(put=[["p", 1], ["q", 2]], at="M1") and d.undo() and d.grid("M1:N2") == [["", ""], ["", ""]] or d.grid("M1:N2"))
     check("a division by nothing is shown as what it is", lambda: d.cells(put="=1/0", at="M1") and "#DIV/0!" in d.around() and d.undo())
