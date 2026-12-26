@@ -539,7 +539,7 @@ def chess(goal, window, talk):
     # "Say" in the owner's stop condition is not a request to dictate.
     command = UNTIL.sub(" ", game_request(goal))
     request = MATCH.search(command) or WIN_OR_DRAW.fullmatch(command)
-    if not request or LITERAL.search(command, 0, request.end()) or COACHING.search(command):
+    if not request or LITERAL.search(command, 0, request.end()) or COACHING.search(command) or NO_GAME.search(command):
         return False
     # “Don't stop after three moves” is not a three-move limit. Keep any
     # other bounds in that request, including a later explicit stopping point.
@@ -724,18 +724,32 @@ SAN = r"(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?[!?]{0,2
 # shorten the goal sent to the planner or strip a limit attached to either.
 FOLLOW_UP = r"(?:[.!?;,] (?:and then |then |and )?| (?:and then |then |and ))"
 COACHING = re.compile(r"\b(?:as (?:my |our |a |the )?(?:chess )?(?:coach|teacher|tutor|mentor)|(?:coach|tutor|mentor) (?:me|us)|show me (?:the |a |your |our )?best moves?)\b", re.I)
-NO_COACHING = re.compile(r"\b(?:don't|do not|never) (?:coach|tutor|mentor) (?:me|us)\b", re.I)
+# A later refusal still counts. "Don't play the game too aggressively"
+# modifies style, whereas "don't play the game" cancels the request.
+NO_GAME = re.compile(r"\b(?:don't|do not|never|not to)(?: want you to)? (?:play|keep playing|continue(?: playing)?|finish)"
+                     r"(?: (?:it|(?:(?:this|the|a|my|our) )?(?:(?:whole|full|entire) )?(?:chess|(?:chess )?(?:game|match)(?: of chess)?)))?"
+                     r"(?=$|[.,;!?]| (?:anymore|at all|instead|again|and|or|then|but|now|for me)\b)", re.I)
+NO_COACHING = re.compile(r"(?:^|[.!?;,]? )(?:(?:and|but|then) )?(?:don't|do not|never) (?:coach|tutor|mentor) (?:me|us)"
+                         r"(?=$|[.!?;,]| (?:and|but|then)\b)", re.I)
 RECAP = re.compile(FOLLOW_UP + r"(?:explain|show me|describe) (?:the |your |our )?(?:best|winning|last|final) moves?[.!?]?$", re.I)
-REPORT = re.compile(FOLLOW_UP + r"(?:please )?(?:(?:tell|show) me who (?:has )?won|(?:(?:tell|show) me|report) (?:the )?(?:final )?(?:result|winner|score))[.!?]?$", re.I)
+REPORT = re.compile(FOLLOW_UP + r"(?:please )?(?:(?:tell|show) me who (?:has )?won|(?:(?:tell|show) me|report) (?:the )?(?:final )?(?P<what>result|winner|score))"
+                    r"(?: (?:when|once|after) i (?:get back|come back|return))?[.!?]?$", re.I)
 # Only two terminal outcomes may share this suffix. Never absorb another
 # deadline, handoff or a request to start a second game.
+PAIRED_END = re.compile(r"\b((?:until|till) (i|we|you) (?:win|lose|draw)) or (?:(?:until|till) )?\2 (win|lose|draw)\b", re.I)
 RESULT_ORDER = re.compile(r"\b((?:until|till|when|once|after) (?:i|we|you) (?:win|lose|draw) or (?:win|lose|draw)),? "
                           r"whichever (?:comes |happens |is )?(?:first|earlier|sooner)(?=[.!?]?$)", re.I)
 OPEN_WITH = re.compile(FOLLOW_UP + rf"(?:please )?(?:open|start|begin)(?: the game)? with (?:{SAN}|[a-h][1-8][- ]?[a-h][1-8])[.!?]?$", re.I)
 
 
+def game_line(goal):
+    # Drop only a separate refusal of coaching, including its separator.
+    # Otherwise a trailing period can hide an explicit draw or report.
+    return NO_COACHING.sub("", order(goal)).strip().lstrip(".!?;, ")
+
+
 def game_request(goal):
-    line = NO_COACHING.sub(" ", order(goal))
+    line = PAIRED_END.sub(r"\1 or \3", game_line(goal))
     # "The next one" could be a move unless this is explicitly a full game.
     if re.search(r"\b(?:full|whole|entire) (?:chess )?(?:game|match)\b", line, re.I) and not re.search(r"\b(?:moves?|turns?)\b", line, re.I):
         line = re.sub(r"\bi(?:'ll| will) play the next one\b", "I will play the next game", line, flags=re.I)
@@ -805,7 +819,7 @@ def table_ply(window):
 
 def match(goal, window, talk):
     if chess(goal, window, talk):
-        line = order(goal)
+        line = game_line(goal)
         return Match(window, bool(RECAP.search(line) or REPORT.search(line)))
     return None
 
@@ -882,6 +896,10 @@ class Match:
             return None
         if len(fresh) > 1:
             fresh.discard("game over")
+        if len(fresh) > 1:
+            # A new "Game over: Checkmate" heading doesn't compete with
+            # the named winner below it. Still check all lines for conflict.
+            fresh = {line for line in fresh if outcome(line).casefold() != "checkmate"}
         if not self.bound or conflicting(visible) or len(fresh) != 1:
             return ""
         score = next(line for line in lines if line.casefold().rstrip(".!") in fresh)
@@ -941,7 +959,7 @@ class Match:
 
 def ending(outcome, goal, talk, mate=""):
     status, saw = score_result(outcome, goal, talk)
-    if status == "done" and RECAP.search(order(goal)):
+    if status == "done" and RECAP.search(game_line(goal)):
         if mate:
             saw += f" The board marks {mate} as checkmate. The king was in check with no legal escape. I can't rank my moves from that alone."
         else:
@@ -957,8 +975,10 @@ def score_result(outcome, goal, talk):
     if not outcome:
         return "unverified", "I can't see how that game ended."
     saw = "The board shows " + outcome.rstrip(".") + "."
-    if REPORT.search(order(goal)):
+    if report := REPORT.search(game_line(goal)):
         if outcome.casefold() in ("game over", "checkmate"):
+            if (report["what"] or "").casefold() == "score":
+                return "unverified", saw + " I can't confirm the final score."
             return "unverified", saw + " I can't tell who won."
         if outcome in ("1-0", "0-1"):
             saw = ("White" if outcome == "1-0" else "Black") + " won " + outcome + "."
@@ -968,7 +988,7 @@ def score_result(outcome, goal, talk):
         saw = "The game ended in a draw by " + outcome.split(" ", 2)[-1] + "."
     request = game_request(goal)
     either = WIN_OR_DRAW.fullmatch(request)
-    if not either and not re.search(r"\bwin\b(?! or lose\b)", request, re.I):
+    if not either and not re.search(r"(?<!lose or )\bwin\b(?! or lose\b)", request, re.I):
         return "done", saw
     if OVER.search(outcome):
         if outcome.lower() == "game over":
