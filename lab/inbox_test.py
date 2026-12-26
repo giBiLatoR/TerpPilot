@@ -61,6 +61,15 @@ def words():
 
 
 def list_():
+    inbox.CHANGED = soak.OUT / "notifications"
+    b = inbox.Inbox(Host(), Board(ROWS[1:5])); said(b, "What did I miss?"); b.news("Sam", NOW - 86400)
+    said(b, "Never read notifications from WhatsApp"); b.host.terppilot.goal = "tell him yes"
+    check("left out since the last look: not in the planner's question", "WhatsApp" not in b.around())
+    check("nor when waiting for somebody", not b.news("Sam", NOW - 86400))
+    again = said(b, "read them"); check("nor when he asks for the rest", "WhatsApp" not in again and "Slack" in again, again)
+    b.host.choose(inbox=True, skip="WhatsApp\nGitHub\nSlack"); check("all the rest left out in Settings", said(b, "read them") == "Nothing left to read.")
+    b.tell("Sam wrote about eight.", []); b.host.choose(inbox=True, skip="Phone Link"); b.host.terppilot.goal = "tell him yes"
+    check("what a watcher said stays out too when the list changes", "Sam wrote" not in b.around())
     h = Host(); box = inbox.Inbox(h, Board(ROWS)); s = said(box, "What did I miss?"); check("30 are counted, the last is read", s.startswith("29 in the last eight hours: ") and "11 from Slack" in s.replace("12 from", "11 from") and 'The last one: Tom on Slack: "Note 9".' in s, s)
     check("he can have them all", "The last 12 of 29" in said(box, "read them"), ""); check("asked again: only what is new", said(box, "what did I miss").startswith("Nothing new since "), h.said_[-1])
     box.board.rows.append(dict(id=99, at=time.time() + 1, app="WhatsApp", who="Mum", text="Never mind")); check("one new: read whole", 'Mum on WhatsApp: "Never mind".' in said(box, "did I miss anything"), h.said_[-1])
