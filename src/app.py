@@ -2764,7 +2764,12 @@ class Session:
             return
         asked, put = p.get("at"), p.get("put")
         yes = self.verdict(p, text)
-        if yes is not None and (put and began > put or yes is False and p.get("full") and began > asked):         # only words that began after the question was heard. A long one he need not hear out to say no
+        manual = access.manual(p.get("card"))
+        # A long question or one requiring a button can be declined while it is being read.
+        early_no = yes is False and (p.get("full") or manual and not p.get("aside")) and asked is not None and began > asked
+        if yes is not None and (put and began > put or early_no):
+            if yes and manual and access.wants["answer"] not in ("key", "rest"):     # the two timed ways have their own spoken instructions below
+                return
             if yes and self.too_early(p, began, put):
                 return
             others = yes and (self.speakers.others() or self.live(p) or self.played(text))
@@ -2783,7 +2788,7 @@ class Session:
             with self.showing:
                 if cut != self.speech_cut or self.pending is not p or p["done"].is_set() or p.get("stopped"):
                     return
-                if yes and (self.state != "live" or p.get("at") != asked or p["put"] != put):
+                if yes and (self.state != "live" or p.get("at") != asked or p["put"] != put or access.manual(p.get("card"))):
                     return
                 if not yes or not self.live(p):
                     if yes:
@@ -3034,6 +3039,8 @@ class Session:
         if others := aside or self.state == "live" and (self.live(p) and "live" or self.speakers.others()):
             p["card"]["press"] = "live" if others == "live" else True
         with self.showing:
+            if access.wants["answer"] != "usual":
+                p["card"]["manual"] = True
             self.pending, tongue.asked = p, True
             if p["job"] and self.terppilot.halted:     # it was stopped just before it could ask
                 self.pending, tongue.asked = None, False
@@ -3086,7 +3093,7 @@ class Session:
         """His answer to the card, with the mouse or the keys. of: the number of the card it was given to, because another one can have come up while the click was on its way. A yes that came sooner than anybody can read it was meant for something else, or is a habit:
         what cannot be taken back is asked once more, and the second yes counts."""
         p, now = self.pending, time.perf_counter()
-        if not p or of and of != p["card"]["of"]:
+        if not p or of and of != p["card"]["of"] or yes and not of and access.manual(p.get("card")):
             return
         if not (yes and not p["done"].is_set() and self.hurried(p, now)):
             self.answer(yes, "click", p)
@@ -4111,6 +4118,14 @@ class Server:
             new.setdefault("coming", "")        # what he chooses now counts: the next start does not go back to the one that was on its way
         was = self.settings["phone"]
         self.settings.update({k: v for k, v in new.items() if k in self.settings and type(v) in (str, int, float, bool)})
+        changed = access.wants.keys() & new.keys()
+        if changed:
+            # Make the choice effective before saving or notifying the windows. A speaker check may still be running.
+            with Session.showing:
+                was_reading = access.reads()
+                access.use(self.settings)
+                if access.wants["answer"] != "usual" and (p := getattr(self.session, "pending", None)):
+                    p.setdefault("card", {})["manual"] = True
         try:
             if self.held:                       # the others in here are not his: written now, they would take the place of all he ever chose
                 raise pc.Trouble("settings.json could not be read when I started")
@@ -4142,11 +4157,9 @@ class Server:
         gaming.live.update(hand=self.settings["hand"])
         self.push(t="shell", do="capture", on=bool(self.settings["record"]))
         self.push(t="settings", **self.settings)
-        if access.wants.keys() & new.keys():
-            was = access.reads()
-            access.use(self.settings)
+        if changed:
             access.tell(self.push)
-            if self.session and access.reads() and not was:
+            if self.session and access.reads() and not was_reading:
                 self.session.voice.hush()
             if self.session and "patience" in new:
                 self.session.unhurried()

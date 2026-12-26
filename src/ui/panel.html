@@ -297,7 +297,7 @@ settings(){const out=el('div','page',head('Settings')),P=C?parts():{},group=(tit
   set_('Show in recordings and streams','Off hides the bar and drawings from OBS and screen shares. You still see them.','',sw('Show in recordings','record',set.record!==false)),
   set_('Look for new versions','Once a day it asks GitHub which one is the newest. Nothing about you goes along. What it finds is one line in this window.','With everything on this PC it only looks when you ask. Say "what\'s new" or "update yourself".',sw('Look for new versions','news',set.news!==false)),
   set_('What is kept',set.keep===0?'Call logs stay on this PC until you delete them.':'Call logs stay on this PC and are deleted after '+(set.keep||30)+' days.','Say "forget the last ten minutes", "never look at Chase" or "delete everything you have on me".'),
-  also(set_('Always asks first','Posting, sending to people, buying, deleting, installing and shutting down. This cannot be switched off.','',null,...yesNo()),'accessibility tremor shaky hands motor hover dwell click switch access confirm approve'));
+  also(set_('Always asks first','Posting, sending to people, buying, deleting, installing and shutting down. This cannot be switched off.','',null,...yesNo()),'accessibility tremor shaky hands motor hover dwell click switch access confirm approve voice spoken video keyboard buttons'));
  return out}};
 /* Every question of the last days, his answer, and what came of it */
 let yesses=false,asks=[];const clockAt=x=>form(new Date(x.at*1000),'time');
@@ -383,9 +383,9 @@ const choice=(key,name,all)=>el('div','voices',...all.map(([v,n])=>{const b=keye
 function readers(){const m=beside.mode,who=beside.name||'the screen reader';
  return [el('p','','Beside a screen reader only one of the two should talk. '+(m==='text'?'Now '+who+' reads what Terp has to say, and Terp is silent.':m==='voice'?'Now Terp talks, and in a call '+who+' gets nothing to read from it.':beside.name?beside.name+' is running, and in a call both may talk at once.':'Automatic: it reads, as soon as NVDA, Narrator or JAWS runs.')+' While it can be heard on loudspeakers the microphone rests.'),
   choice('reader','Beside a screen reader',[['auto','Automatic'],['text','It reads'],['voice','Terp talks'],['off','Off']])]}
-function yesNo(){const how=set.answer||'usual';
- return [el('p','',{usual:'Your yes: say it, click, or use the keys.',key:'Your yes: No and Yes are marked in turn, and one key takes the marked one. A spoken yes does not count.',rest:'Your yes: rest the mouse on a button to press it. A spoken yes does not count.'}[how]+(how==='usual'?'':' A question waits ten minutes, and no answer is a no.')),
-  choice('answer','Your yes',[['usual','Usual'],['key','One key'],['rest','Resting mouse']]),how!=='usual'&&choice('pace',how==='key'?'Each is marked for':'Rest for',[1,2,3,4,6].map(n=>[n,n+' s'])),how==='key'&&el('div','voices',holdKey('press','Change the key for yes and no'))].filter(Boolean)}
+function yesNo(){const how=set.answer||'usual',timed=how==='key'||how==='rest';
+ return [el('p','',{usual:'Your yes: say it, click, or use the keys.',buttons:'Click Yes or use Alt + Y on the bar. A spoken yes never counts. You can still say No or Stop.',key:'Your yes: No and Yes are marked in turn, and one key takes the marked one. A spoken yes does not count.',rest:'Your yes: rest the mouse on a button to press it. A spoken yes does not count.'}[how]+(timed?' A question waits ten minutes, and no answer is a no.':'')),
+  choice('answer','Your yes',[['usual','Usual'],['buttons','Buttons or keys'],['key','One key'],['rest','Resting mouse']]),timed&&choice('pace',how==='key'?'Each is marked for':'Rest for',[1,2,3,4,6].map(n=>[n,n+' s'])),how==='key'&&el('div','voices',holdKey('press','Change the key for yes and no'))].filter(Boolean)}
 function looks(){return[choice('size','Size',[100,125,150,200].map(n=>[n,n+' %'])),choice('contrast','Contrast',[['usual','Usual contrast'],['strong','Strong contrast']])]}
 /* This page in the size he chose. A narrow window stops it before the words no longer fit side by side. */
 /* Two sizes come together: the one he chose for TerpPilot, and this window's own with Ctrl and +, - and 0, as in a browser. The zoom of Electron itself would take the bar along, it has the same address. */
