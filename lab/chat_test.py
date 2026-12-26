@@ -120,6 +120,7 @@ def main():
             try:
                 asked.clear(); pressed[0] = 0.0
                 brain.answers, brain.asked, brain.ids = [f'set <Message> "{msg}"\n{send_step}\ndone {expect} "Sent."'], [], {}
+                if name == "e-silent": brain.answers *= 2       # the same check, and even the same message, again
                 L.guest = Other() if name.startswith("guest") else None
                 start = time.perf_counter()
                 r = L.run(f'Send "{msg}"', d.current(), 6, d, [])

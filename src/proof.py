@@ -541,6 +541,8 @@ class Press:
         """Is this the same press once more, before anybody knows what came of the first?"""
         if not self.open or window.at["window_id"] != self.window or any(bad(t) for t in self.new(window).values()):       # it says by now that it did not work
             return False
+        if step["do"] == "set" and hasattr(window, "tap") and self.sends() and self.alone and not step.get("add"):
+            return self.filled.get(step["id"]) == flat(step["value"])       # do not put the same message back to send it again
         if step["do"] == "key":
             at = window.cursor() if hasattr(window, "cursor") else None
             return bool(re.fullmatch(r"(?i)enter|return|space", step["keys"])) and (self.step["do"] == "key" or bool(at) and at["id"] == self.step.get("id"))
