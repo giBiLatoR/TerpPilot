@@ -2483,6 +2483,7 @@ class Session:
             v.halt = True
         spare = [a for a in beside if a is not self.terppilot.serving] if job and not (quiet or everybody) else []
         if self.alone:
+            self.piece = ("", 0.0)              # what he says after Stop is not the rest of that sentence
             self.voice.hush()
         self.epoch += 1             # drops anything still waiting or thinking. First, so that what is just beginning sees it too
         self.terppilot.halted = True

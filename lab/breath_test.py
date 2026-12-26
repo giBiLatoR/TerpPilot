@@ -52,6 +52,8 @@ for think, least, most in ((.05, .05, .35), (2.0, .4, .7)):       # the brain is
 def once():
     c = call(); says(c, "Send the invoice."); says(c, "To Karen.", .8); time.sleep(.9); c.s.state = "over"; return [k["text"] for _, kind, k in c.log if kind == "heard"] == ["Send the invoice. To Karen."], c.log
 timed("waits for the rest", once)
+c = call(think=3.0); says(c, "Look for the invoice in"); c.s.stop(); says(c, "Open the calculator.")
+check("Stop during a pause: the next request begins with its own words", c.s.piece[0] == "Open the calculator.", c.s.piece); c.s.state = "over"
 
 def slow_speaker(before):
     """He always stops for a second in the middle. Closed after the first half, or did it wait?"""
