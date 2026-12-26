@@ -271,6 +271,8 @@ class Watch:
         self.error = ""
         self.recap = Progress.history(s.terppilot.steps, s.terppilot.written)
         self.local_alerts = bool(self.agents and status_only(goal))
+        self.managing = bool(self.agents and not self.local_alerts and MANAGE.search(order(goal)))
+        self.outage, self.resumed, self.alerts = None, False, set()
         self.announcement = ""
         self.delay = 10 if self.agents else 1
         # A change during a pass must still be noticed on the next poll.
@@ -322,6 +324,8 @@ class Watch:
             return "Watching this window"
         if self.delay > 10:
             return "Reconnecting to your sessions"
+        if self.outage:
+            return "Watching your sessions while I wait for the planner"
         need = sum(state == "needs_you" for name in self.live for _, state, _ in self.last.get(name, ()))
         waiting = f". {need} waiting for you" if need else ""
         missing = ". Waiting for an app to reconnect" if self.last.keys() - self.live or self.pending_reads else ""
@@ -369,6 +373,36 @@ class Watch:
         return (self.kind == "sessions" and not self.due and not self.retry
                 and not any(state == "needs_you" for rows in self.last.values() for _, state, _ in rows))
 
+    def defer(self, error):
+        """Only unanswered, read-only management passes are eligible. A
+        reachable port buys one fresh look, never a loop of model calls."""
+        if not self.managing or self.resumed or not self.alerts:
+            return False
+        self.outage = error.host, error.port
+        self.interval, self.probe_at = 10, time.monotonic() + 10
+        return True
+
+    def reachable(self):
+        if time.monotonic() < self.probe_at:
+            return False
+        import line
+        self.interval = min(60, 2 * self.interval)
+        self.probe_at = time.monotonic() + self.interval
+        return line.reaches(*self.outage, wait=.5)
+
+    def pending_alerts(self, now, ready):
+        # Only the changes we have yet to handle. Offline apps keep their
+        # old observations until a fresh check can confirm or retire them.
+        alerts = set()
+        for name, rows in now.items():
+            before = self.last.get(name, ())
+            for row in rows:
+                if row[1] != "needs_you":
+                    continue
+                if (name, row) in self.alerts or (name in self.live and (name in ready or self.review_pending or row not in before)):
+                    alerts.add((name, row))
+        return alerts
+
     def next_job(self, s):
         """Wait on the real queue. A new order has priority, even if the
         watched state changed while we read it. No planner calls while idle."""
@@ -383,6 +417,9 @@ class Watch:
                 continue
             before = self.line if self.agents else ""
             try:
+                # A connection probe may outlast an alert, a permission
+                # change or a Stop. Always take the observation afterwards.
+                back = self.outage and self.reachable()
                 now = self.seen(s)
             except Exception as e:
                 if self.epoch != s.epoch or s.standing is not self:
@@ -403,6 +440,19 @@ class Watch:
                 if self.agents and self.delay > 10:
                     self.delay = 10
                 ready = self.retry & self.live
+                if self.managing:
+                    self.alerts = self.pending_alerts(now, ready)
+                if self.outage:
+                    self.last = now
+                    if not self.alerts:
+                        self.outage = None
+                        s.push(t="working", text=self.line + ". Say Stop to finish.")
+                    elif back and (live := {name for name, _ in self.alerts} & self.live):
+                        self.due = live
+                        self.retry.difference_update(live)
+                        self.outage, self.resumed = None, True
+                        return self.epoch, self.goal, [], self
+                    continue
                 if now == self.last and not self.review_pending and not ready:
                     if self.agents and self.line != before:
                         s.push(t="working", text=self.line + ". Say Stop to finish.")

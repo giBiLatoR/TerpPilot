@@ -1321,6 +1321,146 @@ class Calls(unittest.TestCase):
                 self.assertIsNone(s.standing)
                 self.assertFalse(w.did)
 
+    def disconnected_watch(self, action="", lost=False, retry_fails=False):
+        """A real returning management job. Only its planner, agent and clock are synthetic."""
+        x = Fake(now=1000., up=False, probes=[], waits=[], calls=[], actions=[], local=[], hold=threading.Event())
+        x.row = dict(app="codex", id="editor", state="working", updated=0)
+        part = Fake(known=[], fresh=0., DO={"agent"})
+        part.look = lambda wait: [dict(app="codex", ok=True, rows=[dict(x.row)])]
+        def serve(step, window):
+            x.actions.append(step["act"])
+            if step["act"] == "status":
+                step.observe(part.look(0))
+                return "One waiting."
+            if lost:
+                raise TimeoutError("the agent may have received it")
+            return "Accepted."
+        part.serve = serve
+        def probe(*args, **kwargs):
+            x.probes.append(x.now)
+            return x.up
+        class Away(app.line.Away):
+            def back(self, wait, enough=lambda: False):
+                x.waits.append(wait)
+                return not enough() and probe()
+        class Planner(Script):
+            def ask(self, text, on_text=None, picture=None):
+                x.calls.append(text)
+                if len(x.calls) == 2:
+                    if not x.hold.wait(4):
+                        raise AssertionError("the test never released the planner")
+                    if action:
+                        on_text(json.dumps(dict(do="agent", act=action, to="Editor", text="Continue")) + "\n")
+                    raise Away(("test", "test.invalid", 443))
+                if retry_fails and len(x.calls) > 2:
+                    raise Away(("test", "test.invalid", 443))
+                return super().ask(text, on_text, picture)
+            def kill(self):
+                self.close()
+        def brain():
+            return Planner(lambda _: "look wait\n")
+        self.enterContext(patch.object(app.line, "reaches", probe))
+        self.enterContext(patch.object(horizon, "time", Fake(time=time.time, monotonic=lambda: x.now, sleep=time.sleep)))
+        s = x.s = self.begin(Stage(), None)
+        self.addCleanup(x.hold.set)
+        s.new_brain, s.terppilot.brain = brain, brain()
+        s.spare = Fake(gave_up=lambda role, e, old: e, planner=lambda *args: None)
+        s.terppilot.mend, s.terppilot.host = s.mend, s.host
+        clock = Fake(DO={"clock"}, serve=lambda step, window: x.local.append(x.up) or "It is noon.")
+        s.host.addons.update(agents=part, clock=clock)
+        s.host.owner = lambda do: s.host.addons.get("agents" if do == "agent" else do)
+        s.host.quick = lambda text, window: dict(do="clock") if text == "What time is it?" else None
+        get = s.jobs.get
+        def get_after(block=True, timeout=None):
+            try:
+                return get(block, timeout)
+            except queue.Empty:
+                x.now += timeout
+                raise
+        s.jobs.get = get_after
+        s.jobs.put((s.epoch, SESSIONS, [], None))
+        self.until(s, lambda: s.standing)
+        x.row.update(state="needs_you", updated=1)
+        self.until(s, lambda: len(x.calls) == 2)
+        return x
+
+    def test_management_outage_yields_to_typing_and_resumes_once(self):
+        x = self.disconnected_watch()
+        s = x.s
+        typed = threading.Thread(target=s.written, args=("What time is it?",), daemon=True)
+        typed.start()
+        self.until(s, lambda: not s.jobs.empty())
+        x.hold.set()
+        typed.join(2)
+        self.assertFalse(typed.is_alive())
+        self.assertEqual(x.local, [False])
+        self.assertTrue(s.standing)
+        start = x.now
+        self.until(s, lambda: x.now >= start + 660)
+        self.assertEqual(len(x.calls), 2)
+        self.assertTrue(x.probes)
+        self.assertLess(max(x.waits, default=0), 10)
+        x.up = True
+        self.until(s, lambda: len(x.calls) >= 3)
+        self.assertIn(SESSIONS, x.calls[-1])
+        recovered = x.now
+        self.until(s, lambda: x.now >= recovered + 120)
+        self.assertTrue(s.standing)
+        self.assertEqual(len(x.calls), 3)
+        self.assertEqual(x.actions, [])
+
+    def test_management_outage_reachable_port_does_not_mean_paid_retries(self):
+        x = self.disconnected_watch("status", retry_fails=True)
+        s = x.s
+        x.hold.set()
+        self.until(s, lambda: len(x.probes) >= 2 or not s.standing)
+        self.assertTrue(s.standing)
+        self.assertEqual(x.actions, ["status"])
+        x.up = True
+        self.until(s, lambda: len(x.calls) >= 3 and not s.active)
+        failed = x.now
+        self.until(s, lambda: not s.standing or x.now >= failed + 660)
+        self.assertEqual(len(x.calls), 3)
+        self.assertEqual(x.actions, ["status"])
+
+    def test_management_outage_does_not_revive_a_stale_alert(self):
+        for change in ("stop", "replaced", "cleared"):
+            with self.subTest(change=change):
+                x = self.disconnected_watch()
+                s = x.s
+                x.hold.set()
+                self.until(s, lambda: len(x.probes) >= 2 or not s.standing)
+                self.assertTrue(s.standing)
+                if change == "stop":
+                    s.written("stop")
+                elif change == "replaced":
+                    s.host.addons["agents"] = Fake(**vars(s.host.addons["agents"]))
+                else:
+                    x.row.update(state="working", updated=2)
+                x.up = True
+                if change == "cleared":
+                    after = x.now
+                    self.until(s, lambda: x.now >= after + 120)
+                    self.assertTrue(s.standing)
+                    s.stop()
+                else:
+                    self.until(s, lambda: not s.standing)
+                self.assertEqual(len(x.calls), 2)
+
+    def test_management_outage_after_dispatch_does_not_replay(self):
+        for action, lost in (("send", False), ("ask", True)):
+            with self.subTest(action=action, lost=lost):
+                x = self.disconnected_watch(action, lost)
+                s = x.s
+                x.hold.set()
+                self.until(s, lambda: x.actions and not s.active)
+                x.up = True
+                after = x.now
+                self.until(s, lambda: not s.standing or x.now >= after + 120)
+                self.assertEqual(x.actions, [action])
+                self.assertEqual(len(x.calls), 2)
+                s.stop()
+
     def test_completing_one_session_does_not_end_the_watch(self):
         w = Stage()
         row = dict(app="codex", id="three", state="working", updated=0)

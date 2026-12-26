@@ -3514,6 +3514,9 @@ class Session:
             if (fresh := self.spare.planner(e, failed, old, lambda: not (was and was[1]) or undo.same_page(window, was))) is not None:
                 return fresh
             if isinstance(e, line.Away):
+                job = getattr(self, "job", None)
+                if job and isinstance(job[-1], horizon.Watch) and job[-1].managing:
+                    return None     # the standing request can wait without occupying the worker
                 if not self.wait_for(e, end, failed):
                     return None
                 if was and was[1] and not undo.same_page(window, was):
@@ -3650,6 +3653,12 @@ class Session:
                     continue
                 if r and r.get("broke"):
                     self.goals = FRESH          # a broken session never gets a second question
+                    if (returning and returning.managing and isinstance(r["broke"], line.Away) and epoch == self.epoch
+                            and self.standing is returning and not self.terppilot.halted and returning.agents is self.host.addons.get("agents")):
+                        if self.terppilot.session_action:
+                            r = dict(r, say="I lost the planner after trying an action. I stopped watching. Check the session before trying again.")
+                        elif returning.defer(r["broke"]):
+                            r = dict(r, status="watching", say=returning.line + ". Say Stop to finish.")
                     r = {k: v for k, v in r.items() if k not in ("broke", "untouched")}
                 if early and self.dealt is not self.job:        # else that is settled already, see under_way
                     self.tried_it(goal, upto, r)
@@ -3696,7 +3705,7 @@ class Session:
                     self.tried_it(goal, upto, r)
                 r = door.ask(self.host, "hello", "easier", r, other=r, right=lambda x: isinstance(x, dict) and "say" in x)
             slow.cancel()
-            if returning and getattr(self, "standing", None) is returning:
+            if returning and getattr(self, "standing", None) is returning and r["status"] != "watching":
                 self.standing = None       # an error, a refusal or an unanswered question ends the watch
             if ours:
                 ours.over = ours.held = True    # its steps are among those of this request now
