@@ -839,11 +839,14 @@ class Turns(unittest.TestCase):
     def test_a_colour_supplied_now_takes_precedence_over_old_talk(self):
         history = ["user: I am playing black"]
         for goal in ("Win this game of chess as White", "Win this chess game playing as White",
+                     "Play chess and win or draw as White", "Win or draw this chess game as White",
+                     "Play chess and win or draw by repetition as White",
                      "Play chess against the computer, playing as White, and win",
                      "Play chess as White against me and win", "Play chess as White and win"):
             self.assertEqual(horizon.ending("White won", goal, history)[0], "done", goal)
             self.assertEqual(horizon.ending("Black won", goal, history)[0], "fail", goal)
         for goal in ("Play chess against me, I’m White, and win",
+                     "Play chess as Black and win or draw as White",
                      "Win as White or as Black", "Play chess as White and win, you are Black"):
             self.assertEqual(horizon.ending("White won", goal, [])[0], "unverified", goal)
         self.assertEqual(horizon.ending("White won", "Play chess and win", ["assistant: You play White"])[0], "unverified")
@@ -861,16 +864,28 @@ class Turns(unittest.TestCase):
         self.assertEqual(horizon.ending("Draw by repetition", "Play chess until you win, not just until you win or draw", [])[0], "fail")
         self.assertEqual(horizon.ending("White won", "Play chess against me and win; playing as White, I’ll open with e4", [])[0], "unverified")
         self.assertEqual(horizon.ending("Draw by repetition", "Play chess and win or draw", [])[0], "done")
+        self.assertEqual(horizon.ending("Stalemate", "Play chess and win or draw a map", [])[0], "fail")
+        qualified = "Play chess and win or draw by repetition"
+        self.assertEqual(horizon.ending("Stalemate", qualified, [])[0], "fail")
+        self.assertEqual(horizon.ending("Game drawn", qualified, [])[0], "fail")
+        self.assertEqual(horizon.ending("Draw by repetition", qualified, [])[0], "done")
         self.assertEqual(horizon.ending("You lost", "Play chess until you win or draw", [])[0], "fail")
         self.assertFalse(horizon.chess("Win or draw", None, []))
         self.assertFalse(horizon.chess("Write win or draw", w, []))
         self.assertFalse(horizon.chess("Win or draw a map", w, []))
         self.assertFalse(horizon.chess("Win or draw in another app", w, []))
+        self.assertFalse(horizon.chess("Win or draw. Open with Notepad", w, []))
+        self.assertFalse(horizon.chess("Win or draw. Open with e4 and stop", w, []))
         self.assertFalse(horizon.chess("Win or draw in two moves", w, []))
         self.assertEqual(horizon.ending("You lost", "Play chess", [])[0], "done")
 
     def test_verified_result_outweighs_the_planner(self):
-        for result, want in (("You lost", "fail"), ("Stalemate", "done")):
+        for goal, result, want in (("Win or draw", "You lost", "fail"), ("Win or draw", "Stalemate", "done"),
+                                   ("Play chess as White to win or resign", "You lost", "fail"),
+                                   ("Play chess and play to win", "You lost", "fail"),
+                                   ("Play chess with me and play to win", "You lost", "fail"),
+                                   ("Play chess and win or draw. Open with e4", "Stalemate", "done"),
+                                   ("Play chess and win or draw as White", "Stalemate", "done")):
             w = Stage(True)
             w.title = "Chess"
             def click(row):
@@ -878,12 +893,202 @@ class Turns(unittest.TestCase):
                 w.mark(result)
             w.click = click
             p, d = planner(w, lambda t: [dict(do="done", say="I won!", expect=[dict(shows=result)])] if w.did else play(w))
-            r = p.run("Win or draw", w, pilot.LOCAL_TURNS, d)
-            self.assertEqual((r["status"], len(w.did)), (want, 1))
+            r = p.run(goal, w, pilot.LOCAL_TURNS, d)
+            self.assertEqual((r["status"], len(w.did)), (want, 1), goal)
             self.assertNotIn("I won", r["say"])
+
+    def test_an_opening_instruction_stays_in_a_one_move_request(self):
+        goal = "Play chess for one move. Open with e4."
+        w = Stage(True)
+        p, d = planner(w, lambda t: play(w) if len(w.did) < 2 else
+                       [dict(do="done", say="Played e4.", expect=[dict(shows="Move e2 e4")])])
+        result = p.run(goal, w, pilot.LOCAL_TURNS, d)
+        self.assertIn(goal, p.brain.prompts[0])
+        self.assertEqual((result["status"], w.did), ("done", ["Square e2", "Square e4"]))
+
+    def test_earlier_stops_and_move_limits_survive_a_recap(self):
+        for goal in ("Play chess until the game ends. Earlier if the call starts.",
+                     "Play chess until checkmate, or before my meeting.",
+                     "Play chess until checkmate, or when I get back. Explain your best move.",
+                     "Play chess for three moves. Start with Nf3. Describe the final move.",
+                     "Play chess and win or draw. Stop after three moves. Explain your best move.",
+                     "Play chess and explain your best move before playing it."):
+            self.assertFalse(horizon.chess(goal, None, []), goal)
+        self.assertFalse(horizon.chess("Explain how to play chess. Describe the final move.", None, []))
+        self.assertFalse(horizon.chess("Win or draw. Start with Notepad. Describe the final move.", Fake(title="Chess"), []))
+
+    def test_coaching_and_personal_deadlines_do_not_authorize_a_game(self):
+        for goal in ("Play chess as my coach and show me the best move",
+                     "Play chess as my coach. Explain your best move.",
+                     "Play chess as a chess teacher. Explain your best move.",
+                     "Play chess for one move. Don’t coach me.",
+                     "Play a full game of chess. Don’t coach me. Give control back after two moves.",
+                     "Play chess and coach me on the first move.",
+                     "Play chess and show me the best move",
+                     "Play chess until we win or lose, whichever comes first, or before my meeting.",
+                     "Play chess until checkmate or my meeting, whichever comes first.",
+                     "Play chess until checkmate. Earlier if possible.",
+                     "Play chess and castle sooner when it is safe, then stop after move ten",
+                     "Play chess and castle earlier if possible, but stop when I get back.",
+                     "Play chess and develop my knights earlier if possible. Give control back to me after move three.",
+                     "Play a full game of chess, develop your knights earlier if possible, but stop after move 5"):
+            self.assertFalse(horizon.chess(goal, None, []), goal)
+        for goal in ("Play a full game of chess against the computer, but develop your knights earlier if possible",
+                     "Play chess and castle sooner when it is safe.",
+                     "Play a full game of chess against the computer. Don’t coach me.",
+                     "Play a full game of chess against my coach",
+                     "Play chess until we win or lose, whichever comes first",
+                     "Play a full game of chess and show me the best move"):
+            self.assertTrue(horizon.chess(goal, None, []), goal)
+        goal = "Play chess with me to win. I am White and you are Black."
+        self.assertTrue(horizon.chess(goal, None, []))
+        self.assertEqual(horizon.ending("Black won", goal, [])[0], "done")
+        self.assertEqual(horizon.ending("White won", goal, [])[0], "fail")
+        self.assertEqual(horizon.ending("White won", "Play chess with me to win. I am White.", ["user: You are White"])[0], "unverified")
+        self.assertEqual(horizon.ending("White won", "Play chess to win. I am White.", [])[0], "done")
+        self.assertEqual(horizon.ending("Black won", "Play chess as White to win. I'm White and you're Black.", [])[0], "unverified")
+
+    def test_only_terminal_alternatives_can_take_a_final_report(self):
+        for goal in ("Play chess until we win or lose, whichever happens first. Then report the final score.",
+                     "Play chess until we win or lose, whichever comes first, then show me the result.",
+                     "Play chess and give control back after checkmate. Tell me who won."):
+            self.assertTrue(horizon.chess(goal, None, []), goal)
+        for goal in ("Play chess until we win or lose or I come back, whichever comes first. Tell me who won.",
+                     "Play chess while I’m away or until we win or lose, whichever comes first.",
+                     "Play chess until we win or lose, whichever comes first. Tell me who won, but stop if I come back.",
+                     "Play chess until we win or lose, whichever comes first. Tell me who won or stop after move five.",
+                     "Play chess until we win or lose, whichever comes first. Tell me who won and play again.",
+                     "Play chess until we win or lose, whichever comes first. But earlier if my queen falls."):
+            self.assertFalse(horizon.chess(goal, None, []), goal)
+        for goal in ("Play chess until you win or draw whichever comes first.",
+                     "Play chess till we win or draw, whichever comes first",
+                     "Play chess until we win or draw, whichever happens first.",
+                     "Play chess until you win or draw, whichever comes first. Please tell me the winner.",
+                     "Play chess and win or draw. Tell me who won."):
+            self.assertTrue(horizon.chess(goal, None, []), goal)
+            self.assertEqual(horizon.ending("Stalemate", goal, [])[0], "done", goal)
+            self.assertEqual(horizon.ending("You lost", goal, [])[0], "fail", goal)
+
+    def test_winner_report_stops_queued_play_on_a_verified_board_result(self):
+        goal = "Play chess until we win or lose, whichever comes first. Tell me who won."
+        for score, status, report in (("Black won", "done", "Black won"), ("Checkmate. Black won", "done", "Black won"),
+                                      ("1-0", "done", "White won"), ("Game over", "unverified", "can't tell who won"),
+                                      ("Checkmate", "unverified", "can't tell who won")):
+            w = Stage(True)
+            w.mark("Your turn")
+            def click(row):
+                w.did.append(row["label"])
+                w.mark(score)
+            w.click = click
+            p, d = planner(w, lambda t: [dict(do="click", id=1), dict(do="click", id=2)])
+            p.brain.max_calls = 1
+            r = p.run(goal, w, pilot.LOCAL_TURNS, d)
+            self.assertEqual((r["status"], len(w.did), r["calls"]), (status, 1, 1), score)
+            if status == "done":
+                self.assertEqual(r["proof"], [dict(shows=score)])
+            self.assertIn(report, r["say"])
+            self.assertNotIn("rank", r["say"])
+        self.assertEqual(horizon.ending("You lost", goal, [])[0], "done")
+        self.assertEqual(horizon.ending("Game over", goal, [])[0], "unverified")
+
+    def test_recap_plays_past_a_move_and_stops_at_the_result(self):
+        for goal in ("Play chess and win or draw. Explain your best move.",
+                     "Play chess and stop when it ends. Explain your best move.",
+                     "Play chess and win or draw. Start with Nf3. Describe the final move."):
+            w, offered = Stage(True), []
+            def click(row):
+                w.did.append(row["label"])
+                w.mark("Stalemate" if len(w.did) == len(PLAY) else f"Move {len(w.did)}")
+            w.click = click
+            def plan(text):
+                if len(w.did) == 6 and not offered:
+                    offered.append(True)
+                    return [dict(do="done", say="My best move was e4.", expect=[dict(shows="Move 6")])]
+                return play(w)
+            p, d = planner(w, plan)
+            p.brain.max_calls = len(PLAY) + 1
+            r = p.run(goal, w, pilot.LOCAL_TURNS, d)
+            self.assertEqual((r["status"], r["calls"], len(w.did)), ("done", len(PLAY) + 1, len(PLAY)), goal)
+            self.assertIn(goal, p.brain.prompts[0])
+            self.assertEqual(r["proof"], [dict(shows="Stalemate")])
+            self.assertIn("no legal move", r["say"])
+            self.assertIn("couldn't verify", r["say"])
+            self.assertNotIn("e4", r["say"])
+        specific = "Play chess and win or draw by repetition. Start with Nf3. Describe the final move."
+        self.assertEqual(horizon.ending("Stalemate", specific, [])[0], "fail")
+        self.assertEqual(horizon.ending("Draw by repetition", specific, [])[0], "done")
+        self.assertEqual(horizon.ending("You lost", goal, [])[0], "fail")
+
+    def test_recap_only_quotes_a_fresh_consistent_mating_move(self):
+        for mode in ("mate", "stale", "private", "distant", "conflict", "partial", "changed", "opposite",
+                     "unbound", "sidebar", "reversed", "stop", "redirect"):
+            w = Stage(True)
+            if mode != "unbound":
+                w.mark("Your turn")
+            history = w.rows[len(w.rows) - 1]
+            if mode != "unbound":
+                history.update(role="Text", label="2. g4 Qh4#" if mode == "stale" else "2. g4")
+            result = "White won" if mode == "opposite" else "Black won by checkmate"
+            def click(row):
+                w.did.append(row["label"])
+                w.mark(result)
+                history.update(label="2. g4 Qh4#", is_password=mode == "private")
+                w.partial = mode == "partial"
+                if mode == "distant":
+                    history["at"] = (900, 600, 990, 622)
+                if mode == "sidebar":
+                    w.rows[len(w.rows)]["at"] = (900, 600, 990, 622)
+                if mode == "conflict":
+                    w.rows[len(w.rows) - 2].update(role="Text", label="2... Qg5#")
+                reads = []
+                def read():
+                    reads.append(True)
+                    if len(reads) == 2:
+                        if mode == "changed":
+                            history["label"] = "2... Qg5#"
+                        if mode == "reversed":
+                            w.mark("White won")
+                        if mode == "stop":
+                            p.halted = True
+                        if mode == "redirect":
+                            w.url += "/other"
+                    return w
+                w.read = read
+            w.click = click
+            p, d = planner(w, lambda text: [dict(do="click", id=1), dict(do="click", id=2),
+                                             dict(do="done", say="My best move was e4.", expect=[dict(shows=result)])])
+            p.brain.max_calls = 1
+            r = p.run("Play chess and stop when it ends. Explain your best move.", w, pilot.LOCAL_TURNS, d)
+            self.assertEqual((len(w.did), r["calls"]), (1, 1), mode)
+            self.assertNotIn("e4", r["say"])
+            self.assertNotIn("Qg5", r["say"])
+            if mode in ("stop", "redirect"):
+                self.assertEqual((r["status"], r["say"]), ("stopped", ""), mode)
+                self.assertNotIn("proof", r)
+            elif mode in ("unbound", "sidebar", "reversed"):
+                self.assertEqual(r["status"], "unverified", mode)
+                self.assertNotIn("proof", r)
+                self.assertNotIn("Qh4", r["say"])
+            elif mode == "mate":
+                self.assertEqual(r["status"], "done")
+                self.assertIn("2...Qh4#", r["say"])
+                self.assertIn("no legal escape", r["say"])
+                self.assertIn("can't rank", r["say"])
+            else:
+                self.assertEqual(r["status"], "done", mode)
+                self.assertNotIn("Qh4", r["say"], mode)
+                self.assertIn("couldn't verify", r["say"])
 
     def test_tactical_advice_is_not_a_time_limit(self):
         for whole in ("Play chess until the match is complete", "Play chess until the game has finished",
+                      "Play chess and use the Queen’s Gambit only if Black responds with d5",
+                      "Play chess and move the white knight only if it is safe",
+                      "Play chess and try the King's Indian only if White opens with d4",
+                      "Play a full game of chess and leave the rest to me after checkmate",
+                      "Play a full game of chess, then I’ll play the next one",
+                      "Play chess and pass control to me after stalemate",
+                      "Play chess and give control back to me after checkmate",
+                      "Play chess and stop after checkmate. Open with e4.",
                       "Play chess and move your knight only if it is safe",
                       "Play a full game of chess and castle only if it is safe",
                       "Play a full game of chess and keep your king safe until you can castle",
@@ -891,6 +1096,20 @@ class Turns(unittest.TestCase):
                       "Play a full game of chess, watch out for mate in two, and play it safe"):
             self.assertTrue(horizon.chess(whole, None, []), whole)
         for limit in ("Play chess until you can castle", "Play chess only if White opens with d4",
+                      "Play the chess opening only", "Play chess, then I’ll play the next one",
+                      "Play chess and move your pieces toward the center until Black castles, then leave the rest to me.",
+                      "Play chess and castle only if it is safe, then leave the game to me",
+                      "Play chess and play the opening aggressively, then I’ll take it from here",
+                      "Play chess, but hand it over to me after the first turn",
+                      "Play chess and pass control to me after Black castles",
+                      "Play chess, but move your pieces only if your opponent blunders",
+                      "Play chess and move a piece only if White plays d4",
+                      "Play chess and stop after checkmate. Before then if you’re losing.",
+                      "Play chess for one move. Open with e4.",
+                      "Play chess and give control back to me after checkmate, but sooner if I’m losing",
+                      "Play chess and hand control back after checkmate, but sooner if I’m losing",
+                      "Play chess and give control back after checkmate, or at my signal",
+                      "Play chess and give control back to me if I’m losing",
                       "Play chess but move only if White is losing",
                       "Play chess, use the mouse only if it is safe",
                       "Play chess, take your turn only if it is safe",
