@@ -7,7 +7,7 @@ import threading
 import time
 import unittest
 from types import SimpleNamespace as Fake
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path[:0] = [ROOT, LAB]
 import app, begun, horizon, injection_test as rig, pilot, steps
@@ -1413,6 +1413,116 @@ class SlowSessions(unittest.TestCase):
         self.assertIn("Reconnecting", watch.line)
         self.release()
         self.assertEqual(watch.seen(self.s), {"codex": {("shared", "needs_you", 2)}})
+
+
+class ManagementRecovery(unittest.TestCase):
+    """One poll at a time. No real clock, connection probe or planner."""
+    def setUp(self):
+        self.enterContext(patch.object(horizon, "time", Fake(time=lambda: 1000., monotonic=lambda: 1000.)))
+        self.part = Fake(known=[], fresh=0., look=lambda wait: self.rows)
+        self.part.session_cache = lambda: self.part.known
+        self.part.poll_sessions = lambda pending, wait: self.part.look(wait)
+        self.p = pilot.TerpPilot(None, None, None)
+        self.p.host = Fake(addons={"agents": self.part}, owner=lambda do: self.part if do == "agent" else None)
+        self.s = Fake(host=self.p.host, terppilot=self.p, epoch=1, pending=False, dictation=Fake(on=False),
+                      push=lambda **kw: None)
+
+    @staticmethod
+    def snapshot(**events):
+        # None is offline, zero is working. A question has a timestamp or T3 request IDs.
+        got = []
+        for name, value in events.items():
+            row = dict(app=name, id=name, state="needs_you" if value else "working", updated=value)
+            if isinstance(value, tuple):
+                row.update(updated=1, _request=value)
+            got.append(dict(app=name, ok=value is not None, why="no reply", rows=[] if value is None else [row]))
+        return got
+
+    def poll(self, wake, **events):
+        self.rows = self.snapshot(**events)
+        self.s.jobs = Fake(get=Mock(side_effect=[queue.Empty, None]), empty=lambda: True)
+        watch = self.s.standing
+        job = watch.next_job(self.s)
+        self.assertFalse(watch.error)
+        self.assertEqual(job, (1, SESSIONS, [], watch) if wake else None)
+
+    def outage(self, before, **events):
+        self.rows = self.snapshot(**before)
+        self.p.steps = [dict(do="agent", act="status")]
+        watch = self.s.standing = horizon.Watch(1, SESSIONS, "sessions", self.s)
+        self.poll(True, **events)
+        self.assertTrue(watch.defer(Fake(host="test.invalid", port=443)))
+        watch.reachable = lambda: True
+
+    def test_recovery_checks_after_the_probe_even_with_a_recent_cache(self):
+        self.outage(dict(claude=0), claude=1)
+        self.part.known, self.part.fresh = self.rows, 999.
+        self.poll(False, claude=0)
+        self.assertIsNone(self.s.standing.outage)
+        self.part.fresh = 0.
+        self.poll(True, claude=2)
+
+    def test_recovery_preserves_only_the_unread_app(self):
+        self.outage(dict(claude=0, codex=0), claude=1, codex=1)
+        self.poll(True, claude=1, codex=None)
+        self.p.session_reads = {"claude"}
+        self.s.standing = horizon.Watch(1, SESSIONS, "sessions", self.s, self.s.standing)
+        self.poll(False, claude=1, codex=None)
+        self.poll(True, claude=1, codex=1)
+        self.assertEqual(self.s.standing.due, {"codex"})
+        self.p.session_reads = {"claude", "codex"}
+        self.s.standing = horizon.Watch(1, SESSIONS, "sessions", self.s, self.s.standing)
+        self.poll(False, claude=1, codex=1)
+
+    def test_recovery_does_not_promote_an_old_t3_question(self):
+        self.outage(dict(claude=0, t3=("a", "b")), claude=1, t3=("a", "b"))
+        self.poll(False, claude=0, t3=("b",))
+        self.assertIsNone(self.s.standing.outage)
+        self.poll(True, claude=0, t3=("b", "c"))
+        self.assertEqual(self.s.standing.due, {"t3"})
+
+    def test_recovery_drops_only_the_cleared_t3_question(self):
+        self.outage(dict(t3=("old",)), t3=("new", "old"))
+        self.poll(False, t3=("old",))
+        self.assertIsNone(self.s.standing.outage)
+        self.poll(True, t3=("old", "other"))
+        self.assertEqual(self.s.standing.due, {"t3"})
+
+    def test_recovery_discards_pre_probe_reads_but_keeps_a_new_slow_ticket(self):
+        self.outage(dict(claude=0, codex=0), claude=1, codex=0)
+        watch = self.s.standing
+        watch.pending_reads["claude"] = object()
+        pending_seen = []
+        after = object()
+        def poll(pending, wait):
+            pending_seen.append(pending.pop("claude", None))
+            if len(pending_seen) == 1:
+                pending["claude"] = after
+            return self.rows
+        self.part.poll_sessions = poll
+        self.poll(False, claude=None, codex=0)
+        self.poll(True, claude=1, codex=0)
+        self.assertEqual(pending_seen, [None, after])
+        self.assertEqual(watch.due, {"claude"})
+
+    def test_recovery_does_not_retry_after_dispatch_loses_its_receipt(self):
+        self.outage(dict(claude=0, codex=0), claude=1, codex=0)
+        self.poll(True, claude=1, codex=0)
+        self.p.tracking_sessions, self.p.session_action = True, False
+        self.p.session_reads = {"codex"}  # Claude dropped during the planner's read.
+        sent = []
+        def dispatch(step, window):
+            sent.append(step["to"])
+            raise TimeoutError("lost receipt")
+        self.part.serve = dispatch
+        with self.assertRaisesRegex(pilot.Stop, "lost receipt"):
+            self.p.serve(dict(do="agent", act="send", to="Claude", text="Continue"), None)
+        self.assertEqual(sent, ["Claude"])
+        self.assertTrue(self.p.session_action)
+        self.assertEqual([step["act"] for step in self.p.steps], ["status"])
+        self.s.standing = horizon.Watch(1, SESSIONS, "sessions", self.s, self.s.standing)
+        self.poll(False, claude=1, codex=0)
+        self.poll(True, claude=2, codex=0)
 
 
 class Calls(unittest.TestCase):

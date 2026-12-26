@@ -183,11 +183,11 @@ class SessionRead(dict):
         self.seen = {a["app"]: session_rows(a) for a in got if a.get("ok")}
 
 
-def sessions(part, previous=None, live=None, pending=None):
+def sessions(part, previous=None, live=None, pending=None, *, force_poll=False):
     """Ignore heartbeats, ordering, typing and elapsed times. A new request
     waiting for him in the same conversation is a new event. An unavailable
     app has no news. Never treat its cached replies as new work."""
-    known = part.known if 0 <= time.time() - part.fresh < 10 else ()
+    known = part.known if not force_poll and 0 <= time.time() - part.fresh < 10 else ()
     if known and hasattr(part, "session_cache"):
         known = part.session_cache()
     reachable = {a["app"] for a in known if a.get("ok")}
@@ -294,12 +294,16 @@ class Watch:
             # Preserve the original baseline for mid-pass changes. Only
             # retry a missed read, never repeat an action on that account.
             read = getattr(s.terppilot, "session_reads", None)
-            self.retry = previous.retry.copy()
-            if read is not None:
-                self.retry.difference_update(read)
-                if not any(step.get("do") == "agent" and step.get("act") not in ("status", "waiting", "read", "more")
-                           for step in s.terppilot.steps):
-                    self.retry.update(previous.due - read)
+            # A timed-out send has no step receipt but may have gone through.
+            acted = getattr(s.terppilot, "session_action", False) or any(
+                step.get("do") == "agent" and step.get("act") not in ("status", "waiting", "read", "more")
+                for step in s.terppilot.steps)
+            if not acted:
+                self.retry = previous.retry.copy()
+                if read is not None:
+                    self.retry.update(previous.due)
+                    self.retry.difference_update(read)
+                self.alerts = {(name, alert) for name, alert in previous.alerts if name in self.retry}
         elif self.agents and first:
             # The cache may already be showing an event the planner has never
             # seen. Compare the next poll with its own status reply instead.
@@ -335,12 +339,12 @@ class Watch:
         missing = ". Waiting for an app to reconnect" if self.last.keys() - self.live or self.pending_reads else ""
         return "Watching your sessions" + waiting + missing
 
-    def seen(self, s, first=False):
+    def seen(self, s, first=False, *, force_poll=False):
         if self.agents:
             if s.host.addons.get("agents") is not self.agents:
                 raise LookupError("the agent connection changed")
             self.live.clear()
-            return sessions(self.agents, None if first else self.last, self.live, self.pending_reads)
+            return sessions(self.agents, None if first else self.last, self.live, self.pending_reads, force_poll=force_poll)
         if not first:
             window = s.desktop.known(self.where[0])
             if window is None or window.at.get("pid") != self.where[1]:
@@ -391,6 +395,7 @@ class Watch:
         reachable port buys one fresh look, never a loop of model calls."""
         if not self.managing or self.resumed or not self.alerts:
             return False
+        self.reconnected = False
         self.outage = error.host, error.port
         self.interval, self.probe_at = 10, time.monotonic() + 10
         return True
@@ -403,18 +408,19 @@ class Watch:
         self.probe_at = time.monotonic() + self.interval
         return line.reaches(*self.outage, wait=.5)
 
-    def pending_alerts(self, now, ready):
-        # Only the changes we have yet to handle. Offline apps keep their
-        # old observations until a fresh check can confirm or retire them.
-        alerts = set()
-        for name, rows in now.items():
-            before = self.last.get(name, ())
-            for row in rows:
-                if row[1] != "needs_you":
-                    continue
-                if (name, row) in self.alerts or (name in self.live and (name in ready or self.review_pending or row not in before)):
-                    alerts.add((name, row))
-        return alerts
+    @staticmethod
+    def questions(rows):
+        # A T3 thread can have several pending requests. Removing A from
+        # (A, B) does not create B, even while the planner is unreachable.
+        return {(key, stamp) for key, state, ids in rows if state == "needs_you"
+                for stamp in (ids if isinstance(ids, tuple) else (ids,))}
+
+    def pending_alerts(self, now):
+        current = {(app, q) for app, rows in now.items() for q in self.questions(rows)}
+        new = {(app, q) for app in self.live for q in self.questions(now[app])
+               - (set() if self.review_pending else self.questions(self.last.get(app, ())))}
+        # The rows of offline apps survive until their next successful read.
+        return (self.alerts & current) | new
 
     def next_job(self, s):
         """Wait on the real queue. A new order has priority, even if the
@@ -433,7 +439,12 @@ class Watch:
                 # A connection probe may outlast an alert, a permission
                 # change or a Stop. Always take the observation afterwards.
                 back = self.outage and self.reachable()
-                now = self.seen(s)
+                if back and not self.reconnected:
+                    # Never take a pre-probe ticket as proof. Keep the new
+                    # tickets across polls, including for slow adapters.
+                    self.pending_reads.clear()
+                    self.reconnected = True
+                now = self.seen(s, force_poll=bool(self.outage))
             except Exception as e:
                 if self.epoch != s.epoch or s.standing is not self:
                     break
@@ -452,17 +463,18 @@ class Watch:
             if not self.error:
                 if self.agents and self.delay > 10:
                     self.delay = 10
-                ready = self.retry & self.live
                 if self.managing:
-                    self.alerts = self.pending_alerts(now, ready)
+                    self.alerts = self.pending_alerts(now)
+                    self.retry.intersection_update({name for name, _ in self.alerts})
+                ready = self.retry & self.live
                 if self.outage:
                     self.last = now
                     if not self.alerts:
                         self.outage = None
                         s.push(t="working", text=self.line + ". Say Stop to finish.")
-                    elif back and (live := {name for name, _ in self.alerts} & self.live):
+                    elif self.reconnected and (live := {name for name, _ in self.alerts} & self.live):
                         self.due = live
-                        self.retry.difference_update(live)
+                        self.retry = {name for name, _ in self.alerts} - live
                         self.outage, self.resumed = None, True
                         return self.epoch, self.goal, [], self
                     continue
