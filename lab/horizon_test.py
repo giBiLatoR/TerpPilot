@@ -155,6 +155,38 @@ class NoteSources(unittest.TestCase):
 
 
 class Turns(unittest.TestCase):
+    def test_chess_readings_must_agree_on_each_shared_move(self):
+        def board(*lines, previous=False):
+            rows = [dict(role="Text", label=line, at=(120, y, 280, y + 20))
+                    for y, line in enumerate(("Your turn", *lines), 80)]
+            if previous:
+                rows += [dict(role="Text", label=line, at=(920, y, 1090, y + 20))
+                         for y, line in enumerate(("Previous game", "2... Nc6", "0-1"), 80)]
+            return rig.Page(*rows, title="Chess", url="https://practice.invalid/board/4")
+
+        for readings, ok in ((("2. Nf3 Nc6", "2... Nc6"), True), (("2... Nc6", "2. Nf3 Nc6"), True),
+                             (("2. Nf3 Nc6", "2... d6"), False), (("2. Bc4 Nc6", "2... Nc6"), False)):
+            with self.subTest(readings=readings):
+                game = horizon.Match(board("2. Nf3"))
+                now = board(*readings)
+                self.assertEqual(game.advance(now, True, True), ok)
+                self.assertEqual(game.verified, ok)
+                self.assertEqual(game.ply, 4 if ok else 3)
+                if ok:
+                    self.assertFalse(game.displaced(now))
+                    self.assertTrue(game.displaced(board("2. Bc4 Nc6")))
+
+        for moves, good in (("2. Nf3 Nc6", True), ("2... Nc6", False), ("2. Bc4 Nc6", False)):
+            with self.subTest(moves=moves):
+                game = horizon.Match(board("2. Nf3", previous=True))
+                now = board(moves)
+                self.assertEqual(game.advance(now, True, True), good)
+                self.assertEqual(game.ply, 4 if good else 3)
+                if good:
+                    self.assertFalse(game.displaced(now))
+                    self.assertFalse(game.displaced(board("2... Nc6")))
+                    self.assertTrue(game.advance(board("3. Bb5"), True, True))
+
     def test_incomplete_session_status_cannot_authorize_management(self):
         for partial in (True, False):
             with self.subTest(partial=partial):

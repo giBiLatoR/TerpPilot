@@ -1414,7 +1414,7 @@ class Match:
         self.mate = ""
         self.positions = board_positions(window)
         self.history = set()
-        self.last_move = None
+        self.live_pair = {}
         self.unclear = False
         lines, _, _ = self._panel(window)
         self.earlier = decisions(lines)
@@ -1488,17 +1488,25 @@ class Match:
         lines, ambiguous = board_evidence(window, self.positions, outside)
         if not self.positions:
             return lines, ambiguous, False
-        # Two boards can occupy the same tab. A reset or a different move
-        # at our pinned ply cannot inherit a queued click or a verified win.
+        # Two boards can occupy the same tab. Compare overlapping plies,
+        # keeping both halves of our most recent pair across partial reads.
         moves, elsewhere = move_marks(lines), move_marks(outside)
-        latest = max(moves, default=None)
-        if latest and not latest[0]:
-            latest = None
-        replaced = False
-        if latest and self.last_move:
-            at = self.last_move[0]
-            replaced = latest[0] < at or any(n == at and (n, move) != self.last_move for n, move in moves)
-        displaced = (replaced or bool(moves & (self.history - elsewhere))
+        number = max((n for n, _ in moves), default=0)
+        latest = {m for m in moves if number and (m[0] + 1) // 2 == (number + 1) // 2}
+        prior = max(self.live_pair.items(), default=None)
+        replaced = bool(prior and number and (number < prior[0] or any(
+            n in self.live_pair and self.live_pair[n] != move for n, move in moves)))
+        # Do not break play over stale OCR in an older row. A contradiction
+        # in the current pair does matter. The result and recap have separate
+        # checks, so conflicting mating notation cannot invent a final move.
+        conflict = len(dict(latest)) != len(latest) and (any(map(current_turn, lines)) or not decisions(lines))
+        shifted = moves & (self.history - elsewhere)
+        if shifted and prior and len(shifted) == 1 and number == prior[0] + 1 and next(iter(shifted))[0] == number:
+            # A common opening can repeat the last move in the old game.
+            # It must actually extend our own move on the same printed line.
+            if any(prior in (row := move_marks([line])) and shifted <= row for line in lines):
+                shifted.clear()
+        displaced = (replaced or conflict or bool(shifted)
                      or self.tracking and any(PREVIOUS_GAME.fullmatch(s) for s in lines)
                      or bool(self.history and not outside and not moves and decisions(lines)
                              and not table_ply(window, self.positions)))
@@ -1507,18 +1515,17 @@ class Match:
             displaced = True
         self.unclear = displaced
         if not displaced:
-            # Pin only settled, unambiguous play. Two reads must agree on
-            # a final move before it can be quoted, independently of the score.
-            if latest and not decisions(lines) and sum(n == latest[0] for n, _ in moves) == 1:
-                self.last_move = latest
+            if latest and not decisions(lines):
+                self.live_pair.update(latest)
+                self.live_pair = {n: san for n, san in self.live_pair.items() if (n + 1) // 2 == (number + 1) // 2}
+                self.history.difference_update(moves)
             if elsewhere:
-                # A common opening is not evidence of a different game.
                 self.history = set(sorted(elsewhere - moves)[-16:])
         return lines, ambiguous, displaced
 
     @property
     def tracking(self):
-        return self.last_move is not None or bool(self.history)
+        return self.unclear or bool(self.live_pair or self.history)
 
     def displaced(self, window):
         return self._panel(window)[2]
