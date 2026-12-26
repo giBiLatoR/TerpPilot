@@ -234,6 +234,10 @@ def gap(goal, job):
     if before and (SWITCH.search(goal) or BOXES & set(job.touched.values())) and (left := missing(goal, window, before, job.touched)):
         return ("" if out else f"the user speaks of {quoted(n for n, _ in left)} too, and nothing was done with that: it is {'on' if left[0][1] else 'off'}. If it should be different, change it now. If not, end the same way again",
                 so_far(deeds) + "I did nothing with " + " and ".join(f"{n}, which is {'on' if on else 'off'}" for n, on in left) + ".", True)
+    if not job.before and not out and len(job.steps) > 1 and all(s["do"] == "set" and not SAVE.search(str(s.get("value"))) for s in job.steps) and not TAKEN_BACK.search(goal):
+        parts = NEXT.split(goal)
+        if len(parts) > 1 and re.fullmatch(r"(?i)save(?: it| the changes)?[.!]?", parts[-1].strip()) and any(r["role"] == "Button" and (r.get("label") or "").casefold() == "save" and r.get("enabled") is not False and r.get("selected") is None for r in window.rows.values()):
+            return "the user asked to save, but only fields were filled in. If it still needs saving, do that now. If not, end the same way again", "I filled in the fields, but I did not press Save.", False
     chosen = [d for d in deeds if not d.startswith("opened ")]         # what cannot be taken back is not questioned: nobody wants a mail to go out twice
     if not job.before and not out and not (press and proof.COMMITS.search(press.name)) and not TAKEN_BACK.search(goal) and len(chosen) == 1 == len(job.steps) - (len(deeds) - len(chosen)) and native.u.IsWindow(press.window if press else window.at["window_id"]):
         parts, has = NEXT.split(goal), set(roots(chosen[0])) | set(roots("save") if re.search(r"(?i)ctrl\s*\+\s*s\b", chosen[0]) else ())

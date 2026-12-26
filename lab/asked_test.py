@@ -123,6 +123,13 @@ check("a number he said and nobody used is asked about", f.v["seats"] == "4" and
 f, r, m = job("Four seats on Friday.", *[click(1) + done("Four on Friday.", id=1, selected=True), done("Four on Friday.", id=1, selected=True)]); check("once only, and then the model's word counts", r["status"] == "done" and len(m.asked) == 2, r)
 f, r, m = job(both, click(4) + click(3) + done("Both are right now.", id=3, selected=True)); check("nobody is asked twice when it is all there", len(m.asked) == 1 and r["status"] == "done", (len(m.asked), r))
 
+goal = "Set seats to 4, set note to lunch and save it."
+end = done("Saved.", id=5, value="lunch")
+f, r, m = job(goal, put(2, "4") + put(5, "lunch") + end, end)
+check("filling in two boxes is not saving", r["status"] == "unproven" and "did not press Save" in r["say"], r)
+f, r, m = job(goal, put(2, "4") + put(5, "lunch") + end, click(6) + done("Saved.", shows="Saved: lunch"))
+check("it can still save after filling in both", f.v["said"] == "Saved: lunch" and r["status"] == "done" and len(m.asked) == 2, r)
+
 pilot.TerpPilot.shortcut = lambda *a: dict(ok=True, ms=1, text="")
 keys = '{"do":"key","keys":"ctrl+s"}\n'
 f, r, m = job("Write new into the note and save it.", put(5, "new") + keys + done("It is saved.", id=5, value="new"), click(6) + done("It is saved.", shows="Saved: new"))
