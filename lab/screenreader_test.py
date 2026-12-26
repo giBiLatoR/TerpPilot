@@ -110,6 +110,12 @@ def answers(b):
     press = lambda of="k": b.push(t="onekey", of=of); shut = lambda: (b.push(t="held", yes=False), time.sleep(.4)); n = [0]
     def ask(cursor=None): b.push(**dict(MAIL, of="k")); time.sleep(.15); n[0] = len(sent())
     new = lambda: sent()[n[0]:]
+    b.server.set(answer="buttons"); time.sleep(.3); ask()
+    check("buttons or keys: no scanning and no invitation to say yes", lit() == "" and b.js("spokenCard().includes('Alt + Y') && !spokenCard().includes('Say yes')"))
+    b.server.set(answer="usual"); time.sleep(.3); press(); time.sleep(.4)
+    check("the open card still needs a deliberate press", new() == [] and b.js("answerHint().includes('Alt + Y')"))
+    bar_test.ask(b.server, window="capsule", keys=[dict(type="keyDown", keyCode="Y", modifiers=["alt"]), dict(type="keyUp", keyCode="Y", modifiers=["alt"])])
+    check("Alt + Y answers the open card", until(lambda: new() == [True]), new()); shut()
     b.js(NONE); b.server.set(answer="key", pace=1); time.sleep(.3); ask(); check("one key: No is marked first, and the card says how", lit() == "no" and "Press F9" in b.js("$('sub').textContent"), (lit(), b.js("$('sub').textContent"))); press(); time.sleep(.2); check("a press in the first moment is none", new() == [])
     check("then Yes", until(lambda: lit() == "yes", 3)); press(); time.sleep(.15); check("a press that comes a little late, meant for No, is no yes", new() == [] and b.js("holding")); shot("key"); press("another"); time.sleep(.4); check("a key press for another question is none", new() == []); press(); press(); press(); time.sleep(.3); check("the key on Yes is one yes, however often it is pressed", new() == [True], new()); shut()
     ask(); check("(No is marked)", until(lambda: b.js("lit==='no'&&!tooSoon()"), 3)); press(); time.sleep(.2); check("the key on No is a no", new() == [False], new()); shut(); press(); time.sleep(.2); check("no question: the key does nothing", new() == [False] and lit() == "")
