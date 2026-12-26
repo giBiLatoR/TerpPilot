@@ -101,6 +101,7 @@ class Adapter:
     """Base class. Subclasses live in agent_connect.adapters.<app>."""
 
     name = "?"
+    client_receipts = False
     verbs: tuple = ("ls", "read", "status", "send", "ask", "watch")  # + "new" when supported
 
     def available(self) -> bool:
@@ -153,6 +154,10 @@ class Adapter:
         tail = squash(receipt["text"])[-60:]
         for i in range(len(msgs) - 1, -1, -1):
             m = msgs[i]
+            # A different echoed client ID rules this message out even
+            # when the user repeated exactly the same short instruction.
+            if self.client_receipts and receipt.get("id") and (m.get("client") or when(m.get("at")) < receipt["at"]):
+                continue
             if m["role"] in ("user", "inbox") and (not when(m.get("at")) or when(m["at"]) > receipt["at"] - 10) \
                     and squash(m.get("text") or "").endswith(tail):
                 return i, msgs

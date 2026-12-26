@@ -174,6 +174,7 @@ class AppServer:
 
 class CodexAdapter(Adapter):
     name = "codex"
+    client_receipts = True
     verbs = ("ls", "read", "status", "send", "ask", "watch", "new")
     # The watch asks for 80 rows, resolve() for 100. Share a deadline instead of
     # allowing every summary to block the next interactive list for 30 seconds.
@@ -185,6 +186,7 @@ class CodexAdapter(Adapter):
         self._argv = argv
         self._lock = threading.Lock()
         self._working = set()
+        self._pending = {}
         self._finished = {}
 
     def _server(self) -> AppServer:
@@ -263,15 +265,27 @@ class CodexAdapter(Adapter):
         return ThreadList(rows, limit, partial=True)
 
     @staticmethod
-    def _active_state(status: dict, row: dict) -> str:
-        # Codex exposes the kind of question, not a request ID. An unrelated
-        # updatedAt change must not replay one that is still waiting.
+    def _questions(status: dict) -> tuple:
         flags = status.get("activeFlags")
         kinds = ("waitingOnApproval", "waitingOnUserInput")
-        if isinstance(flags, list) and (waiting := tuple(k for k in kinds if k in flags)):
-            row["_request"] = waiting
-            return NEEDS_YOU
-        return WORKING
+        return tuple(k for k in kinds if k in flags) if isinstance(flags, list) else ()
+
+    def _active_state(self, status, row, turn):
+        waiting = self._questions(status)
+        if not waiting:
+            return WORKING
+        # A flag names the kind, not the question. Only a different live
+        # turn proves another request of the same kind. A missing summary,
+        # or learning the ID for the first time, must not replay the alert.
+        prior, key = self._pending.get(row["id"], (None, None))
+        current = turn.get("id") if turn.get("status") == "inProgress" else None
+        if isinstance(current, str) and current:
+            if row["id"] not in self._pending or prior and current != prior:
+                key = current
+            prior = current
+        row["_pending"] = prior, key
+        row["_request"] = tuple((kind, key) for kind in waiting)
+        return NEEDS_YOU
 
     def list(self, limit: int = 20) -> List[dict]:
         rows = []
@@ -290,27 +304,38 @@ class CodexAdapter(Adapter):
                           if r["status"] != "active" and r["id"] in self._finished}
         unknown = set()
         for r, thread in zip(rows, threads):
-            if r["status"] == "active":
-                r["state"] = self._active_state(thread["status"], r)
+            if r["status"] == "active" and not self._questions(thread["status"]):
+                r["state"] = WORKING
             elif r["status"] == "systemError":
                 # A previously completed turn says nothing about this error.
                 unknown.add(r["id"])
-            elif r["id"] in self._working or time.time() - when(r["updated"]) < 86400:
+            elif (r["status"] == "active" or r["id"] in self._pending or r["id"] in self._working
+                  or time.time() - when(r["updated"]) < 86400):
                 left -= 1
                 if left < 0:
                     raise ConnectError("codex: too many thread statuses for one check")
                 # A slow first scan can resume past confirmed, unchanged completions.
                 # Never cache a running turn or infer completion from a file date.
-                stamp = self._stamp(r)
+                stamp = self._stamp(r) if r["status"] != "active" and r["id"] not in self._pending else None
                 if stamp and self._finished.get(r["id"]) == stamp:
                     r["state"] = rest_state(r["updated"])
                     continue
                 self._finished.pop(r["id"], None)
-                r["state"] = self._state(r, end)
+                r["state"] = self._state(r, end, thread.get("status") or {})
+                if r["state"] is None:
+                    unknown.add(r["id"])
                 if stamp and r["state"] == DONE and self._stamp(r) == stamp:
                     self._finished[r["id"]] = stamp
         if unknown:
             rows = [r for r in rows if r["id"] not in unknown]
+        # A shorter panel read may omit a waiting thread from the watch.
+        pending = self._pending.copy() if threads.partial else {k: v for k, v in self._pending.items() if k in unknown}
+        for r in rows:
+            if r["state"] == NEEDS_YOU:
+                pending[r["id"]] = r.pop("_pending")
+            else:
+                pending.pop(r["id"], None)
+        self._pending = pending
         self._working = (self._working & unknown) | {r["id"] for r in rows if r["state"] in (WORKING, NEEDS_YOU)}
         return ThreadList(rows, limit, partial=threads.partial or unknown)
 
@@ -323,7 +348,14 @@ class CodexAdapter(Adapter):
             except OSError:
                 pass
 
-    def _state(self, conv: dict, end: float) -> str:
+    @staticmethod
+    def _live(srv, tid, timeout):
+        thread = srv.call("thread/read", {"threadId": tid, "includeTurns": False}, timeout=timeout).get("thread") or {}
+        if thread.get("id", tid) != tid:
+            raise ConnectError("codex: inconsistent thread status")
+        return thread.get("status") or {}
+
+    def _state(self, conv: dict, end: float, indexed: dict) -> Optional[str]:
         """An incomplete scan must not replace the watch's last good observation."""
         def remaining():
             left = end - time.monotonic()
@@ -332,15 +364,28 @@ class CodexAdapter(Adapter):
             return left
 
         srv, tid = self._server(), conv["id"]
+        timeout = remaining()
         try:
-            turn = self._last_turn(srv, tid, timeout=remaining())
+            turn = self._last_turn(srv, tid, timeout=timeout)
         except _Denied:
             raise
         except ConnectError:
             turn = {}                              # some servers refuse a summary during a live turn
-        if turn is None and tid not in self._working:
+        if indexed.get("type") == "active":
+            return self._active_state(indexed, conv, turn or {})
+        if turn is None and tid not in self._working and tid not in self._pending:
             return IDLE                            # an empty thread has not finished a job
         status = (turn or {}).get("status")
+        current = None
+        if tid in self._pending:
+            # A stale index can still point at the completed turn before
+            # this question. Check the live thread before clearing the wait.
+            current = self._live(srv, tid, remaining())
+            if current.get("type") == "active":
+                return self._active_state(current, conv, turn or {})
+            expected, _ = self._pending[tid]
+            if current.get("type") not in ("idle", "notLoaded") or not expected or (turn or {}).get("id") != expected:
+                return None
         if status == "completed":
             return rest_state(conv["updated"])
         if status in ("failed", "interrupted"):
@@ -351,11 +396,11 @@ class CodexAdapter(Adapter):
                     return WORKING
             except OSError:
                 return WORKING
-        thread = srv.call("thread/read", {"threadId": tid, "includeTurns": False}, timeout=remaining()).get("thread") or {}
-        current = thread.get("status") or {}
+        if current is None:
+            current = self._live(srv, tid, remaining())
         live = current.get("type")
         if live == "active":
-            return self._active_state(current, conv)
+            return self._active_state(current, conv, turn or {})
         if status == "inProgress" and live in ("idle", "notLoaded"):
             return IDLE                            # an abandoned rollout can stay inProgress indefinitely
         raise ConnectError("codex: incomplete thread status")
@@ -427,17 +472,25 @@ class CodexAdapter(Adapter):
                 (lt or {}).get("id"), (lt or {}).get("status"))
 
     def busy(self, conv: dict) -> bool:
-        srv = self._server()
+        srv, tid = self._server(), conv["id"]
         try:
-            if (self._last_turn(srv, conv["id"]) or {}).get("status") != "inProgress":
-                return False
+            turn = self._last_turn(srv, tid)
         except _Denied:
             raise
         except ConnectError:
-            pass                                    # some versions refuse this call while a turn runs
-        if (srv.call("thread/read", {"threadId": conv["id"], "includeTurns": False}, timeout=20).get("thread", {})
-                .get("status") or {}).get("type") == "active":
+            turn = {}                              # a failed read is not proof of an empty thread
+        live = self._live(srv, tid, 20).get("type")
+        if live == "active":
             return True                             # it runs in our own app-server
+        if live not in ("idle", "notLoaded"):
+            raise ConnectError("codex: incomplete thread status")
+        if turn is None:
+            return tid in self._working or tid in self._pending
+        if turn.get("status") in ("completed", "failed", "interrupted"):
+            expected, _ = self._pending.get(tid, (None, None))
+            return tid in self._pending and (not expected or turn.get("id") != expected)
+        if turn.get("status") != "inProgress":
+            raise ConnectError("codex: incomplete turn status")
         try:                                        # a turn whose program was killed says "inProgress" for ever
             return time.time() - os.path.getmtime(conv.get("_path") or "") < 1800
         except OSError:
