@@ -73,17 +73,22 @@ RECENT, OLD = 86400, 900                        # seconds: merged so short ago i
 
 # A message to an agent that speaks of a pull request, "look at PR 133 and run the tests", against a second order that goes to the agent of that one: "wait, then PR 133 should run the tests".
 # There are endless ways to put the second, so only what is known to be the first counts, and the rest is shown before it goes out.
-WORK = set("do check recheck review read fix finish merge rebase close reopen open update approve test build deploy revert squash split continue resume complete summarize summarise explain describe investigate inspect compare handle address resolve "
+WORK = set("do clean pick follow wrap set bring check recheck review read fix finish merge rebase close reopen open update approve test build deploy revert squash split continue resume complete summarize summarise explain describe investigate inspect compare handle address resolve "
            "watch monitor babysit polish land ship see find keep leave verify audit debug unblock improve document prepare understand reject finalize finalise backport retarget made opened wrote merged closed reviewed fixed broke".split())
 ABOUT = set("at on in of for with from about into against behind by".split())
 OPENING = WORK | set("to if whether what whats how hows when why which who whos where that about is are did does has can look take run go know for get write post answer add push commit apply".split())
-ASKING = set("if whether that when once until because why how what which is are was were did does has s after before".split())
+ASKING = set("if whether that when once until because why how what which is are was were did does has s after before blocking".split())
 ONWARD = set("merge rebase compare backport retarget".split())      # "merge PR 133 to main"
-AND = {"and", "then", "also", "plus", "but", "or", "while", "so", ",", ";", ":", ""}
+AND = {"and", "then", "also", "plus", "but", "or", "while", "so", "next", "now", "meanwhile", "afterwards", "instead", ",", ";", ":", ""}
+# Behind the first "and" or comma something new can begin, so there every word up to the pull request has to be one of these: "and fix the failing tests in PR 133", but not "then have the AI that opened PR 133 ..."
+LATER = (WORK | ABOUT | ASKING | set("comment comments test tests checks build summary reviews description title branch conflict conflicts changes change note notes commit commits code diff files docs status error errors bug bugs problem problems question questions "
+         "failing failed broken new short quick last latest left rest same all any every each its my the a an some it them up out again please just still really me look take run add post write push get to there not".split())) - {"that", "which", "opened", "made", "wrote", "has"}
 TO_ME = re.compile(r"\b(?:(?:tell|let|give|show|send|ask|remind|message) me|let us)\b(?: know)?")
-TALK = re.compile(r"\b(?:tell|ask|let|messag|remind|inform|notif|ping|nudg|alert|instruct|command|order|hand|forward|send|pass|say|speak|talk|call|whoever|whichever|whom|some(?:one|body)|any(?:one|body)|guy|bot|agent|chat|thread|session|conversation|window|instance|worker|assistant|helper|other)(?:s|e|es|ed|ing|ies|y)?\b|"
-                  r"\b(?:the|that|this) ones?\b|\bones? (?:that|who|which|with|for|on|working|handling|doing|behind|about)\b|\b(?:write|post|type|put|paste|answer|reply|respond)\b(?! (?:to )?(?:(?:it|them)\b(?! (?:in|into|to)\b)|a|an|the|its|all|any|every|some|more|new|tests?|docs?|code)\b)")
-HAS = r"(?:who|whos|whose|which|that (?:has|had|is|was|does|did|do|made|makes|works?|worked|handles|handled|opened|owns|got|wrote))\b"
+TALK = re.compile(r"\b(?:tell|ask|let|messag|remind|inform|notif|ping|nudg|alert|instruct|command|hand|forward|send|say|speak|talk|typ|past|whoever|whichever|whom|some(?:one|body)|any(?:one|body)|guy|bot|agent|chat|thread|session|conversation|window|instance|worker|assistant|helper|other|tab|ai|model|person|people)(?:s|e|es|ed|ing|ies|y)?\b|"
+                  r"\b(?:the|that|this) ones?\b|\bones? (?:that|who|which|with|for|on|working|handling|doing|behind|about)\b|\b(?:write|post|put|answer|reply|respond)\b(?! (?:to )?(?:(?:it|them)\b(?! (?:in|into|to)\b)|a|an|the|its|all|any|every|some|more|new|tests?|docs?|code)\b)|"
+                  r"\b(?:call|order|pass) (?:it|this|that|on|a|my)\b|(?!^)\bhave (?:the|my|that|your|@)")
+DOES = r"(?:has|had|is|s|was|does|did|do|made|makes|works?|worked|handles|handled|opened|owns|got|wrote)\b"
+HAS = rf"(?:who|whos|whose|which|that {DOES})\b"
 WHO = re.compile(rf"(?!to\b).*, (?:\w+ )?to\b|{HAS}(?:.* to\b|.*@ .)|.*, {HAS}.*@|to\b.*\b(?:working|busy|sitting) (?:on|with) @")      # "Claude, who has PR 133, to run the tests" is who it goes to
 PULLS = re.compile(rf"(?<!\S)(?:(?:the|that|this|these|those|my|our|your) )?(?:{PR}|{SOME}|merge requests?|#)(?!\S)(?: (?:numbers?|no|nr|hash|#)(?!\S))*(?:(?: (?:(?:and|or) )?(?:(?:{PR}|{SOME}|merge requests?|number|#) )?| , (?:# )?)(?!and\b){DIGIT}(?!\S))*")
 
@@ -103,8 +108,8 @@ def only_told(message, sent=False):
     if len(message) > 3000:
         return False
     text = re.sub(r"\S*/(?:pulls?|merge_requests|pull-?requests?)/(\d+)\S*", r" pr \1 ", spaced(message).lower())
-    text = " ".join(re.findall(r"[^\W_]+|[#,:;]", text))
-    text = re.sub(r"^(?:know )?that ", "whether ", re.sub(r"(?: ,)?(?: (?:please|now|thanks))+$", "", text))
+    text = re.sub(r"\b(check|clean|pick|follow|wrap|set|bring)(ing|ed)? (?:out|up)\b", r"\1", " ".join(re.findall(r"[^\W_]+|[#,:;]", text)))
+    text = re.sub(rf"^(?:know )?that (?!{DOES})", "whether ", re.sub(r"(?: ,)?(?: (?:please|now|thanks))+$", "", text))
 
     def which(m):
         n = " ".join(re.findall(rf" ({DIGIT})(?!\S)", m[0]))
@@ -121,11 +126,20 @@ def only_told(message, sent=False):
                 continue
             if then == ":" or then == "to" and before not in ONWARD or w == "@@" and then not in ("", "please", "now", "today", "and", "for", "in", "with"):      # "check PR 132 and PR 133 should wait"
                 return False
-            clause = t[max([k + 1 for k in range(i) if t[k] in AND] or [0]):i]
+            start = max([k + 1 for k in range(i) if t[k] in AND] or [0])
+            clause = t[start:i]
+            if start > (t[0] in AND) and not sent and any(x not in LATER for x in clause):
+                return False
             if not (before in WORK or before in ASKING or before in ABOUT and (earlier not in AND and earlier != "same" or i == 1 and before == "about")
                     or before in ("a", "new", "another") or before == "to" and next((x for x in clause if x != "to"), "") in ("push", "commit", "add", "apply") or before == "get" and then in ("merged", "ready", "done", "finished", "reviewed", "approved", "green", "passing", "fixed", "closed", "landed", "rebased")):
                 return False
     return True
+
+
+def in_text(said, text):
+    """Are the pull requests that he speaks of in the message as well? "Have the AI for PR 133 run the tests" becomes "Run the tests", and then it was where the message goes."""
+    his, there = titled(said, True) - {"it"} | {int(x.rsplit("/", 1)[1]) for x in re.findall(PAGE.pattern + r"{1,9}", str(said))}, {number(x) for x in figures(text)} | titled(text, True)
+    return his - {None} <= there and (bool(there - {None, "it"}) if his else "#" in str(text) or bool(SPEAKS.search(bare(text))))
 
 
 def figures(text):

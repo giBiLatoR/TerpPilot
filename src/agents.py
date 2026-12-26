@@ -609,9 +609,9 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         linked = {n for r in (rows if rows is not None else [r for a in self.known for r in a["rows"]]) for n in r.get("linked") or ()}
         return "#" in str(said) or bool(pulls.PAGE.search(str(said))) or bool(pulls.SPEAKS.search(pulls.bare(said))) or bool(linked) and any(" " in x or pulls.number(x) in (None, *linked) for x in pulls.figures(said))
 
-    def by_pull(self, names, title=""):
+    def by_pull(self, names, title="", text=None):
         """Is, or can, a chat of another app be named by its pull request? Then he sees first which one it is. The planner makes "the 133 chat" or only "Claude" of "PR 133 in Claude", and that can be the one about issue 133, so his own words count.
-        Once they speak of a pull request, it has to be plain that it belongs to the message, as in "tell Claude to check PR 133". "The invoice #42 chat" is not about one. title: what the chat is called that was found for it."""
+        Once they speak of a pull request, it has to be plain that it belongs to the message, as in "tell Claude to check PR 133". "The invoice #42 chat" is not about one. title: what the chat is called that was found for it. text: what is sent. If the pull request is not in there, it was the address."""
         speaks = lambda x: bool(pulls.titled(x, True) - {"it"} or pulls.SPEAKS.search(b := pulls.bare(x)) and pulls.figures(b) or HASH.search(x) or pulls.PAGE.search(x) or BY_PULL.search(self.without(b)))
         said = [pulls.spaced(re.sub(r"\b(no|nr)\. ?(?=#?\d)", r"\1 ", re.sub(r"\bp\. ?r\b\.?", "pr", str(x).lower().replace("\u2019", "'")))) for x in (getattr(self.host, "order", None), self.host.said) if x]
         spoken = set().union(*(pulls.titled(x, True) for x in said)) - {"it"}
@@ -620,8 +620,10 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             if speaks(n.lower()) or its and (its & spoken or spoken and None in its | spoken or pulls.titled(title) - {"it"}):
                 return True
 
-        cut = lambda x: [part for part in re.split(r"[.;!?]+(?:\s+|$)", x) if part]
-        return any(not all(self.belongs(part, str(n), speaks) for n in names) for x in said for part in cut(x) if speaks(part) or re.match(r"\W*\d", part) and speaks(x))       # "PR. 133 in Claude" is one, whatever the dot does
+        said = [x for x in said if speaks(x)]
+        if text is not None and not all(pulls.in_text(x, text) for x in said):
+            return True
+        return any(not all(self.belongs(part, str(n), speaks) for n in names) for x in said for part in re.split(r"[.;!?]+(?:\s+|$)", x) if part and (speaks(part) or re.match(r"\W*\d", part)))       # "PR. 133 in Claude" is one, whatever the dot does
 
     def belongs(self, part, name, speaks):
         """Is it plain that the pull request in this sentence is only part of the message, and that the message goes to what the planner calls name?"""
@@ -1091,12 +1093,12 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             raise pc.Trouble(" And: ".join(unclear))
         if act == "compare" and len(found) + len(shut) < 2:
             raise pc.Trouble("comparing takes two agents; who is the other one?")
-        asks, said, his = {}, agentlog.wish(self.host), {k: not any(map(self.numbered, names)) and self.addressed(c, text, window) if c["app"] == "t3" else False if self.by_pull(names, c["title"]) else None for k, c in found.items()}
+        asks, said, his = {}, agentlog.wish(self.host), {k: not any(map(self.numbered, names)) and self.addressed(c, text, window) if c["app"] == "t3" else False if self.by_pull(names, c["title"], text) else None for k, c in found.items()}
         self.about_these(list(found.values()))  # also if he says no: "that one" is the one he was asked about
         for k, c in found.items():
             with agentlog.asking() as asks[k]:
                 self.allow(text, c["title"], c["app"], bool(quoted), his[k])
-        asked = {n: self.allow(text, n, e.app, bool(quoted), False if e.app == "t3" or self.by_pull([n]) else None) for n, e in shut.items()}
+        asked = {n: self.allow(text, n, e.app, bool(quoted), False if e.app == "t3" or self.by_pull([n], text=text) else None) for n, e in shut.items()}
         had = self.partly[1] if self.partly and self.partly[0] == text and time.time() - self.partly[2] < 60 else set()
         self.partly = None
         names = {k: self.name(c) for k, c in found.items() if k not in had}
