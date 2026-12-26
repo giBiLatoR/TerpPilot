@@ -52,6 +52,65 @@ def play(w):
 
 
 class Turns(unittest.TestCase):
+    def test_session_changes_during_a_returning_planner_pass(self):
+        from unittest.mock import Mock
+        def rows(a, b):
+            return [dict(app=name, ok=bool(state), why="timeout" if not state else "",
+                         rows=[dict(id=name, state=state, updated=1)] if state else [])
+                    for name, state in (("claude", a), ("codex", b))]
+
+        def poll(s, states):
+            part.known, part.fresh = rows(*states), time.time()
+            s.jobs = Fake(get=Mock(side_effect=[queue.Empty, None]), empty=lambda: True)
+            result = s.standing.next_job(s)
+            self.assertFalse(s.standing.error)
+            return result is not None
+
+        working = ("done", "working", "One working. One finished.")
+        waiting = ("done", "needs_you", "One waiting for you in Codex.")
+        offline = ("done", None, "One finished. I could not reach Codex.")
+        for case, replies, final, wake in [
+                ("Codex started and finished during the pass", [working], ("done", "done"), True),
+                ("the planner already saw the question", [waiting], ("done", "needs_you"), False),
+                ("a partial read keeps the last successful answer", [waiting, offline], ("done", "needs_you"), False),
+                ("the question came after the read", [working], ("done", "needs_you"), True),
+                ("identical summary ended the pass before delivery",
+                 [working, ("working", "done", working[2])], ("working", "done"), True)]:
+            with self.subTest(case=case):
+                part = Fake(known=rows("working", "done"), fresh=time.time(), DO={"agent"})
+                actions, reply = [], replies == [waiting]
+                def serve(step, window):
+                    actions.append(step["act"])
+                    if step["act"] == "send":
+                        return "Codex accepted it."
+                    a, b, text = replies[len(actions) - 1]
+                    step.observe(rows(a, b))
+                    return text
+                part.serve = serve
+                def plan(text):
+                    if len(actions) < len(replies):
+                        return [dict(do="agent", act="status"), dict(do="look")]
+                    if reply and actions == ["status"]:
+                        return [dict(do="agent", act="send", to="Codex", text="Continue"), dict(do="look")]
+                    return "look wait\n"
+                w = Stage()
+                p, desktop = planner(w, plan)
+                p.host = Fake(addons={"agents": part}, owner=lambda do: part if do == "agent" else None)
+                s = Fake(host=p.host, terppilot=p, epoch=1, pending=False, dictation=Fake(on=False), push=lambda **kw: None)
+                s.standing = horizon.Watch(1, SESSIONS, "sessions", s)
+                self.assertTrue(poll(s, ("done", "done")))  # Claude finishes and wakes the watch.
+                result = p.run(SESSIONS, None, pilot.LOCAL_TURNS, desktop, returning=s.standing)
+                self.assertEqual(result["status"], "waiting", result)
+                self.assertEqual(actions, ["status"] * len(replies) + (["send"] if reply else []))
+                self.assertEqual(len(p.brain.prompts), len(set(r[2] for r in replies)) + 1 + int(reply))
+                s.standing = horizon.Watch(1, SESSIONS, "sessions", s, s.standing)
+                if replies[-1] == offline:
+                    self.assertNotIn("codex", s.standing.live)
+                    self.assertIn("reconnect", s.standing.line)
+                self.assertEqual(poll(s, final), wake)
+                self.assertFalse(poll(s, final))
+                self.assertFalse(w.did)
+
     def test_only_a_new_matching_field_can_count_past_the_clock_mask(self):
         w = rig.Native(dict(role="Edit", label="Start", value="09:00"), title="Schedule", app="practice.exe", url="")
         progress = horizon.Progress(w)

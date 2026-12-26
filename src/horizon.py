@@ -285,12 +285,21 @@ class Watch:
         self.live, self.due, self.retry = set(), set(), set()
         self.pending_reads = previous.pending_reads.copy() if previous and self.agents else {}
         first = getattr(s.terppilot, "first_sessions", None)
+        if not previous and not first:
+            # A first status can itself be the spoken answer, without another planner turn.
+            first = getattr(s.terppilot, "session_report", None)
+        if self.agents and first:
+            source, observed = first
+            if source is not self.agents or (getattr(source, "private", None) and any(source.private(n) for n in observed)):
+                raise LookupError("the watched sessions changed")
         if previous and self.agents:
-            self.last = previous.last
-            self.live.update(previous.live)
+            # A second app can start work and finish again during this pass.
+            # Compare with the last status the planner saw for each app. A
+            # missing reply or an unrelated panel refresh cannot advance it.
+            self.last = {**previous.last, **observed} if first else previous.last
+            self.live.update(observed if first else previous.live)
             # An alert may have woken us just as its app went offline.
-            # Preserve the original baseline for mid-pass changes. Only
-            # retry a missed read, never repeat an action on that account.
+            # Only retry a missed read, never repeat an action on that account.
             read = getattr(s.terppilot, "session_reads", None)
             self.retry = previous.retry.copy()
             if read is not None:
@@ -301,10 +310,8 @@ class Watch:
         elif self.agents and first:
             # The cache may already be showing an event the planner has never
             # seen. Compare the next poll with its own status reply instead.
-            source, self.last = first
+            self.last = observed
             self.live.update(self.last)
-            if source is not self.agents or (getattr(source, "private", None) and any(source.private(n) for n in self.last)):
-                raise LookupError("the watched sessions changed")
         else:
             try:
                 self.last = self.seen(s, first=True)
@@ -314,6 +321,8 @@ class Watch:
                 # The very first check can time out too. Keep its ticket,
                 # without treating an empty response as a quiet account.
                 self.last, self.delay = {}, 20
+        if self.agents and (previous or first) and (live := getattr(s.terppilot, "session_live", None)) is not None:
+            self.live.intersection_update(live)  # an older observation is a baseline, not proof the app is still online
         # A manage request can reach look wait before asking for any status.
         # Offer existing alerts once, without replaying an action already taken.
         self.review_pending = bool(self.agents and not previous and not first and MANAGE.search(order(goal))
