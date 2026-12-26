@@ -705,26 +705,31 @@ def menu(window, path, row=None, check=lambda: None):
                     continue
                 try:
                     if native.kind(h) == POPUP:
-                        got = entries(send(h, 0x1E1))
+                        menu_handle = send(h, 0x1E1)
+                        got = entries(menu_handle)
                     else:
+                        menu_handle = None
                         got = [(e.CurrentName or "", bool(e.CurrentIsEnabled), e) for e in elements(uia()[0].ElementFromHandle(h), MENUITEM)]
                 except (ValueError, COMError):      # a tip that went away again, or it is not drawn yet
                     continue
                 if got:
                     before.append(h)
                     shown.append(h)
-                    return h, got
+                    return h, menu_handle, got
             check()
             time.sleep(.015)
-        return None, []
+        return None, None, []
 
     def leave():
-        for h in reversed(shown):
-            for _ in range(20):
-                if not u.IsWindowVisible(h):
-                    break
+        # One Escape per menu. On a slow menu a queue of them can reach its owner.
+        while shown:
+            h = shown.pop()
+            if u.IsWindowVisible(h):
                 u.PostMessageW(h, 0x100, ESCAPE, 1)
-                time.sleep(.02)
+                if not until(lambda: not u.IsWindowVisible(h), .4):
+                    shown.clear()
+                    return False
+        return True
     f = frame(row) if row else None
     if row is None:
         items = [r for r in window.rows.values() if r["role"] == "MenuItem"]
@@ -745,15 +750,15 @@ def menu(window, path, row=None, check=lambda: None):
         left, said = list(path), []
     try:
         while True:
-            h, got = popped(.8 if row is None and len(said) == 1 else 3)        # the first from a bar: there is another way for those
+            h, m, got = popped(.8 if row is None and len(said) == 1 else 3)        # the first from a bar: there is another way for those
             if not got:
                 if row is None and len(said) == 1:
                     return None
                 raise ValueError(f"no menu came up for {(row or {}).get('label') or said[-1]!r}")
             if not left:
-                own = send(h, 0x1E1) if native.kind(h) == POPUP else 0
-                window.ticks = {x[0] for k, x in enumerate(got) if ticked(own or x[2], k)}
-                leave()
+                window.ticks = {x[0] for k, x in enumerate(got) if ticked(m or x[2], k)}
+                if not leave():
+                    raise ValueError("the menu is still open")
                 return [said + [x[0]] for x in got if x[0]]
             name = left.pop(0)
             i = one(name, [x[0] for x in got], "in this menu")
@@ -761,8 +766,12 @@ def menu(window, path, row=None, check=lambda: None):
             if not got[i][1]:
                 raise ValueError(f"{got[i][0]!r} is greyed out right now")
             check()
-            if native.kind(h) == POPUP:             # it listens to the keys its program gets, whichever window is in front
-                deep, m = got[i][2], send(h, 0x1E1)
+            deep = got[i][2] if m else opener(got[i][2])
+            if left and not deep:                  # don't run a command while looking for its submenu
+                raise ValueError(f"{said[-1]!r} has no menu behind it")
+            if m:                                  # it listens to the keys its program gets, whichever window is in front
+                if send(h, 0x1E1) != m:
+                    raise ValueError("the menu changed before that could be chosen")
                 had = ticked(m, i)
                 send(h, 0x1E5, i)
                 lit = lambda: next((k for k in range(len(got)) if (state := u.GetMenuState(m, k, 0x400)) not in (-1, 0xFFFFFFFF) and state & 0x80), None)
@@ -775,14 +784,15 @@ def menu(window, path, row=None, check=lambda: None):
                     check()
                 if lit() != i:
                     raise ValueError(f"{got[i][0]!r} could not be picked in this menu")
-                u.PostMessageW(h, 0x100, RIGHT if deep else ENTER, 1)
+                check()
+                if send(h, 0x1E1) != m or entries(m) != got or lit() != i:
+                    raise ValueError("the menu changed before that could be chosen")
+                if not u.PostMessageW(h, 0x100, RIGHT if deep else ENTER, 1):
+                    raise ValueError("the menu did not take the key")
             else:
-                p = opener(got[i][2])
-                deep, had = bool(p), None if p else ticked(got[i][2], i)
-                p.Expand() if p else pointed(h, got[i][2]) or invoke(got[i][2])
+                had = None if deep else ticked(got[i][2], i)
+                deep.Expand() if deep else pointed(h, got[i][2]) or invoke(got[i][2])
             if not deep:
-                if left:
-                    raise ValueError(f"{said[-1]!r} has no menu behind it")
                 window.had = had
                 return []
     except BaseException:
