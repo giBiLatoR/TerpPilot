@@ -27,7 +27,8 @@ def command(line, input=b"", **_):
     return SimpleNamespace(returncode=int(wrong), stdout=b"" if wrong else json.dumps(got).encode(), stderr=got.encode() if wrong else b"")
 
 
-t3.T.subprocess = SimpleNamespace(run=command, TimeoutExpired=subprocess.TimeoutExpired)
+t3.T.subprocess = SimpleNamespace(run=command, Popen=lambda *_, **__: None, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired)
+OPEN = []
 
 
 class Mind:
@@ -47,8 +48,9 @@ class Mind:
 
 def made(said, *texts, yes=True, at="a1", plain=False):
     """plain: without T3 Code, only the pretend apps of agents_test.py."""
+    while OPEN: OPEN.pop().close()              # the one before: hundreds of them, each looking at its apps now and then, are too much for a small machine
     W.calls.clear(); a, h, g, *_ = (*agents_test.made(said, yes)[:2], None) if plain else t3.made(said, yes, at)
-    h.cards, h.engaged, h.mind, h.owners, h.over = [], False, Mind(*texts or (GOOD,)), [], []; a.look()
+    OPEN.append(a); h.cards, h.engaged, h.mind, h.owners, h.over = [], False, Mind(*texts or (GOOD,)), [], []; a.look()
     def brain(kind="fast", whose=None): h.owners.append(whose); return h.mind
     def approve(what, item="", many=()): h.cards.append((what, list(many) or [item])); return h.yes() if callable(h.yes) else h.yes
     h.brain, h.forget, h.approve = brain, h.over.append, approve; return a, h, g
