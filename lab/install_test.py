@@ -573,11 +573,11 @@ def choosing():
     import parts
     asked, said, file, ollama = [], [], parts.FILE, ("Ollama", "http://127.0.0.1:11434/v1")
 
-    def go(*args, answer=(), found=(), card=0, sizes=None):
-        """found: what each look for servers sees."""
+    def go(*args, answer=(), found=(), card=0, sizes=None, quick=lambda *a: ""):
+        """found: what each look for servers sees. quick: how much the model should think."""
         answer, found, real = list(answer), list(found), builtins.input
         asked.clear(), said.clear()
-        configure.servers, configure.card, configure.quick = lambda: found.pop(0) if found else [], lambda: card, lambda *a: False
+        configure.servers, configure.card, configure.quick = lambda: found.pop(0) if found else [], lambda: card, quick
         configure.ollama, configure.sizes, configure.can, configure.roomy = lambda a: "x" if sizes else None, lambda r: sizes, lambda *a: [], lambda r, m: m
         configure.print = lambda *a, **k: said.append(" ".join(map(str, a)))
 
@@ -612,6 +612,14 @@ def choosing():
     check("  with -Yes it stops instead", isinstance(s, SystemExit) and not asked, s)
     s = go("--brain", "local", "--voice", "local", answer=["9", "2"], found=[[(*ollama, ["big:27b", "small:4b"])]], card=8, sizes={"big:27b": 17.0, "small:4b": 3.0})
     check("8 GB card: it says which model is too big, and a wrong number is asked again", s["brain"]["model"] == "small:4b" and any("big:27b, 17 GB. Too big for your 8 GB card" in x for x in said) and len(asked) == 2, said)
+    little = lambda address, model: parts.light(model)
+    new = lambda model, quick=little: go("--brain", "local", "--address", "http://127.0.0.1:1/v1", "--model", model, "--voice", "none", "--yes", quick=quick)["brain"].get("effort")
+    check("a model that was measured with a little thinking gets it by itself, and it is said", new("muse-glimmer-1.5-30b") == "low" and any("thinks only a little" in x for x in said), said)
+    check("  another one that never was does not take it over", new("gemma-12b") is None, file.read_text("utf-8"))
+    check("  nor does the same one on a server that does not take it", (new("qwen4-35b-a3b"), new("qwen4-35b-a3b", lambda *a: "")) == ("low", None), file.read_text("utf-8"))
+    new("qwen4-35b-a3b"); file.write_text(file.read_text("utf-8").replace('"low"', '"medium"'), "utf-8")
+    check("  what he wrote there himself stays for that model", new("qwen4-35b-a3b") == "medium", file.read_text("utf-8"))
+    check("  and a new one that was measured gets what is right for it", new("qwen3.8-27b") == "none", file.read_text("utf-8"))
     s = go("--brain", "api", "--voice", "none", answer=["OPENROUTER_API_KEY", "a/b"])
     check("an OpenRouter key goes to OpenRouter", s["brain"].get("address") == "https://openrouter.ai/api/v1" and any("not set on this PC" in x for x in said), (s, said))
     s = go("--brain", "api", "--voice", "none", answer=["AIMLAPI_API_KEY", "a/b"])
