@@ -238,6 +238,11 @@ def gap(goal, job):
         parts = NEXT.split(goal)
         if len(parts) > 1 and re.fullmatch(r"(?i)save(?: it| the changes)?[.!]?", parts[-1].strip()) and any(r["role"] == "Button" and (r.get("label") or "").casefold() == "save" and r.get("enabled") is not False and r.get("selected") is None for r in window.rows.values()):
             return "the user asked to save, but only fields were filled in. If it still needs saving, do that now. If not, end the same way again", "I filled in the fields, but I did not press Save.", False
+        last = parts[-1].casefold().strip(" .!")
+        if len(parts) > 1 and (fill := re.fullmatch(r"set (?:the )?(.+?) to (.+)", last)) and fill[2] not in ("empty", "blank", "nothing") and not any(last in str(s.get("value")).casefold() for s in job.steps):
+            fields = [r for r in window.rows.values() if r["role"] == "Edit" and (r.get("label") or "").casefold() == fill[1]]
+            if len(fields) == 1 and (r := fields[0]).get("value") == "" and r["label"] not in job.touched and r.get("enabled") is not False and not r.get("is_password"):
+                return f"the user asked to set {quoted([r['label']])} too, but it is empty. If something is missing, do it now. If not, end the same way again", f"{r['label']} is still empty.", False
     chosen = [d for d in deeds if not d.startswith("opened ")]         # what cannot be taken back is not questioned: nobody wants a mail to go out twice
     if not job.before and not out and not (press and proof.COMMITS.search(press.name)) and not TAKEN_BACK.search(goal) and len(chosen) == 1 == len(job.steps) - (len(deeds) - len(chosen)) and native.u.IsWindow(press.window if press else window.at["window_id"]):
         parts, has = NEXT.split(goal), set(roots(chosen[0])) | set(roots("save") if re.search(r"(?i)ctrl\s*\+\s*s\b", chosen[0]) else ())

@@ -130,6 +130,16 @@ check("filling in two boxes is not saving", r["status"] == "unproven" and "did n
 f, r, m = job(goal, put(2, "4") + put(5, "lunch") + end, click(6) + done("Saved.", shows="Saved: lunch"))
 check("it can still save after filling in both", f.v["said"] == "Saved: lunch" and r["status"] == "done" and len(m.asked) == 2, r)
 
+class More(Form):
+    def rows(s): return super().rows() + [dict(role="Edit", label="Room", value="")]
+Plain, Form = Form, More
+end = done("All three are set.", id=5, value="lunch")
+f, r, m = job("Set seats to 4, set note to lunch and set room to Oak.", put(2, "4") + put(5, "lunch") + end, end)
+check("one of three boxes still empty", r["status"] == "unproven" and "Room" in r["say"] and "empty" in r["say"], r)
+f, r, m = job("Set seats to 4, set note to lunch and set room to empty.", put(2, "4") + put(5, "lunch") + end)
+check("an empty box can be what he wanted", r["status"] == "done" and len(m.asked) == 1, r)
+Form = Plain
+
 pilot.TerpPilot.shortcut = lambda *a: dict(ok=True, ms=1, text="")
 keys = '{"do":"key","keys":"ctrl+s"}\n'
 f, r, m = job("Write new into the note and save it.", put(5, "new") + keys + done("It is saved.", id=5, value="new"), click(6) + done("It is saved.", shows="Saved: new"))
