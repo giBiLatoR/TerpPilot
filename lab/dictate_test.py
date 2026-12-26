@@ -7,7 +7,7 @@
     TERPPILOT_LAB=dictation python lab/aside.py lab/dictate_test.py bar        from the key to the box through the real bar, with a clip in place of the microphone
 """
 from here import LAB, ROOT, SCRATCH
-import difflib, os, sys, time
+import difflib, os, re, sys, time
 from types import SimpleNamespace as Fake
 sys.path[:0] = [ROOT, LAB]; sys.stdout.reconfigure(encoding="utf-8")
 import dictate, words
@@ -186,7 +186,40 @@ def interrupted():
         check(f"ordinary dictation reads the prefix in pieces, Firefox {fox}", trial(fox, "", 0), (161, [0, 0, 1, 41, 161]))
 
 
+def spelling_preview():
+    import io
+
+    class File:
+        def __init__(self, data=b""):
+            self.data = data
+
+        def open(self, *, encoding):
+            return io.TextIOWrapper(io.BytesIO(self.data), encoding=encoding)
+
+    for heard, want in OWN_WITH_MARKS[1].items():
+        check("the same spelling in the preview: " + heard, dictate.try_words(heard, OWN_WITH_MARKS[0], File())["text"], want or heard)
+    check("other languages and literal replacement marks", dictate.try_words("mañana 東京 😊", "mañana = MAÑANA\n東京 = 東京 & <test> $5 \\1", File())["text"], r"MAÑANA 東京 & <test> $5 \1 😊")
+    file = File(b"\xef\xbb\xbf# note = Nope\nacme = Old\nmarlo = Marlow\nWill\n")
+    result = dictate.try_words("acme and Acme Inc. and marlo will go. # note", "acme = Acme Inc.\nclowd = Cloud\nCLOWD = Klaud", file)
+    check("the unsaved list takes precedence and the file's single names stay out", result["text"], "Acme Inc. and Acme Inc. and Marlow will go. # note")
+    check("both spelling conflicts", "clowd" in result["note"].lower() and "words.txt" in result["note"])
+    check("no draft in the next preview", dictate.try_words("acme", "", file)["text"], "Old")
+    probe = "unsaved_preview_xyz"
+    check("preview a private spelling", dictate.try_words(probe, probe + " = Example.", File())["text"], "Example.")
+    check("no private spelling in the regular expression cache",
+          any(probe in str(key) for name in ("_cache", "_cache2") for key in getattr(re, name, {}).copy()), False)
+    chain = "\n".join(f"v{i} = v{i+1} v{i+1}" for i in range(10))
+    for why, heard, draft, path in (("expanding rules", "v0", chain, File()), ("a long sample", "a" * 301, "", File()),
+                                    ("a long list", "a", "b" * 65537, File()), ("a long file", "a", "", File(b"b" * 65537)),
+                                    ("an unreadable file", "a", "", File(b"\xff")), ("a malformed sample", [], "", File()),
+                                    ("a malformed list", "a", {}, File())):
+        result = dictate.try_words(heard, draft, path)
+        check("no partial preview for " + why, result["text"] == "" and bool(result["note"]))
+    check("a full sample still works", dictate.try_words("a" * 300, "", File()), dict(text="a" * 300, note=""))
+
+
 def rules():
+    spelling_preview()
     interrupted()
     check("the first letter goes alone, then more and more at a time, and each line break for itself", [len(x) for x in dictate.at_once("a" * 300 + "\n\nHi")], [1, 40, 120, 120, 19, 1, 1, 2])
     own = (("- milk", "milk"), ('"Hi" -- Ada', "\u201cHi\u201d \u2014 Ada"), ("a 1/2 cup", "a \u00bd cup"), ("so...", "so\u2026"), ("fine :)", "fine \U0001f642"), ("-> \U0001f642 go", "\u2192 \U0001f642 go"))
@@ -211,6 +244,9 @@ def rules():
     check("a name from words.txt is written right, and his Will is not put into I will", with_file(knows, said), "I will ask Zsofia and Yavuz about Claude Code and Terp Lab.")
     check("nobody can tell what is an everyday word: no single word from that file", with_file(None, said), "I will ask Zsofya and Yavuz about Claude Code and Terp Lab.")
     # App names as they are misheard. The same words in an ordinary sentence stay as they are
+    pattern, name = words._app("grog", "Grok")[0]       # building a rule after import still uses the end of a name
+    check("a whole app name", re.sub(pattern, name, "Open grog.", flags=re.I), "Open Grok.")
+    check("an ordinary word", re.sub(pattern, name, "Open grog recipes.", flags=re.I), "Open grog recipes.")
     for said, want in (("Open cloud code and tell it to run the tests.", "Open Claude Code and tell it to run the tests."), ("Ask cloud and codecs what they think.", "Ask Claude and Codex what they think."), ("Open cloud, please.", "Open Claude, please."), ("Did cloud code finish?", "Did Claude Code finish?"),
                        ("which is better, Chat G P T or cloud?", "which is better, ChatGPT or Claude?"), ("Ask chat GBT.", "Ask ChatGPT."), ("Open code X.", "Open Codex."), ("tell Grok but to check the posts", "tell Grokbot to check the posts"), ("Ask grog to explain it.", "Ask Grok to explain it."),
                        ("Hey, Turpilot, stop.", "Hey, TerpPilot, stop."), ("Hey twerp, open this cord.", "Hey Terp, open Discord."), ("play jazz on spot a fly", "play jazz on Spotify"), ("Open vs. code.", "Open VS Code."), ("search for desks on read it", "search for desks on Reddit"), ("open git hub and you tube", "open GitHub and YouTube"),
@@ -1167,7 +1203,7 @@ def bar():
         check("a question is never covered by his words", ("Send" in asks, js("[text[0],holding]")), (True, [asks, True])); server.push(t="held", yes=False)
         server.push(t="mode", to="", text="Changed", sub='Say "undo that" for the old text'); time.sleep(.3); check("a changed text: the bar says how it comes back", js("[text[0],text[1]]"), ["Changed", 'Say "undo that" for the old text']); shot("changed")
         server.session = None; server.push(t="shell", do="open-panel", page="settings"); until(lambda: server.windows.get("panel"), 10); time.sleep(2.5); P = lambda code: js(code, "panel"); app_test.picture(server.windows["panel"], "x"); shutil.move(app_test.OUT / "x.png", out / "settings.png")
-        check("settings: his words are there", P("document.getElementById('own').value"), "Yavuz"); P("(e=>{e.value='Yavuz\\ncloud code = Claude Code';e.onchange()})(document.getElementById('own'));1"); check("and are kept", until(lambda: "cloud code" in server.settings["words"]))
+        check("settings: his words are there", P("document.getElementById('own').value"), "Yavuz"); P("(e=>{e.focus();e.value='Yavuz\\ncloud code = Claude Code';e.blur()})(document.getElementById('own'));1"); check("and are kept", until(lambda: "cloud code" in server.settings["words"]))
         P("(b=>{b.click();b.onkeydown(new KeyboardEvent('keydown',{key:'F9',code:'F9'}))})(document.querySelector('[aria-label=\"Change the key for dictation\"]'));1"); check("another key", until(lambda: server.settings["hold"] == "F9")); check("his page shows it", P("document.querySelector('[aria-label=\"Change the key for dictation\"]').textContent"), "F9")
         trouble = [m for _, m in list(server.seen.queue) if m.get("t") in ("shell trouble", "shell crash")]; check("no trouble in the window", trouble, [])
     finally:

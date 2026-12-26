@@ -719,6 +719,35 @@ ONSET = re.compile(r"(?i)^\W*(?:(?:um+|uh+|okay|ok|so|and|then|well|hey|hi|pleas
                     r"(?: (?:please|just|maybe|also|really|go ahead and))*\W*$")
 
 
+_SHUT_PREFIX = r"(?i)\s*(?:(?:and|then|please|can you|could you|would you|i (?:want|need) you to)[, ]+)*shut it"
+SHUT_PART = re.compile(_SHUT_PREFIX + r"[ .!,\u2026]*")
+SHUT_IT = re.compile(_SHUT_PREFIX + r"[.,\u2026]?\s+down(?:,? please)?[.!?]?\s*")
+
+
+def lead_only(text):
+    """A pause before the request itself. It is too early even to start planning."""
+    return tongue.code == "en" and bool(SHUT_PART.fullmatch(text) or re.fullmatch(
+        r"(?i)\s*(?:(?:hey|okay|please)[, ]+)*(?:i (?:want|need) you(?: to)?|(?:can|could|would|will) you(?: please)?|how about)[ .?!,\u2026]*", text))
+
+
+def continued(first, second):
+    """Join two microphone phrases. A recognizer may have put a period at a breath."""
+    if lead_only(first):
+        if lead_only(second) or SHUT_IT.fullmatch(second):
+            return second
+        if SHUT_PART.fullmatch(first):
+            return first.rstrip(" .!,\u2026") + " " + second
+        if re.fullmatch(r"(?i)i (?:want|need) you[ .!,\u2026]*", first) and second.casefold().startswith("to ") and SHUT_IT.fullmatch(second[3:]):
+            return second[3:]
+        if re.match(r"(?i)^(?:open|launch|go to) \w", second):
+            lead = first.rstrip(" .?!,\u2026")
+            if lead.casefold() in ("i want you", "i need you"):
+                return lead + " to " + second
+            if lead.casefold() == "how about":
+                return second
+    return first + " " + second
+
+
 def trails(text, sure=False):
     """"Can you search for some...": the rest is still to come. sure: only what can hardly be anything else, for "That's what I. Stop!", where a stop must not be lost."""
     if tongue.finished(text):
@@ -741,8 +770,21 @@ def breaks_off(text):
 DRAWING = re.compile(r"(?<!do you )(?<!did you )(?<!\bi )(?<!the )(?<!a )(?<!\bmy )(?<!that )(?<!this )(?<!comedy )(?<!don't )(?<!not )(?<!can't )(?<!i can )(?<!he can )(?<!\bhe )(?<!she )(?<!they )(?<!likes to )(?<!i like to )(?<!you like to )(?<!love to )(?<!used to )\b(?:draw|sketch)\b(?! (?:a |your own |any |some |the )?(?:conclusions?|attention|line$|curtains?|cash|money|blood|breath|short straw))|\b(?:make|create|do|show|build|(?:give|put)(?! (?:\w+ )?(?:the|that|this|his|her|their)\b))\b(?: \w+){0,6}(?<! my) (?:diagram|flow ?chart|mind ?map|drawing|sketch)\b", re.I)
 
 
+_POST = r"(?:this|that|the) (?:open |selected |highlighted )?(?:tweet|(?:x |twitter )?post)"
+_PICTURE = r"(?:a )?(?:simple |quick )?(?:diagram|drawing|picture|sketch|flow ?chart)"
+_EXPLAINS = r"(?:explaining|to explain|that explains)"
+POST_DRAWING = re.compile(rf"(?:(?:please|can you|could you|would you|will you) )*(?:(?:draw|sketch)(?: me)? something (?:simple |quick )?{_EXPLAINS} {_POST}(?: to me)?|"
+                          rf"(?:draw|sketch|make|show|create)(?: me)? {_PICTURE} (?:{_EXPLAINS}|of|for|about) {_POST}|"
+                          rf"explain {_POST}(?: to me)? (?:with|using|in) {_PICTURE})(?: for me| please)?")
+
+
+def post_drawing(text):
+    """Only the whole request. 'Draw a diagram and post it' has another step."""
+    return len(text) <= 220 and not re.search(r"""["'“”‘’]""", text) and bool(POST_DRAWING.fullmatch(" ".join(clean(text))))
+
+
 def wants_drawing(text):
-    return bool(DRAWING.search(text.replace("\u2019", "'")))
+    return bool(DRAWING.search(text.replace("\u2019", "'"))) or post_drawing(text)
 
 
 # "In Chrome, open a new tab": where it is to be done comes first

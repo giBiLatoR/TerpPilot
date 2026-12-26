@@ -12,6 +12,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - **Everyday requests in five more languages, at once.** German, Spanish, French, Portuguese and Italian need no model for them any more, and what it asks you a yes for is in your language. Choose it in Settings, Language. Try this: "Weck mich morgen um halb acht."
 - **Captions on anything that plays.** Small white lines at the bottom of the screen, made on your PC, also translated into English. They stay until you stop them or it goes quiet. "Hear what the PC plays" has to be on in Settings. Try this: "Put captions on this video."
 - **Your own names for apps, and the apps you prefer.** Tell it once, and "my editor" or "my music app" opens without a model. Try this: "Remember that when I say the studio I mean OBS."
+- **Try your own spellings on a sentence.** In the settings, under Your words, before you save them. Try this: "Open your settings."
 - **It notices what you ask for again and again,** such as the same app at nine on four days, and has a routine or a time for it ready when you ask. It never brings it up and never does it by itself. It keeps counts on your PC for 30 days, and "stop noticing" deletes them. Try this: "What have you noticed?"
 - **Ask about one thing it knows, or erase just that.** One question shows every note that would go. The Memory page has a search. Try this: "What do you know about my dog?"
 - **It presses what moves.** One target after another as they appear, without a model. Try this: "Press the green ones, not the red ones."
@@ -62,6 +63,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - **Reminders and alarms.** Two reminders set for the same time both reach Windows when TerpPilot is closed. “Weck mich um 07:00” means seven in the morning. A missed repeating reminder comes back once. One damaged timer in the file no longer silences the others.
 - **What you had copied is still there** after it draws or pastes for you: text, pictures, files and Excel cells, also when you stop it halfway.
 - **One press counts once in a browser.** Enter sent some forms twice, pressed a button twice and made two line breaks, and space wrote two spaces.
+- **Menus, sliders, Java programs and scrolling: only what you asked.** A command is not taken for a menu, text goes into the Java window you clicked in, and scrolling that you stop at once does not begin after all.
 - **You can type in another program meanwhile.** A shift, ctrl or alt that you held there changed its keys for the browser behind it: enter became ctrl+enter, which sends in many mails, and ctrl+a opened the search for tabs.
 - **Switching Firefox windows during typing.** TerpPilot checks which window will get the next letter after it waits for a key or checks the cursor. If you switched windows, it stops typing.
 - **Forget can be tried again.** If the file with your last run is locked, "forget that run" or "forget the last ten minutes" tells you. Close what is using the file and ask again. "Delete everything" also checks for an unfinished save of your routines.
@@ -74,6 +76,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - **A new line can be part of a sentence.** In Spanish, "una nueva línea de metro" stays on the page as you said it. A separate "nueva línea" still starts another line. German, French, Portuguese and Italian make that distinction too.
 - **Corrections leave the rest of your draft alone.** Say "scratch that" after dictating a saved name with an emoji in it. In a browser one press could erase several letters at once, taking some of your draft with it. TerpPilot now checks what the box selected before replacing it. If you mark other words while dictating, the next sentence waits on the clipboard.
 - **Short commands start sooner,** "set the copies to twelve" and "check the gift wrap box" need no model any more, and the bar says at once what it is opening.
+- **It looks once more right before it presses.** A popup's "No thanks" that turns into "Subscribe", a cookie switch that comes back on, a mute button you pressed yourself: it leaves them alone.
 - **Its name can stand in front of anything, and an uh in the middle does no harm.** "Hey TerpPilot, uh, next song."
 - **Programs that ignore keys sent in the background now hear many of them.** The others come to the front for a moment. You are told why the first time, and you are put back where you were.
 - **It uses what stands anywhere on a long page,** not only the part you see, and finds something far up in a long chat several times faster. If it runs out of time, it says how far back it looked.
@@ -146,6 +149,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 - **"Back up my documents" starts the plan for just that,** not one that holds more. "Check my documents backup" compares every copy with its original, and an update stops when you have changed one of its files meanwhile.
 - "You do the rest" writes a birthday of 85 as 1985, and a price of .75 stays .75.
 - "Start recording" tells you when the recording is paused, and "unmute my mic" opens every microphone it had muted in OBS.
+- Captions stop at once and follow the meeting instead of a video beside it. A tutorial leaves alone another video that you open in its tab.
 - A backup keeps the copy it had when a virus scanner holds the new one, and undo says so when a backup's time is over.
 - **Your last change counts, in a backup and in undo.** A file that you save again within two seconds, with the same length, is no longer taken for unchanged by a backup, except in a few rare cases. "Tidy up my downloads" keeps a zip if you changed what came out of it. And undo leaves alone what you changed yourself since: a copied file, the format of an Excel cell, a number in a table. After a "stop" in the middle of a long text, "undo that" takes the last letters out, too.
 - A key of another service that you name to the setup moves to that service. In a hotel's Wi-Fi you are told to sign in there first, not to switch the router off.

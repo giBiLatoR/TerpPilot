@@ -98,7 +98,233 @@ def until(what, wait=8):
     return False
 
 
+def stop_by_task():
+    from unittest.mock import patch
+    from agent_connect.adapters import claude as adapter
+    import begun
+    import reflex
+    import words
+
+    raw = "Tell the one fixing the login bug to stop."
+    assert not words.is_stop(raw) and not any(begun.stops(raw))
+    assert words.is_stop("Stop") and begun.stops("Stop")[1]
+    with patch.object(agents.parts, "stays", return_value=True):
+        a, h, apps = made(raw, yes=True)
+    claude, codex = apps["claude"], apps["codex"]
+    listed = claude.list
+    claude.list = lambda limit=20: [dict(r, _stop_source=(None, False)) for r in listed(limit)]  # named mock sessions
+    try:
+        step = a.quick(reflex.plain(reflex.smooth(raw)))
+        assert step == dict(do="agent", act="send", to="the one fixing the login bug", text="Stop fixing the login bug.")
+        assert not a.quick("stop") and not a.quick("tell the one fixing the login bug not to stop")
+        assert not a.quick("tell the one fixing the login bug to stop when the tests pass")
+        for ending in ("immediately", "right now", "now please"):
+            assert a.quick("tell the one fixing the login bug to stop " + ending) == step
+        send = lambda: a.serve(step)
+        login = ("c1", "Fix login bug", WORKING, 30, "busy")
+        report = ("x1", "Build report", WORKING, 10, "active")
+        claude.rows, codex.rows = [login], [report]
+        apps["agy"].down = NotOpen("agy: Antigravity is not open")
+        with patch.object(a, "book"), patch.object(a, "follow"), patch.object(a, "seen", return_value="landed") as seen:
+            assert "cannot confirm" in send()
+            assert len(h.asked) == 1 and "Fix login bug in Claude" in h.asked[0]
+            assert claude.sent == [("c1", step["text"], ME, NOTE)] and not codex.sent
+            claude.sent.clear()
+            claude.rows, codex.rows = [("c1", "Build report", WORKING, 30, "busy")], [("x1", "Fix log-in bug", WORKING, 10, "active")]
+            seen.return_value = "queued"
+            got = send()
+            assert "gets it next" in got and "cannot confirm" in got
+            assert "Fix log-in bug in Codex" in h.asked[-1] and codex.sent == [("x1", step["text"], ME, NOTE)] and not claude.sent
+            codex.sent.clear()
+            h.asked.clear()
+            for state in (WORKING, IDLE):
+                claude.rows = [("c1", "Fix login bug", state, 9 * 86400, "")]
+                fails(send, "Which one", "Claude", "Codex")
+            # Neither a model-supplied app nor the 80 visible rows decide which task.
+            narrow = lambda: a.serve(dict(step, to="the login bug thread in Claude", text="Stop"))
+            gone, saved = threading.Event(), dict(name="Unrelated message")
+            with patch.object(a, "open", {"other": dict(conv=dict(app="codex", id="other"), gone=gone)}), \
+                    patch.object(a, "kept", [saved]), patch.object(a, "hook") as hook, patch.object(a, "watch") as watch:
+                for act in ("drop", "hook", "watch", "new"):
+                    fails(lambda: a.serve(dict(step, act=act)), "Nothing was sent")
+                with patch.object(h, "order", raw[:-1] + " when the tests pass", create=True):
+                    fails(lambda: a.serve(dict(step, act="drop")), "Nothing was sent")
+                assert a.kept == [saved] and not gone.is_set() and not hook.called and not watch.called
+            before = claude.rows, codex.rows
+            claude.rows = [("c1", "Document login bug", WORKING, 30, "busy")]
+            codex.rows = [("x1", "Fix login bugs", WORKING, 10, "active")]
+            for route in (send, narrow):
+                fails(route, "working session")
+            assert not h.asked and not any(app.sent for app in apps.values())
+            assert a.working_on("login bug")["id"] == "c1"    # "working on" alone does not say "fixing"
+            codex.rows = [("x1", "Fixing the login bug", WORKING, 10, "active")]
+            fails(send, "Which one", "Claude", "Codex")
+            claude.rows, codex.rows = before
+            with patch.object(h, "order", raw[:-1] + " immediately.", create=True):
+                fails(narrow, "Which one", "Claude", "Codex")
+                claude.rows, codex.rows = [login], [report]
+                rows = a.look()
+                baseline = a.known
+                with patch.object(a.hub, "list", return_value=[dict(x, partial=x["app"] == "codex") for x in rows]) as listing:
+                    fails(narrow, "every session in Codex")
+                    assert listing.call_args.kwargs["limit"] == 500 and a.known is baseline
+                with patch.object(a.hub, "list", return_value=[x for x in rows if x["app"] != "codex"]):
+                    fails(narrow, "check all")
+                with patch.object(h, "approve", return_value=False) as approval:
+                    fails(narrow, "nothing was sent")
+                    assert approval.call_count == 1 and "Stop fixing the login bug." in approval.call_args.args[0]
+                with patch.object(h, "approve", side_effect=lambda *_: setattr(codex, "rows", [("x2", *login[1:])]) or True):
+                    fails(narrow, "Which one")
+                with patch.object(h, "order", raw[:-1] + " after the tests pass."):
+                    fails(narrow, "nothing was sent")
+                assert not any(app.sent for app in apps.values())
+            claude.rows, codex.rows = [("c1", "Fix login bug", IDLE, 9 * 86400, "")], [report]
+            fails(send, "working session")                   # an idle match alone
+            claude.rows = [("c1", "Fix logon bug", WORKING, 30, "busy")]
+            fails(send, "working session")                   # no near spellings
+            claude.rows = [("c1", "Fix bug in login documentation", WORKING, 30, "busy")]
+            fails(send, "working session")                   # the topic itself must be in the title
+            claude.rows = [login]
+            with patch.object(a, "private", side_effect=lambda app, title="": title == login[1]):
+                fails(send, "working session")
+            with patch.object(codex, "down", TimeoutError()):
+                fails(send, "could not check Codex")
+            with patch.object(codex, "down", ConnectError("codex: could not open its index")):
+                fails(send, "could not check Codex")
+            assert not h.asked
+            h.yes = False
+            fails(send, "nothing was sent")
+            with patch.object(h, "approve", side_effect=lambda *_: setattr(claude, "rows", [("c2", *login[1:])]) or True):
+                fails(send, "session changed")
+            hidden = set()
+            with patch.object(h, "approve", side_effect=lambda *_: hidden.add(login[1]) or True), \
+                    patch.object(a, "private", side_effect=lambda app, title="": title in hidden):
+                fails(send, "working session")
+            with patch.object(h, "approve", side_effect=lambda *_: a.stop() or True):
+                fails(send, "nothing was sent")
+            h.yes = True
+            with patch.object(claude, "send", side_effect=NotOpen("claude: closed")):
+                fails(send, "delivery")
+            assert not a.kept and not any(app.sent for app in apps.values())
+            stop_identity(a, h, claude, codex, send, step["text"])
+    finally:
+        a.close()
+
+    # Claude can switch chats in the same process after the final listing.
+    ad = adapter.ClaudeAdapter()
+    with patch.object(ad, "_reg", return_value=dict(sessionId="c2", messagingSocketPath="unused")), \
+            patch.object(adapter, "_sessions_dir", side_effect=AssertionError("should not look for a key")):
+        try:
+            ad.send(dict(id="c1", _pid=77), step["text"])
+        except ConnectError as e:
+            assert "session changed" in str(e)
+        else:
+            raise AssertionError("sent to a replacement session")
+
+
+def stop_identity(a, h, claude, codex, send, text):
+    """Real Claude rows, scripted lists and an in-memory registry. No agent pipe is opened."""
+    from unittest.mock import mock_open, patch
+    from agent_connect.adapters import claude as adapter
+    ad = adapter.ClaudeAdapter()
+    reg = dict(_pid=77, _regfile="fake", hostSessionId="A", sessionId="c1", name="Fix login bug",
+               cwd="mock/fix-login-bug", status="busy", messagingSocketPath="test-pipe")
+    for fallback in (dict(reg, sessionId=None), dict(reg, name=None)):
+        row = ad._conv(fallback)
+        assert row["title"] and row["id"] and not row["_stop_source"]
+        with patch.object(claude, "list", return_value=[row]), patch.object(h, "approve") as approval:
+            fails(send, "working session")
+            with patch.object(codex, "rows", [("x1", "Fix login bug", WORKING, 10, "active")]):
+                fails(send, "Which one")
+            assert not approval.called and not claude.sent and not codex.sent
+
+    original = ad._conv(reg)
+    with patch.object(claude, "list", side_effect=[[original], [ad._conv(dict(reg, hostSessionId="B"))]]):
+        fails(send, "session changed")
+        assert not claude.sent
+    with patch.object(claude, "list", return_value=[original]), patch.object(claude, "send", wraps=claude.send) as out:
+        assert "cannot confirm" in send()
+        target = out.call_args.args[0]
+        assert target["_targeted_stop"] and "_targeted_stop" not in original
+        assert claude.sent == [("c1", text, ME, NOTE)]
+    with patch.object(ad, "_reg", return_value=reg):
+        assert ad._send_reg(target) is reg
+    desktop = dict(reg, name=None)
+    record = dict(cliSessionId="c1", title="Fix login bug")
+    with patch.object(ad, "_reg", return_value=desktop):
+        assert ad._send_reg(dict(ad._conv(desktop, record), _targeted_stop=True)) is desktop
+        assert not ad._conv(desktop, dict(record, cliSessionId="c2"))["_stop_source"]
+    # The PID fallback is still valid for ordinary messages, not targeted stops.
+    bare = dict(reg, sessionId=None)
+    with patch.object(ad, "_reg", return_value=bare):
+        assert ad._send_reg(ad._conv(bare)) is bare
+    # A real session ID may itself be the decimal PID. Losing it must still be detected.
+    numbered = dict(reg, sessionId="77")
+    pinned = dict(ad._conv(numbered), _targeted_stop=True)
+    for change in (dict(sessionId=None), dict(hostSessionId="B"), dict(cwd="other"), dict(name="Build report"),
+                   dict(status="idle"), dict(messagingSocketPath="replacement")):
+        with patch.object(ad, "_reg", side_effect=[numbered, dict(numbered, **change)]) as read, \
+                patch.object(adapter, "_sessions_dir", return_value="mock"), patch.object(adapter, "ctypes", None), \
+                patch.object(adapter, "open", mock_open(read_data='{"peerToken":"fixture"}'), create=True), \
+                patch.object(ad, "_transcript_path", side_effect=AssertionError("changed before the last read")):
+            try:
+                ad.send(pinned, text)
+            except ConnectError as e:
+                assert "session changed" in str(e) and read.call_count == 2
+            else:
+                raise AssertionError("a replacement was accepted on the last read")
+
+
+def claude_identity():
+    """Exercise the regular send path through its final registry check with no files or real pipe."""
+    from io import StringIO
+    from unittest.mock import Mock, patch
+    from agent_connect.adapters import claude as adapter
+
+    class ReachedPipe(Exception):
+        pass
+
+    ad = adapter.ClaudeAdapter()
+    row = dict(_pid=77, _regfile="registry", sessionId="c1", hostSessionId="host", procStart=10,
+               name="Pricing", status="busy", messagingSocketPath="fixture")
+
+    def attempt(listed, first, last, expect_pipe=False):
+        conv = ad._conv(listed)
+        reads = iter([first, last])
+        def file(path, **kwargs):
+            data = next(reads) if path == "registry" else {"peerToken": "fixture"}
+            return StringIO(json.dumps(data))
+        fake = Mock()
+        opened = fake.windll.kernel32.CreateFileW
+        opened.side_effect = ReachedPipe
+        with patch.object(adapter, "ctypes", fake), patch.object(adapter, "_sessions_dir", return_value="mock"), \
+                patch.object(ad, "_transcript_path", side_effect=FileNotFoundError), \
+                patch.object(adapter, "open", file, create=True):
+            try:
+                ad.send(conv, "Check the total.")
+            except ReachedPipe:
+                assert expect_pipe and opened.call_count == 1
+            except ConnectError as e:
+                assert not expect_pipe and not isinstance(e, NotOpen) and "session changed" in str(e) and not opened.called
+            else:
+                raise AssertionError("the fake pipe cannot send")
+
+    bare = dict(row, sessionId=None)
+    legacy = {k: v for k, v in row.items() if k not in ("sessionId", "hostSessionId", "procStart")}
+    attempt(row, row, dict(row, status="idle"), True)
+    attempt(bare, bare, bare, True)
+    attempt(legacy, legacy, legacy, True)
+    for listed, changed in ((row, dict(row, sessionId="c2")), (row, bare), (dict(row, sessionId="77"), bare),
+                            (bare, dict(row, sessionId="77")), (bare, dict(bare, hostSessionId="other")),
+                            (bare, dict(bare, procStart=11)), (legacy, dict(legacy, messagingSocketPath="replacement"))):
+        attempt(listed, changed, changed)
+        attempt(listed, listed, changed)
+    attempt(row, row, dict(row, messagingSocketPath="replacement"))
+
+
 def offline():
+    claude_identity()
+    stop_by_task()
     a, h, apps = made("message the research bot and tell it to check the top posts")
     who = lambda name: a.find(name)["id"]
     assert who("the research bot") == who("Research in Grokbot") == "g1"                # the very name wins over a longer title
@@ -218,7 +444,56 @@ def offline():
     ms = (time.perf_counter() - t) * 5
     assert ms < 2 and a.quick("what are my agents doing right now") and not a.quick("what are my friends doing")
     a.close()
+    partial_targets()
     print(f"offline: all good (quick {ms:.3f} ms)")
+
+
+def partial_targets():
+    """A missing list must not turn one of two active chats into the only possible recipient."""
+    from unittest.mock import patch
+
+    with patch.object(agents.parts, "stays", return_value=True):
+        a, h, apps = made(agy=NotOpen("agy: Antigravity is not open"))
+    try:
+        apps["claude"].rows = [("c1", "Fix login bug", WORKING, 30, "busy")]
+        apps["codex"].rows = [("x1", "Fix login bug", WORKING, 4 * 86400, "active")]
+        apps["t3"] = App("t3", [], NotOpen("t3: T3 Code is not open"))
+        question = a.quick("which agents are working")
+        assert "Two are working" in a.serve(question)
+        fails(lambda: a.find("the login bug thread", reach=True), "which one")
+        assert a.find("the latest login bug thread", reach=True)["id"] == "c1"
+        with patch.object(a, "task", return_value=""):
+            a.serve(a.quick("which agents in codex are working"))
+            assert a.find("that one", reach=True)["id"] == "x1"
+            assert "Fix login bug in Claude is working" in a.serve(a.quick("what is claude doing"))
+            assert a.find("that one", reach=True)["id"] == "c1"
+            apps["claude"].rows.append(("c2", "Reports", WORKING, 10, "busy"))
+            a.serve(a.quick("what is claude doing"))
+            fails(lambda: a.find("that one", reach=True), "which agent")
+            apps["claude"].rows.pop()
+        apps["codex"].down = TimeoutError()
+        a.about_these(apps["claude"].list())
+        assert "did not answer" in a.serve(a.quick("what is codex doing")) and not a.lately()
+        a.about_these(apps["claude"].list())
+        said = a.serve(question)
+        assert "Fix login bug" in said and "could not reach Codex" in said and "Antigravity" not in said and not a.lately(), said
+        with patch.object(a, "allow", side_effect=AssertionError("no recipient was established")):
+            for who in ("that one", "that one in Claude", "the one that is working", "the login bug thread"):
+                fails(lambda: a.serve(dict(act="send", to=who, text="Stop")), "which")
+        assert not h.asked and not a.kept and not any(app.sent for app in apps.values())
+        assert a.find("the login bug thread in Claude", reach=True)["id"] == "c1"
+        assert a.serve(a.quick("which agents in claude are working")) == "One is working in Claude: Fix login bug."
+        assert a.find("that one", reach=True)["id"] == "c1"
+        apps["codex"].down, apps["codex"].rows = None, []
+        apps["t3"].down = ConnectError("t3: could not open its index")
+        assert "could not reach T3 Code" in a.serve(question) and not a.lately()
+        apps["claude"].rows = [("c1", "Fix login bug", NEEDS_YOU, 30, "waiting")]
+        for text in ("what are my agents doing", "who is waiting"):
+            assert "could not reach T3 Code" in a.serve(a.quick(text)) and not a.lately()
+        apps["t3"].down = None
+        assert "Fix login bug" in a.serve(a.quick("who is waiting")) and a.lately()["id"] == "c1"
+    finally:
+        a.close()
 
 
 class Desk(App):
@@ -416,6 +691,26 @@ def waiting_chat():
     a, sent = once(yes=False)
     assert not sent and not a.kept and "the draft" in a.host.known[-1]
     assert once()[1] == [2] and once(ask=False)[1] == [1]
+
+
+def codex_waiting():
+    """An agent status request must not fetch or recite a previous turn."""
+    a, h, apps = desk()
+    app, reads = apps["codex"], []
+    row = dict(app="codex", id="x1", title="Billing", state=NEEDS_YOU, updated=time.time(), status="active", extra="", steps=0)
+    app.list = lambda limit=20: [dict(row)]
+    app.read = lambda *args, **kwargs: reads.append(True) or [dict(role="agent", text="Private reply from the previous turn?")]
+    try:
+        for flags, name in ((["waitingOnApproval"], "approval"), (["waitingOnUserInput"], "input"),
+                            (["waitingOnApproval", "waitingOnUserInput"], "approval and input")):
+            row["_request"] = tuple((kind, "private-turn") for kind in flags)
+            for speech in (a.status(), a.waiting()):
+                assert f"needs your {name} in Codex" in speech and "Private reply" not in speech, speech
+                assert "private-turn" not in speech + repr(h.pushed)
+        assert not reads
+        assert "Private reply" in a.read(row) and reads == [True]
+    finally:
+        a.close()
 
 
 def chief():
@@ -874,4 +1169,16 @@ def two_helpers():
 
 
 if __name__ == "__main__":
-    live(sys.argv[2:]) if sys.argv[1:2] == ["live"] else (first_words(), long_work(), two_helpers(), offline(), queue_recovery(), queue_writes(), waiting_chat(), chief(), on_it())
+    if sys.argv[1:2] == ["live"]:
+        live(sys.argv[2:])
+    elif sys.argv[1:2] == ["identity"]:
+        claude_identity()
+        stop_by_task()
+    else:
+        groups = {"sessions": (first_words, long_work, two_helpers, offline, queue_recovery, queue_writes, waiting_chat, codex_waiting, chief),
+                  "on_it": (on_it,)}
+        for group in sys.argv[1:] or groups:
+            if group not in groups:
+                raise SystemExit(f"Unknown agents test group: {group}")
+            for test in groups[group]:
+                test()
