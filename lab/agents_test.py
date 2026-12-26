@@ -300,7 +300,56 @@ def offline():
     ms = (time.perf_counter() - t) * 5
     assert ms < 2 and a.quick("what are my agents doing right now") and not a.quick("what are my friends doing")
     a.close()
+    partial_targets()
     print(f"offline: all good (quick {ms:.3f} ms)")
+
+
+def partial_targets():
+    """A missing list must not turn one of two active chats into the only possible recipient."""
+    from unittest.mock import patch
+
+    with patch.object(agents.parts, "stays", return_value=True):
+        a, h, apps = made(agy=NotOpen("agy: Antigravity is not open"))
+    try:
+        apps["claude"].rows = [("c1", "Fix login bug", WORKING, 30, "busy")]
+        apps["codex"].rows = [("x1", "Fix login bug", WORKING, 4 * 86400, "active")]
+        apps["t3"] = App("t3", [], NotOpen("t3: T3 Code is not open"))
+        question = a.quick("which agents are working")
+        assert "Two are working" in a.serve(question)
+        fails(lambda: a.find("the login bug thread", reach=True), "which one")
+        assert a.find("the latest login bug thread", reach=True)["id"] == "c1"
+        with patch.object(a, "task", return_value=""):
+            a.serve(a.quick("which agents in codex are working"))
+            assert a.find("that one", reach=True)["id"] == "x1"
+            assert "Fix login bug in Claude is working" in a.serve(a.quick("what is claude doing"))
+            assert a.find("that one", reach=True)["id"] == "c1"
+            apps["claude"].rows.append(("c2", "Reports", WORKING, 10, "busy"))
+            a.serve(a.quick("what is claude doing"))
+            fails(lambda: a.find("that one", reach=True), "which agent")
+            apps["claude"].rows.pop()
+        apps["codex"].down = TimeoutError()
+        a.about_these(apps["claude"].list())
+        assert "did not answer" in a.serve(a.quick("what is codex doing")) and not a.lately()
+        a.about_these(apps["claude"].list())
+        said = a.serve(question)
+        assert "Fix login bug" in said and "could not reach Codex" in said and "Antigravity" not in said and not a.lately(), said
+        with patch.object(a, "allow", side_effect=AssertionError("no recipient was established")):
+            for who in ("that one", "that one in Claude", "the one that is working", "the login bug thread"):
+                fails(lambda: a.serve(dict(act="send", to=who, text="Stop")), "which")
+        assert not h.asked and not a.kept and not any(app.sent for app in apps.values())
+        assert a.find("the login bug thread in Claude", reach=True)["id"] == "c1"
+        assert a.serve(a.quick("which agents in claude are working")) == "One is working in Claude: Fix login bug."
+        assert a.find("that one", reach=True)["id"] == "c1"
+        apps["codex"].down, apps["codex"].rows = None, []
+        apps["t3"].down = ConnectError("t3: could not open its index")
+        assert "could not reach T3 Code" in a.serve(question) and not a.lately()
+        apps["claude"].rows = [("c1", "Fix login bug", NEEDS_YOU, 30, "waiting")]
+        for text in ("what are my agents doing", "who is waiting"):
+            assert "could not reach T3 Code" in a.serve(a.quick(text)) and not a.lately()
+        apps["t3"].down = None
+        assert "Fix login bug" in a.serve(a.quick("who is waiting")) and a.lately()["id"] == "c1"
+    finally:
+        a.close()
 
 
 class Desk(App):

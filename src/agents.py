@@ -435,6 +435,15 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             self.known, self.fresh, self._listed_under = got, time.time(), rules
         return got
 
+    def missing_lists(self, got):
+        """A failed list can conceal a second match. A closed or private app is out of scope."""
+        return [APPS[a["app"]] for a in got if not a["ok"] and not self.private(a["app"])
+                and a["why"] not in ("it is not open", f"{APPS[a['app']]} is not open")]
+
+    def require_lists(self, got):
+        if lost := self.missing_lists(got):
+            raise pc.Trouble(f"I could not reach {' or '.join(lost)}. Which app and session do you mean?")
+
     @staticmethod
     def digest_target(text):
         """In 'the Claude migration chat in Codex' only the last name chooses the app."""
@@ -498,6 +507,8 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             raise pc.Trouble(f"{APPS[apps[0]]}: {shut[0]['why']}" if shut else f"there is no chat in {APPS[apps[0]]}")
         place = " in " + " or ".join(APPS[a] for a in apps) if apps else ""
         if want:
+            if reach and not apps:
+                self.require_lists(got)
             fits = self.digest_fits(want, rows, original) if digest else self.fit(want, rows, original)
             if not fits:
                 raise pc.Trouble(f"I could not find {' '.join(want)!r}{place}" + "".join(f"; {APPS[a['app']]}: {a['why']}" for a in shut))
@@ -516,9 +527,9 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             raise self.unclear(fits, apps)
         if len(fits) == 1 or newest and not want:
             return fits[0]
-        # Recency settles it only when it is plain: in use today, and the next one not for days.
+        # For a read, recency can settle it. A message needs him to say "latest" himself.
         first, second = (time.time() - when(r.get("updated")) for r in fits[:2])
-        if re.search(r"\b(?:latest|newest|last|most recent)\b", text) or first < 86400 and second > 3 * 86400:
+        if re.search(r"\b(?:latest|newest|last|most recent)\b", text) or not reach and first < 86400 and second > 3 * 86400:
             return fits[0]
         raise self.unclear(fits, apps)
 
@@ -576,12 +587,13 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                 if there := next((x for a in got for x in a["rows"] if (x["app"], x["id"]) == (r["app"], r["id"])), None):
                     return there
                 raise pc.Trouble("I do not see that one any more")          # it went, or it is private now: never the next best one instead
-            if "t3" in named:
-                raise pc.Trouble("which thread do you mean?")
+            raise pc.Trouble("which thread do you mean?" if "t3" in named else "which agent do you mean?")
         if set(named) - {"t3"}:                 # the other apps do not say where he was
             this = other = None
         if not (this or other or stands):
             return None
+        if stands and not named:
+            self.require_lists(got)
         late = next((a for a in got if a["app"] == "t3" and not a["ok"]), None)
         if late and (this or other or "t3" in named):       # what was true before may be another thread by now
             raise pc.Trouble(f"{APPS['t3']}: {late['why']}")
@@ -1245,7 +1257,8 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         self.show(got)
         rows = sorted((r for a in got if a["ok"] for r in a["rows"]), key=lambda r: -when(r.get("updated")))
         need, work, done = ([r for r in rows if r["state"] == s] for s in (NEEDS_YOU, WORKING, DONE))
-        self.about_these(need)
+        lost = self.missing_lists(got)
+        self.about_these([] if lost else need)
         out = []
         if need:
             one = len({r["app"] for r in need}) == 1
@@ -1259,7 +1272,6 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             out.append(count(len(work), more=bool(need)) + " working")
         if done and not need:
             out.append(f"{count(len(done), more=bool(work)).rsplit(' ', 1)[0]} finished in the last hour")
-        lost = [APPS[a["app"]] for a in got if not a["ok"] and "not open" not in a["why"] and not self.private(a["app"])]
         if lost:
             out.append(f"I could not reach {' or '.join(lost)}")
         out += [x.rstrip(".") for x in (self.unheard(), self.held()) if x]
@@ -1269,25 +1281,29 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         """"Which threads are done": by name."""
         got = self.look(only=[step["app"]] if step.get("app") else None)
         rows = sorted((r for a in got if a["ok"] for r in a["rows"] if r["state"] == step["state"]), key=lambda r: -when(r.get("updated")))
+        lost = self.missing_lists(got)
+        self.about_these([] if lost else rows)
         if step.get("app") and not got[0]["ok"]:
             return f"{APPS[step['app']]}: {got[0]['why']}"
         what = "finished in the last hour" if step["state"] == DONE else "working"
-        self.about_these(rows)
+        warning = f"I could not reach {' or '.join(lost)}." if lost else ""
         if not rows:
-            lost = [APPS[a["app"]] for a in got if not a["ok"] and "not open" not in a["why"] and not self.private(a["app"])]
-            if lost:
-                return f"I could not reach {' or '.join(lost)}."
-            return f"None {'has ' if step['state'] == DONE else 'is '}{what}."
+            return warning or f"None {'has ' if step['state'] == DONE else 'is '}{what}."
         head = count(len(rows)) + " working" if step["state"] == WORKING else f"{count(len(rows)).rsplit(' ', 1)[0]} {what}"
         same = len({r["app"] for r in rows}) == 1
         names = [short(r["title"]) if same else self.name(r) for r in rows[:4]]
-        return f"{head}{' in ' + APPS[rows[0]['app']] if same else ''}: {', '.join(names)}{f' and {len(rows) - 4} more' if len(rows) > 4 else ''}."
+        answer = f"{head}{' in ' + APPS[rows[0]['app']] if same else ''}: {', '.join(names)}{f' and {len(rows) - 4} more' if len(rows) > 4 else ''}."
+        return f"{answer} {warning}" if warning else answer
 
     def works(self, step):
         """"What is Claude working on": by name, with what each one was asked last."""
         app, name = step["app"], step["name"]
         if [w for w in spelled(re.sub(rf"\b(?:{CALLED[app]})\b", " ", name)) if w not in FILLER]:
-            r = self.find(name, newest=True)
+            try:
+                r = self.find(name, newest=True)
+            except pc.Trouble:
+                self.about_these([])
+                raise
             self.about_these([r])
             if r["state"] not in (WORKING, NEEDS_YOU):
                 return f"{self.name(r)} is {'done, since ' if r['state'] == DONE else 'not working. The last of it was '}{ago(r.get('updated')) or 'some time ago'}."
@@ -1295,8 +1311,10 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         else:
             got = self.look(only=[app])[0]
             if not got["ok"]:
+                self.about_these([])
                 return f"{APPS[app]}: {got['why']}"
             rows = sorted(got["rows"], key=lambda r: -when(r.get("updated")))
+            self.about_these([r for r in rows if r["state"] in (WORKING, NEEDS_YOU)])
         work, need = ([r for r in rows if r["state"] == s] for s in (WORKING, NEEDS_YOU))
         out = [f"{count(len(work))} working in {APPS[app]}."] if len(work) > 1 else [] if work or need else [f"Nothing is working in {APPS[app]} now."]
         for r, task in zip(work[:3], self.pool.map(self.task, work[:3])):
@@ -1324,13 +1342,13 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             observe(got)
         app in self.hub.apps or self.show(got)
         need = sorted((r for a in got if a["ok"] for r in a["rows"] if r["state"] == NEEDS_YOU), key=lambda r: -when(r.get("updated")))
-        self.about_these(need)
+        lost = self.missing_lists(got)
+        self.about_these([] if lost else need)
         out = [f"{count(len(need))} waiting for you." if len(need) > 1 else "" if need else "None of your agents is waiting for you."]
         for r, asks in zip(need[:3], self.pool.map(self.asks, need[:3])):
             out.append(f"{self.name(r)}{' asks: ' + asks.removeprefix('It asks: ') if asks.startswith('It asks: ') else ' needs you.' if not asks else ': ' + asks}")
         if len(need) > 3:
             out.append(f"The others are {' and '.join(short(r['title']) for r in need[3:5])}{' and more' if len(need) > 5 else ''}.")
-        lost = [APPS[a["app"]] for a in got if not a["ok"] and "not open" not in a["why"] and not self.private(a["app"])]
         if lost:
             if not need:
                 out.clear()
