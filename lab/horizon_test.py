@@ -414,6 +414,15 @@ class Turns(unittest.TestCase):
         self.assertTrue(all("Notepad was already opened" in b.prompts[0] for b in made))
 
     def test_until_i_say_stop_is_not_dictation(self):
+        # Stage changes synchronously on every click. Skip only the planner's
+        # fixed pause for a page to update, keeping the real clock for limits.
+        class PageClock:
+            def __getattr__(self, name):
+                return getattr(time, name)
+            def sleep(self, seconds):
+                if seconds != .06:
+                    time.sleep(seconds)
+        self.enterContext(patch.object(pilot, "time", PageClock()))
         for goal in ("Play a full game of chess and look for good moves", "Play a full game of chess and think a few moves ahead",
                      "Play chess and think through move options", "Play chess and look through three candidate moves each turn",
                      "Play chess to the end", "Play chess until the game is over", "Play chess until I tell you to stop",
@@ -1006,6 +1015,72 @@ class Turns(unittest.TestCase):
             self.assertEqual(horizon.ending("Stalemate", goal, [])[0], "done", goal)
             self.assertEqual(horizon.ending("You lost", goal, [])[0], "fail", goal)
 
+    def test_advice_followed_by_playing_the_move_is_not_a_recap(self):
+        for goal in ("Play chess, show me the best move, and only then play it.",
+                     "Play chess, show me the winning move, then just play it.",
+                     "Play chess, explain your best move, then play only that move.",
+                     "Play chess. Explain your best move, then play only that one.",
+                     "Play chess, explain your best move, then execute it.",
+                     "Play chess. Recommend the best move and play it.",
+                     "Play chess, describe your best moves, then just play them."):
+            self.assertIsNone(horizon.match(goal, Stage(True), []), goal)
+            self.assertEqual(horizon.game_reports(goal), (set(), set()), goal)
+        for goal in ("Play chess until the end, show me the best move, then just play it safe.",
+                     "Play a full game of chess and use the Sicilian Defense for the opening. Explain your best move.",
+                     "Play a full game of chess. Open with e4. Explain your best move when I get back."):
+            self.assertTrue(horizon.match(goal, Stage(True), []).recap, goal)
+
+    def test_advice_for_each_turn_does_not_end_the_game_or_request_a_recap(self):
+        for goal in ("Play a full game of chess. Recommend the best move and play it every turn.",
+                     "Play a full game of chess. Show me the best move and play it each turn.",
+                     "Play a full game of chess. Don’t show me the best move, just play it.",
+                     "Play a full game of chess. Don’t recommend the best move, just play it."):
+            self.assertIsNotNone(horizon.match(goal, Stage(True), []), goal)
+            self.assertEqual(horizon.game_reports(goal), (set(), set()), goal)
+        for goal in ("Don’t play a full game of chess. Recommend the best move and play it every turn.",
+                     "Don’t recommend the best move and play chess.",
+                     "Play a full game of chess. Don’t show me the best move. Don’t play it.",
+                     "Play a full game of chess. Recommend the best move and play it every turn, but stop after five moves."):
+            self.assertIsNone(horizon.match(goal, Stage(True), []), goal)
+
+    def test_report_timing_does_not_change_the_scope_of_play(self):
+        for goal in ("Play chess, show me the best move, then play it",
+                     "Play chess and show me the best move, then play the move. Tell me who won.",
+                     "Play chess. Explain your best move. Make that move.",
+                     "Play chess. Tell me who won. Stop after five moves. Report the score when I return.",
+                     "Play chess until I get back. Report the score when I get back. Be careful.",
+                     "Play chess and tell me who won when I return, but stop if I ask.",
+                     "Play chess until the end, then start another match.",
+                     "Play chess. Report the score when I return. Play again."):
+            self.assertIsNone(horizon.match(goal, Stage(True), []), goal)
+        for goal in ("Play chess, show me the best move, then play it",
+                     "Play chess. Don’t tell me who won. Don't report the score when I return.",
+                     "Play chess. Report the score of yesterday's game. Be careful.",
+                     'Type "tell me who won when I return".'):
+            self.assertEqual(horizon.game_reports(goal), (set(), set()), goal)
+        for goal, now, later in (
+                ("Play chess. Report the result. Be careful. Explain your best move when I get back.", {"result"}, {"recap"}),
+                ("Play chess. Report the score upon my return. Explain your best move.", {"recap"}, {"score"}),
+                ("Play chess and tell me who won now, then report the score when I get back. Be careful.", {"winner"}, {"score"}),
+                ("Play chess. Report the score when I get back. Be careful. Tell me who won.", {"winner"}, {"score"}),
+                ("Play chess. Explain your best move when I return. Keep the king safe.", set(), {"recap"}),
+                ("Play chess. Tell me who won, and the final score, when I get back.", set(), {"winner", "score"})):
+            self.assertTrue(horizon.match(goal, Stage(True), []).recap, goal)
+            self.assertEqual(horizon.game_reports(goal), (now, later), goal)
+
+    def report_on_board(self, task, score, status):
+        w = Stage(True)
+        w.mark("Your turn")
+        def click(row):
+            w.did.append(row["label"])
+            w.mark(score)
+        w.click = click
+        p, d = planner(w, lambda t: [dict(do="click", id=1), dict(do="click", id=2)])
+        p.brain.max_calls = 1
+        r = p.run(task, w, pilot.LOCAL_TURNS, d)
+        self.assertEqual((r["status"], len(w.did), r["calls"]), (status, 1, 1), (task, score))
+        return r
+
     def test_winner_report_stops_queued_play_on_a_verified_board_result(self):
         goal = "Play chess until we win or lose, whichever comes first. Tell me who won."
         for task, score, status, report in (
@@ -1014,31 +1089,68 @@ class Turns(unittest.TestCase):
                 (goal, "Checkmate", "unverified", "can't tell who won"),
                 ("Play chess. Tell me the final score", "Game over", "unverified", "can't confirm the final score"),
                 ("Play chess until the end, but don’t start a rematch", "Game over", "done", "Game over"),
+                ("Play chess until the end. Don't play again.", "Game over", "done", "Game over"),
+                ("Play chess until the end. Never play another game.", "Black won", "done", "Black won"),
                 ("Play chess. Tell me who won and the final score. Be careful.", "1-0", "done", "White won 1-0"),
                 ("Play chess. Tell me who won and the final score. Be careful.", "White won", "unverified", "final score"),
                 ("Play chess until we win or until we draw and tell me the final score", "½-½", "done", "½-½"),
                 ("Play chess until we win or until we draw and tell me the final score", "Game drawn", "unverified", "final score"),
-                ("Play chess. Report the final score upon my return.", "White won\nScore: 1-0", "done", "White won 1-0"),
-                ("Play chess. Tell me who won as soon as we're back.", "Game over", "unverified", "can't tell who won"),
-                ("Play chess and tell me who won, and the final score when I get back. Don’t coach me.", "White won", "unverified", "final score"),
+                ("Play chess. Report the final score.", "White won\nScore: 1-0", "done", "White won 1-0"),
+                ("Play chess. Tell me who won.", "Game over", "unverified", "can't tell who won"),
+                ("Play chess and tell me who won, and the final score. Don’t coach me.", "White won", "unverified", "final score"),
                 ("Play chess. Tell me the final score. Tell me who won.", "Stalemate\n1/2-1/2", "done", "1/2-1/2"),
-                ("Play chess and tell me who won when I get back", "Game over: Checkmate\nWhite won.", "done", "White won")):
-            w = Stage(True)
-            w.mark("Your turn")
-            def click(row):
-                w.did.append(row["label"])
-                w.mark(score)
-            w.click = click
-            p, d = planner(w, lambda t: [dict(do="click", id=1), dict(do="click", id=2)])
-            p.brain.max_calls = 1
-            r = p.run(task, w, pilot.LOCAL_TURNS, d)
-            self.assertEqual((r["status"], len(w.did), r["calls"]), (status, 1, 1), score)
+                ("Play chess and tell me who won", "Game over: Checkmate\nWhite won.", "done", "White won")):
+            r = self.report_on_board(task, score, status)
             if status == "done":
                 self.assertEqual(r["proof"], [dict(shows=score.splitlines()[-1])])
             self.assertIn(report, r["say"])
+            self.assertFalse(r.get("on_return"))
             self.assertNotIn("rank", r["say"])
         self.assertEqual(horizon.ending("You lost", goal, [])[0], "done")
         self.assertEqual(horizon.ending("Game over", goal, [])[0], "unverified")
+
+    def test_only_the_requested_part_of_a_report_waits_for_return(self):
+        for task, score, status, report in (
+                ("Play chess. Report the final score upon my return.", "White won\nScore: 1-0", "done", "White won 1-0"),
+                ("Play chess. Tell me who won as soon as we're back.", "Game over", "unverified", "can't tell who won"),
+                ("Play chess and tell me who won, and the final score when I get back. Don’t coach me.", "White won", "unverified", "final score"),
+                ("Play chess and tell me who won when I get back", "Game over: Checkmate\nWhite won.", "done", "White won")):
+            r = self.report_on_board(task, score, status)
+            self.assertEqual(r["say"], "Chess report ready. Say “I’m back”.")
+            self.assertIn(report, r["on_return"])
+            self.assertNotIn("rank", r["on_return"])
+            evidence = horizon.outcome(score.splitlines()[-1])
+            self.assertEqual(horizon.ending(evidence, task, []), (status, r["on_return"]))
+        for task, now, later in (
+                ("Play chess, tell me who won. Report the score when I get back.", "Black won", "0-1"),
+                ("Play chess. Report the score. Tell me who won when I get back.", "0-1", "Black won")):
+            r = self.report_on_board(task, "Game over\n0-1", "done")
+            self.assertIn(now, r["say"])
+            self.assertNotIn(later, r["say"])
+            self.assertIn(later, r["on_return"])
+            self.assertNotIn(now, r["on_return"])
+
+    def test_a_split_report_does_not_disclose_the_other_part(self):
+        task = "Play chess. Report the result. Explain your best move when I return."
+        status, now, later = horizon.report_match("Black won", task, [], "2...Qh4#")
+        self.assertEqual(status, "done")
+        self.assertIn("Black won", now)
+        self.assertNotIn("Qh4", now)
+        self.assertIn("2...Qh4#", later)
+        self.assertNotIn("Black won", later)
+        task = "Play chess. Tell me who won. Report the score when I return."
+        status, now, later = horizon.report_match("White won", task, [])
+        self.assertEqual(status, "unverified")
+        self.assertIn("White won", now)
+        self.assertNotIn("score", now)
+        self.assertIn("can't confirm the final score", later)
+        self.assertNotIn("White", later)
+        status, now, later = horizon.report_match(None, task, [])
+        self.assertEqual(status, "unverified")
+        self.assertIn("can't tell who won", now)
+        self.assertNotIn("score", now)
+        self.assertEqual(later, "I can't confirm the final score.")
+        self.assertEqual(horizon.report_match("White won", "Play chess", []), ("done", "The board shows White won.", ""))
 
     def test_a_numeric_score_cannot_override_a_loss(self):
         goal = "Win this chess game as White and tell me the final score"
@@ -1926,6 +2038,207 @@ class Calls(unittest.TestCase):
         self.until(s, lambda: any(m.get("status") for m in s.pushed))
         self.assertEqual(s.pushed[-1]["status"], "done")
         self.assertEqual(len(w.did), 14)
+
+    def report_call(self, now=horizon.REPORT_READY, hold=False):
+        """Use the live request queue and scripted board evidence, without a speaker or a planner."""
+        book = self.enterContext(patch.object(app.sent, "BOOK", app.sent.Book()))
+        s = self.begin(Stage(True), None)
+        goal = "Play chess. Report the score when I get back."
+        if now != horizon.REPORT_READY:
+            goal = "Play chess. Tell me who won. Report the score when I get back."
+        x = Fake(s=s, goal=goal, later="The final score is 0-1.", book=book, calls=[], spoken=[],
+                 noted=[], helped=[], returned=[], finished=[], release=threading.Event())
+        self.addCleanup(x.release.set)
+        def run(task, *args, **kwargs):
+            x.calls.append(task)
+            if task != goal:
+                return dict(status="answer", say="Ordinary answer.", calls=0)
+            if hold and not x.release.wait(3):
+                raise AssertionError("the test did not finish the game")
+            return dict(status="done", say=now, on_return=x.later, steps=[], calls=1)
+        s.terppilot.run = run
+        s.tell = s.speak = x.spoken.append
+        s.host.addons["hello"] = Fake(helped=lambda r: x.helped.append(repr(r)) or r)
+        s.host.noted = lambda task, r: x.noted.append((task, repr(r)))
+        s.rests = lambda: x.finished.append(s.job[1])
+        s.aside = lambda: False
+        # Capture what actually goes back to the caller, before any later mutation.
+        put = app.Errand.put
+        def reply(back, result):
+            x.returned.append(repr(result))
+            put(back, result)
+        self.enterContext(patch.object(app.Errand, "put", reply))
+        return x
+
+    def written_report(self, s, text):
+        def write():
+            try:
+                s.written(text)
+            except Exception as e:
+                s.failures.append(e)
+        typed = threading.Thread(target=write, daemon=True)
+        typed.start()
+        typed.join(3)
+        self.assertFalse(typed.is_alive(), text)
+        self.assertFalse(s.failures, s.failures)
+
+    def no_report_in_history(self, x):
+        for channel in (x.helped, x.noted, x.returned, x.s.records, x.s.recent,
+                        x.s.outcome, [vars(r) for r in x.book.list]):
+            self.assertNotIn("0-1", repr(channel))
+            self.assertNotIn("on_return", repr(channel))
+
+    def still_private(self, x):
+        self.assertEqual(x.s.chess_report, x.later)
+        self.no_report_in_history(x)
+        self.assertNotIn("0-1", repr((x.spoken, x.s.pushed)))
+        self.assertNotIn("on_return", repr(x.s.pushed))
+
+    def test_written_chess_report_waits_for_a_local_return(self):
+        x = self.report_call()
+        s = x.s
+        self.written_report(s, x.goal)
+        self.until(s, lambda: x.finished == [x.goal])
+        self.assertTrue(x.returned)
+        self.assertEqual(x.spoken, [])
+        self.still_private(x)
+        self.written_report(s, "Tell Pat I’m back")
+        self.until(s, lambda: x.finished[-1] == "Tell Pat I’m back")
+        self.still_private(x)
+        for text, phone, waits in (("I’m back", True, False), ("Tell me the chess score", False, True)):
+            back = app.Errand()
+            back.phone, back.waits = phone, waits
+            s.jobs.put((s.epoch, text, [], back))
+            back.get(timeout=2)
+            self.until(s, lambda: x.finished[-1] == text)
+            self.still_private(x)
+        before = list(x.calls)
+        helped = list(x.helped)
+        self.written_report(s, "Tell me the chess score")
+        self.until(s, lambda: x.later in x.spoken)
+        self.assertEqual(s.chess_report, "")
+        self.assertEqual(x.spoken.count(x.later), 1)
+        self.assertEqual(x.calls, before)
+        self.assertEqual(x.helped, helped)
+        self.no_report_in_history(x)
+
+    def test_return_queued_during_chess_delivers_once_without_a_planner(self):
+        x = self.report_call(hold=True)
+        s = x.s
+        s.jobs.put((s.epoch, x.goal, [], None))
+        self.until(s, lambda: bool(x.calls))
+        s.jobs.put((s.epoch, "I’m back", [], None))
+        x.release.set()
+        self.until(s, lambda: x.later in x.spoken)
+        self.assertEqual(x.calls, [x.goal])
+        self.assertEqual(x.spoken, [x.later])
+        self.assertEqual(s.chess_report, "")
+        self.no_report_in_history(x)
+        self.written_report(s, "Tell me the chess score")
+        self.until(s, lambda: x.finished[-1] == "Tell me the chess score")
+        self.assertEqual(x.spoken.count(x.later), 1)
+
+    def test_stop_discards_only_the_remaining_chess_report(self):
+        x = self.report_call("Black won.")
+        s = x.s
+        s.jobs.put((s.epoch, x.goal, [], None))
+        self.until(s, lambda: x.finished == [x.goal])
+        self.assertEqual(x.spoken, ["Black won."])
+        self.still_private(x)
+        s.written("stop")
+        self.assertEqual(s.chess_report, "")
+        self.assertEqual(x.calls, [x.goal])
+        self.assertNotIn(x.later, x.spoken)
+
+    def test_forgetting_during_chess_cannot_restore_the_score(self):
+        x = self.report_call(hold=True)
+        s = x.s
+        s.jobs.put((s.epoch, x.goal, [], None))
+        self.until(s, lambda: bool(x.calls))
+        s.forget_chess(time.time() - 600)
+        x.release.set()
+        self.until(s, lambda: x.finished == [x.goal])
+        self.assertFalse(s.chess_report)
+        self.assertNotIn(horizon.REPORT_READY, repr(s.pushed))
+        self.assertNotIn("0-1", repr((x.spoken, s.pushed)))
+        self.no_report_in_history(x)
+
+    def test_a_game_finishing_after_stop_cannot_file_a_report(self):
+        x = self.report_call(hold=True)
+        s = x.s
+        s.jobs.put((s.epoch, x.goal, [], None))
+        self.until(s, lambda: bool(x.calls))
+        s.written("stop")
+        x.release.set()
+        self.until(s, lambda: x.finished == [x.goal])
+        self.assertEqual(s.chess_report, "")
+        self.assertNotIn(x.later, x.spoken)
+        self.assertNotIn("0-1", repr((x.noted, s.records, s.pushed)))
+
+    def stop_during_chess_return(self, at_receipt):
+        x = self.report_call()
+        s = x.s
+        self.written_report(s, x.goal)
+        self.until(s, lambda: x.finished == [x.goal])
+        self.still_private(x)
+        before = s.epoch
+        # Stop just after the worker claims the result, or just after it
+        # records the receipt. Neither a callback nor the voice may get it.
+        owner, method = (x.book, "over") if at_receipt else (app.deck, "alone")
+        original = getattr(owner, method)
+        def interrupted(*args, **kwargs):
+            result = original(*args, **kwargs)
+            s.stop()
+            return result
+        with patch.object(owner, method, interrupted):
+            self.written_report(s, "I’m back")
+            self.until(s, lambda: x.finished[-1] == "I’m back")
+        self.assertEqual(s.epoch, before + 1)
+        self.assertEqual(s.chess_report, "")
+        self.assertEqual(x.calls, [x.goal])
+        self.assertEqual(x.helped, [])
+        self.assertNotIn("0-1", repr((x.spoken, s.pushed)))
+        self.no_report_in_history(x)
+
+    def test_stop_after_claiming_a_chess_report_suppresses_it(self):
+        self.stop_during_chess_return(at_receipt=False)
+
+    def test_stop_at_the_chess_receipt_cannot_speak_the_result(self):
+        self.stop_during_chess_return(at_receipt=True)
+
+    def test_double_escape_discards_an_idle_chess_report(self):
+        x = self.report_call()
+        s = x.s
+        self.written_report(s, x.goal)
+        self.until(s, lambda: x.finished == [x.goal])
+        self.still_private(x)
+        with patch.object(app.native, "since", return_value=1):
+            s.escape([time.perf_counter() - .15])
+        self.assertEqual(s.chess_report, "")
+        self.assertEqual(x.spoken, [])
+        self.no_report_in_history(x)
+
+    def test_an_immediate_second_game_supersedes_the_pending_score(self):
+        x = self.report_call()
+        s = x.s
+        self.written_report(s, x.goal)
+        self.until(s, lambda: x.finished == [x.goal])
+        self.still_private(x)
+        next_game = "Play chess. Report the final score."
+        previous = s.terppilot.run
+        def run(task, *args, **kwargs):
+            if task == next_game:
+                return dict(status="done", say="White won 1-0.", steps=[], proof=[dict(shows="1-0")], calls=1)
+            return previous(task, *args, **kwargs)
+        s.terppilot.run = run
+        self.written_report(s, next_game)
+        self.until(s, lambda: x.finished[-1] == next_game)
+        self.assertEqual(s.chess_report, "")
+        self.assertTrue(any("1-0" in m.get("text", "") for m in s.pushed))
+        self.written_report(s, "I’m back")
+        self.until(s, lambda: x.finished[-1] == "I’m back")
+        self.assertNotIn("0-1", repr((x.spoken, s.pushed)))
+        self.no_report_in_history(x)
 
     def test_an_unverified_session_result_does_not_get_swallowed(self):
         for state, ending in (("needs_you", dict(do="done")), ("done", dict(do="done", say="I sent a reply.")),

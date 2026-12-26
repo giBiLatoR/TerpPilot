@@ -133,6 +133,13 @@ def order(goal):
     return " ".join(QUOTED.sub(" ", said).translate(PUNCTUATION).split())
 
 
+def back_for_game(goal):
+    """A direct return, never part of quoted text or a message for somebody else."""
+    said = " ".join(goal.translate(PUNCTUATION).lower().split()).rstrip(".!?")
+    return said in {"i'm back", "i am back", "im back", "we're back", "we are back", "i've returned", "i have returned",
+                    "what was the chess result", "what was the chess score", "tell me the chess result", "tell me the chess score"}
+
+
 def watching(goal):
     said = order(goal)
     if not (UNTIL.search(said) and INTENT.search(said)) or LITERAL.search(said):
@@ -745,10 +752,12 @@ def result(ending, window=None, earlier=frozenset(), side=None):
 
 # Use the recorded move number, not a clock or a move suggested in prose.
 SAN = r"(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?[!?]{0,2}"
-# Only a trailing recap and a separate opening choice are advice. Never
-# shorten the goal sent to the planner or strip a limit attached to either.
+# Only separate clauses can be taken out of play instructions. Never
+# shorten the goal sent to the planner or strip a limit attached to advice.
 FOLLOW_UP = r"(?:[.!?;,] (?:and then |then |and )?| (?:and then |then |and ))"
-COACHING = re.compile(r"\b(?:as (?:my |our |a |the )?(?:chess )?(?:coach|teacher|tutor|mentor)|(?:coach|tutor|mentor) (?:me|us)|show me (?:the |a |your |our )?best moves?)\b", re.I)
+SUGGEST = r"(?:recommend|suggest) (?:the |a |your |our )?(?:best|winning|next) moves?"
+COACHING = re.compile(r"\b(?:as (?:my |our |a |the )?(?:chess )?(?:coach|teacher|tutor|mentor)|(?:coach|tutor|mentor) (?:me|us)"
+                      r"|show me (?:the |a |your |our )?best moves?|" + SUGGEST + r")\b", re.I)
 # A later refusal still counts. "Don't play the game too aggressively"
 # modifies style, whereas "don't play the game" cancels the request.
 NO_GAME = re.compile(r"\b(?:don't|do not|never|not to)(?: want you to)? (?:play|keep playing|continue(?: playing)?|finish)"
@@ -756,7 +765,7 @@ NO_GAME = re.compile(r"\b(?:don't|do not|never|not to)(?: want you to)? (?:play|
                      r"(?=$|[.,;!?]| (?:anymore|at all|instead|again|and|or|then|but|now|for me)\b)", re.I)
 NO_COACHING = re.compile(r"(?:^|[.!?;,]? )(?:(?:and|but|then) )?(?:please )?(?:don't|do not|never) (?:coach|tutor|mentor) (?:me|us)"
                          r"(?=$|[.!?;,]| (?:and|but|then)\b)", re.I)
-REMATCH = r"(?:start|play) (?:a )?rematch"
+REMATCH = r"(?:(?:start|play) (?:(?:a )?rematch|(?:another|a second) (?:chess )?(?:game|match))|play again)"
 NO_REMATCH = re.compile(r"(?:[.!?;,] (?:(?:and|then|but) )?| (?:and|then|but) )(?:please )?(?:don't|do not|never) "
                         + REMATCH + r"(?=$|[.!?;,]| (?:and|but|then)\b)", re.I)
 CAREFUL = re.compile(FOLLOW_UP + r"(?:please )?be careful[.!]?$", re.I)
@@ -765,11 +774,23 @@ BACK = r"(?:(?:i|we) (?:get back|come back|return)|" + AWAY + r" back)"
 RETURN = r"(?:(?:when|once|after|as soon as) " + BACK + r"|(?:upon|on) (?:my|our) return)"
 GAME_LIMIT = re.compile(r"\b(?:" + RETURN + r"|(?:by the time|or|before|if) " + BACK + r"|(?:by|before) (?:my|our) return"
                         r"|while (?:" + AWAY + r" )?(?:away|gone|out|asleep|absent|not (?:here|around|back))"
-                        r"|" + REMATCH + r"|play again)\b", re.I)
-RECAP = re.compile(FOLLOW_UP + r"(?:explain|show me|describe) (?:the |your |our )?(?:best|winning|last|final) moves?[.!?]?$", re.I)
+                        r"|" + REMATCH + r")\b", re.I)
+RECAP = r"(?:explain|show me|describe) (?:the |your |our )?(?:best|winning|last|final) moves?"
+# "Just play it" carries out the advice. "Just play it safe" describes a style.
+PLAY_ADVICE = re.compile(FOLLOW_UP + r"(?:please )?(?:just |only )?(?:play|make|do|execute) (?:just |only )?"
+                         r"(?:it(?! safe\b)|them|(?:that|this|the|your|those|these) (?:best |winning )?(?:moves?|ones?))\b", re.I)
+# Neither opting out of advice nor repeating it every turn asks for a
+# single move or a postgame report. Keep any limit after the clause.
+MOVE_ADVICE = r"(?:" + SUGGEST + "|" + RECAP + ")"
+NO_ADVICE = re.compile(FOLLOW_UP + r"(?:please )?(?:don't|do not|never) " + MOVE_ADVICE + r"(?=$|[.!?;,]| but\b)", re.I)
+EACH_TURN = re.compile(FOLLOW_UP + r"(?:please )?" + MOVE_ADVICE + PLAY_ADVICE.pattern + r" (?:on )?(?:every|each) turn\b", re.I)
 REPORT_ITEM = r"(?:who (?:has )?won|(?:the )?(?:final )?(?:result|winner|score))"
-REPORT = re.compile(FOLLOW_UP + r"(?:please )?(?:(?:tell|show) me|let me know|report) " + REPORT_ITEM +
-                    r"(?:,? and " + REPORT_ITEM + r")?(?: " + RETURN + r")?[.!?]?$", re.I)
+# Leave the following separator in place. It can introduce a deadline,
+# a different report with its own timing, or a preference about play.
+REPORT = re.compile(r"(?:^|" + FOLLOW_UP + r")(?:please )?(?:(?:(?:tell|show) me|let me know|report) "
+                    + REPORT_ITEM + r"(?:,? and " + REPORT_ITEM + r")?|who (?:has )?won|(?P<recap>" + RECAP + r"))"
+                    r"(?: now|,? (?P<later>" + RETURN + r"))?(?:[.!?]?$|(?=[.!?;,] | (?:and|then|but) ))", re.I)
+REPORT_READY = "Chess report ready. Say “I’m back”."
 # Only two terminal outcomes may share this suffix. Never absorb another
 # deadline, handoff or a request to start a second game.
 PAIRED_END = re.compile(r"\b((?:until|till) (i|we|you) (?:win|lose|draw)),? or (?:(?:until|till) )?\2 (win|lose|draw)\b", re.I)
@@ -781,21 +802,39 @@ OPEN_WITH = re.compile(FOLLOW_UP + rf"(?:please )?(?:open|start|begin)(?: the ga
 def game_line(goal):
     # Separate asides can hide a result request. Keep limits attached to them.
     line = NO_REMATCH.sub("", NO_COACHING.sub("", order(goal)))
+    line = EACH_TURN.sub("", NO_ADVICE.sub("", line))
     return CAREFUL.sub("", line).strip().lstrip(".!?;, ")
 
 
 def after_game(line):
-    """Only complete trailing reports can carry their own delivery time."""
-    recap, report = False, ""
-    for _ in range(3):                  # the winner, the score and an explanation, in either order
-        if tail := REPORT.search(line):
-            report = "score" if "score" in tail[0].lower() else report or "winner"
-        elif tail := RECAP.search(line):
-            recap = True
+    """Separate the instructions for play from each requested report."""
+    now, later = set(), set()
+
+    def take(clause):
+        parts = later if clause["later"] else now
+        if clause["recap"]:
+            parts.add("recap")
         else:
-            break
-        line = line[:tail.start()]
-    return line, recap, report
+            what = clause[0].lower()
+            if "who" in what or "winner" in what:
+                parts.add("winner")
+            if "score" in what:
+                parts.add("score")
+            if "result" in what:
+                parts.add("result")
+        return ""
+
+    command = REPORT.sub(take, line)
+    if "recap" in now | later and (CARRY_OUT.search(line) or PLAY_ADVICE.search(line)):
+        # "Show me the best move, then play it" asks for that one move.
+        return "", frozenset(), frozenset()
+    return CAREFUL.sub("", command).strip(), frozenset(now), frozenset(later)
+
+
+def game_reports(goal):
+    """Fields to deliver immediately and on return, respectively."""
+    _, now, later = after_game(game_line(goal))
+    return now, later
 
 
 def game_request(goal):
@@ -804,9 +843,11 @@ def game_request(goal):
     if re.search(r"\b(?:full|whole|entire) (?:chess )?(?:game|match)\b", line, re.I) and not re.search(r"\b(?:moves?|turns?)\b", line, re.I):
         line = re.sub(r"\bi(?:'ll| will) play the next one\b", "I will play the next game", line, flags=re.I)
     request, _, _ = after_game(line)
+    if not request:
+        return ""
     # "Show me the best move" can ask for coaching right now. Only treat
     # it as a recap when the owner also named a whole game or its outcome.
-    if COACHING.search(line) and not re.search(r"\b(?:full|whole|entire|finish|win|draw|checkmate|stalemate|ends|over)\b", request, re.I):
+    if COACHING.search(line) and not re.search(r"\b(?:full|whole|entire|finish|win|draw|checkmate|stalemate|ends|over|(?:until|till|to) the end)\b", request, re.I):
         return line
     return RESULT_ORDER.sub(r"\1", OPEN_WITH.sub("", request))
 
@@ -869,9 +910,9 @@ def table_ply(window):
 
 def match(goal, window, talk):
     if chess(goal, window, talk):
-        _, recap, report = after_game(game_line(goal))
+        now, later = game_reports(goal)
         # Stop on the board result before an already queued rematch click.
-        return Match(window, bool(recap or report or NO_REMATCH.search(order(goal))), playing_side(goal, talk))
+        return Match(window, bool(now or later or NO_REMATCH.search(order(goal))), playing_side(goal, talk))
     return None
 
 
@@ -1015,27 +1056,67 @@ class Match:
         return advanced
 
 
+def recap_text(mate):
+    if mate:
+        return f"The board marks {mate} as checkmate. The king was in check with no legal escape. I can't rank my moves from that alone."
+    return "I couldn't verify the final move or rank my moves from the result alone."
+
+
 def ending(outcome, goal, talk, mate=""):
+    """The complete report, for callers that don't split delivery."""
     status, saw = score_result(outcome, goal, talk)
-    if status == "done" and after_game(game_line(goal))[1]:
-        if mate:
-            saw += f" The board marks {mate} as checkmate. The king was in check with no legal escape. I can't rank my moves from that alone."
-        else:
-            if "stalemate" in outcome.casefold():
-                saw += " The player to move had no legal move and wasn't in check."
-            saw += " I couldn't verify the final move or rank my moves from the result alone."
+    if status == "done" and any("recap" in parts for parts in game_reports(goal)):
+        if not mate and "stalemate" in outcome.casefold():
+            saw += " The player to move had no legal move and wasn't in check."
+        saw += " " + recap_text(mate)
     return status, saw
+
+
+def report_match(outcome, goal, talk, mate=""):
+    """Status, what can be said now, and what must stay private until return."""
+    outcome = outcome or ""
+    status, complete = ending(outcome, goal, talk, mate)
+    now, later = game_reports(goal)
+    if not later:
+        return status, complete, ""
+    if not now:
+        return status, REPORT_READY, complete
+
+    # Render each part directly from the verified result. Never try to
+    # redact the other part out of prose that already includes both.
+    def describe(parts):
+        lines = []
+        if "winner" in parts or "result" in parts:
+            if outcome in ("1-0", "0-1"):
+                lines.append("White won." if outcome == "1-0" else "Black won.")
+            elif outcome in DRAW_POINTS:
+                lines.append("The game ended in a draw.")
+            elif outcome:
+                lines.append("The board shows " + outcome.rstrip(".") + ".")
+            else:
+                lines.append("I can't see how that game ended.")
+            if outcome.casefold() in ("game over", "checkmate") or not outcome and "winner" in parts:
+                lines.append("I can't tell who won.")
+        if "score" in parts:
+            lines.append(f"The final score is {outcome}." if POINTS.fullmatch(outcome) else "I can't confirm the final score.")
+        if "recap" in parts:
+            lines.append(recap_text(mate if outcome else ""))
+        return " ".join(lines)
+    return status, describe(now), describe(later)
 
 
 def score_result(outcome, goal, talk):
     """A final score shows who won. Only call it a requested win when
     the winner is known to be the owner's side."""
+    now, later = game_reports(goal)
+    report = now | later
     if not outcome:
-        return "unverified", "I can't see how that game ended."
+        return "unverified", "I can't see how that game ended." + (" I can't confirm the final score." if "score" in report else "")
     saw = "The board shows " + outcome.rstrip(".") + "."
-    _, _, report = after_game(game_line(goal))
-    if report:
-        if report == "score" and not POINTS.fullmatch(outcome):
+    if report & {"winner", "score", "result"}:
+        if "score" in report and not POINTS.fullmatch(outcome):
+            if "winner" in report and outcome.casefold() in ("game over", "checkmate"):
+                saw += " I can't tell who won."
             return "unverified", saw + " I can't confirm the final score."
         if outcome.casefold() in ("game over", "checkmate"):
             return "unverified", saw + " I can't tell who won."

@@ -2874,11 +2874,12 @@ class TerpPilot:
             return (game and game.away(self.window)) or (watched_page is not None and horizon.target(self.window) != watched_page)
 
         def finish(status, say, **extra):
+            later = ""
             if left_target() or game and (self.halted or self.gone()):
                 status, say = "stopped", ""
                 extra.pop("proof", None)
             elif game and status == "done":
-                status, say = horizon.ending(game.result(extra, self.window), goal, talk, game.mate)
+                status, say, later = horizon.report_match(game.result(extra, self.window), goal, talk, game.mate)
             if status == "stopped":
                 self.drop()
             self.open = status == "ask"
@@ -2898,6 +2899,12 @@ class TerpPilot:
             if self.past.report and status != "stopped":
                 ok, back = self.past.report
                 status, say = ("ask" if back.endswith("?") else "answer") if status == "done" and not ok else status, back if all(s["do"] == "undo" for s in self.steps) else f"{back} {say}"
+            if later:
+                # The ordinary receipt can be read by the planner and add-ons.
+                # They may see only the part the owner requested immediately.
+                extra.pop("proof", None)
+                if status in ("done", "unproven", "unverified"):
+                    extra["on_return"] = later
             return dict(status=status, say=say, steps=self.steps, calls=calls, repairs=repairs,
                         first_action_ms=self.first, total_ms=round(1000 * total), focus_ms=round(self.focus_ms), **extra)
 
