@@ -308,6 +308,8 @@ class ClaudeAdapter(Adapter):
         if not conv.get("_pid"):
             raise NotOpen("claude: that session is closed. Open it in Claude once, then it can be reached")
         reg = self._reg(conv)
+        if (reg.get("sessionId") or str(conv["_pid"])) != conv["id"]:   # a process can now host another chat
+            raise ConnectError("claude: that session changed before I could send the message")
         pipe = reg.get("messagingSocketPath")
         if not pipe:
             raise ConnectError("claude: session has no messagingSocketPath (old CLI version?)")

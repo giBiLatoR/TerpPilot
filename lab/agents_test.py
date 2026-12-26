@@ -98,7 +98,89 @@ def until(what, wait=8):
     return False
 
 
+def stop_by_task():
+    from unittest.mock import patch
+    from agent_connect.adapters import claude as adapter
+    import begun
+    import reflex
+    import words
+
+    raw = "Tell the one fixing the login bug to stop."
+    assert not words.is_stop(raw) and not any(begun.stops(raw))
+    assert words.is_stop("Stop") and begun.stops("Stop")[1]
+    with patch.object(agents.parts, "stays", return_value=True):
+        a, h, apps = made(raw, yes=True)
+    claude, codex = apps["claude"], apps["codex"]
+    try:
+        step = a.quick(reflex.plain(reflex.smooth(raw)))
+        assert step == dict(do="agent", act="send", to="the one fixing the login bug", text="Stop fixing the login bug.")
+        assert not a.quick("stop") and not a.quick("tell the one fixing the login bug not to stop")
+        assert not a.quick("tell the one fixing the login bug to stop when the tests pass")
+        send = lambda: a.serve(step)
+        login = ("c1", "Fix login bug", WORKING, 30, "busy")
+        report = ("x1", "Build report", WORKING, 10, "active")
+        claude.rows, codex.rows = [login], [report]
+        apps["agy"].down = NotOpen("agy: Antigravity is not open")
+        with patch.object(a, "book"), patch.object(a, "follow"), patch.object(a, "seen", return_value="landed") as seen:
+            assert "cannot confirm" in send()
+            assert len(h.asked) == 1 and "Fix login bug in Claude" in h.asked[0]
+            assert claude.sent == [("c1", step["text"], ME, NOTE)] and not codex.sent
+            claude.sent.clear()
+            claude.rows, codex.rows = [("c1", "Build report", WORKING, 30, "busy")], [("x1", "Fix log-in bug", WORKING, 10, "active")]
+            seen.return_value = "queued"
+            got = send()
+            assert "gets it next" in got and "cannot confirm" in got
+            assert "Fix log-in bug in Codex" in h.asked[-1] and codex.sent == [("x1", step["text"], ME, NOTE)] and not claude.sent
+            codex.sent.clear()
+            h.asked.clear()
+            for state in (WORKING, IDLE):
+                claude.rows = [("c1", "Fix login bug", state, 9 * 86400, "")]
+                fails(send, "Which one", "Claude", "Codex")
+            codex.rows = [report]
+            fails(send, "working session")                   # an idle match alone
+            claude.rows = [("c1", "Fix logon bug", WORKING, 30, "busy")]
+            fails(send, "working session")                   # no near spellings
+            claude.rows = [("c1", "Fix bug in login documentation", WORKING, 30, "busy")]
+            fails(send, "working session")                   # the topic itself must be in the title
+            claude.rows = [login]
+            with patch.object(a, "private", side_effect=lambda app, title="": title == login[1]):
+                fails(send, "working session")
+            with patch.object(codex, "down", TimeoutError()):
+                fails(send, "could not check Codex")
+            with patch.object(codex, "down", ConnectError("codex: could not open its index")):
+                fails(send, "could not check Codex")
+            assert not h.asked
+            h.yes = False
+            fails(send, "nothing was sent")
+            with patch.object(h, "approve", side_effect=lambda *_: setattr(claude, "rows", [("c2", *login[1:])]) or True):
+                fails(send, "session changed")
+            hidden = set()
+            with patch.object(h, "approve", side_effect=lambda *_: hidden.add(login[1]) or True), \
+                    patch.object(a, "private", side_effect=lambda app, title="": title in hidden):
+                fails(send, "working session")
+            with patch.object(h, "approve", side_effect=lambda *_: a.stop() or True):
+                fails(send, "nothing was sent")
+            h.yes = True
+            with patch.object(claude, "send", side_effect=NotOpen("claude: closed")):
+                fails(send, "delivery")
+            assert not a.kept and not any(app.sent for app in apps.values())
+    finally:
+        a.close()
+
+    # Claude can switch chats in the same process after the final listing.
+    ad = adapter.ClaudeAdapter()
+    with patch.object(ad, "_reg", return_value=dict(sessionId="c2", messagingSocketPath="unused")), \
+            patch.object(adapter, "_sessions_dir", side_effect=AssertionError("should not look for a key")):
+        try:
+            ad.send(dict(id="c1", _pid=77), step["text"])
+        except ConnectError as e:
+            assert "session changed" in str(e)
+        else:
+            raise AssertionError("sent to a replacement session")
+
+
 def offline():
+    stop_by_task()
     a, h, apps = made("message the research bot and tell it to check the top posts")
     who = lambda name: a.find(name)["id"]
     assert who("the research bot") == who("Research in Grokbot") == "g1"                # the very name wins over a longer title
