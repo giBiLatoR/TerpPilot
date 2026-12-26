@@ -1,15 +1,17 @@
 """\"Write Codex a proper prompt for ...": his few words become a whole message, he sees all of it, and it can be changed before it goes out. The model is made up here, and so are the apps. No window, nothing goes to the internet.
 `prompt_test.py claude` or `... chatgpt` lets the real model write a few, to be read by a person."""
 from here import LAB, ROOT
-import os, sys, threading, time
+import json, os, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path[:0] = [ROOT, LAB]
 import agents, agents_test, privacy, pulls_test, t3_test as t3                  # noqa: E402
 from t3_test import BAD, W, check, says                                         # noqa: E402
 
 START, t3.HOME = time.time(), t3.HOME.with_name("t3prompt")       # of its own: other tests with a pretend T3 Code may run at the same time
+agents.Agents.AGAIN = .05                                          # all of it is said at once here
 until, SHOWN = agents_test.until, privacy.names.hides
 KEY = "ghp_" + "abcdefghij0123456789" * 2
 GOOD = "Make the three calls at the same time.\nKeep the session as it is.\nDone when the form shows sooner.\nTell me the times before and after."
@@ -17,6 +19,15 @@ MADE_UP = "Fix it in src/other.js, please, and tell me."
 FIX, CODEX = dict(act="ask", proper=True, to=["the login page thread"], text="fix it"), dict(act="send", proper=True, to=["Codex"], text="fix the test")
 NEW = dict(act="new", proper=True, app="T3 Code", text="show the wind too")
 ASK, ASK_CODEX = "write the login page thread a proper prompt to fix it", "write codex a proper prompt to fix the test"
+
+
+def command(line, input=b"", **_):
+    """What the pretend command of T3 Code does, without a program of its own each time. That one is tested in t3_test.py."""
+    got = W.command([x for x in line[1:] if x != "--json"], input.decode()); wrong = isinstance(got, str)
+    return SimpleNamespace(returncode=int(wrong), stdout=b"" if wrong else json.dumps(got).encode(), stderr=got.encode() if wrong else b"")
+
+
+t3.T.subprocess = SimpleNamespace(run=command, TimeoutExpired=subprocess.TimeoutExpired)
 
 
 class Mind:
