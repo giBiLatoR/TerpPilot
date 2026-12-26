@@ -111,6 +111,8 @@ def stop_by_task():
     with patch.object(agents.parts, "stays", return_value=True):
         a, h, apps = made(raw, yes=True)
     claude, codex = apps["claude"], apps["codex"]
+    listed = claude.list
+    claude.list = lambda limit=20: [dict(r, _stop_source=(None, False)) for r in listed(limit)]  # named mock sessions
     try:
         step = a.quick(reflex.plain(reflex.smooth(raw)))
         assert step == dict(do="agent", act="send", to="the one fixing the login bug", text="Stop fixing the login bug.")
@@ -204,6 +206,7 @@ def stop_by_task():
             with patch.object(claude, "send", side_effect=NotOpen("claude: closed")):
                 fails(send, "delivery")
             assert not a.kept and not any(app.sent for app in apps.values())
+            stop_identity(a, h, claude, codex, send, step["text"])
     finally:
         a.close()
 
@@ -219,7 +222,108 @@ def stop_by_task():
             raise AssertionError("sent to a replacement session")
 
 
+def stop_identity(a, h, claude, codex, send, text):
+    """Real Claude rows, scripted lists and an in-memory registry. No agent pipe is opened."""
+    from unittest.mock import mock_open, patch
+    from agent_connect.adapters import claude as adapter
+    ad = adapter.ClaudeAdapter()
+    reg = dict(_pid=77, _regfile="fake", hostSessionId="A", sessionId="c1", name="Fix login bug",
+               cwd="mock/fix-login-bug", status="busy", messagingSocketPath="test-pipe")
+    for fallback in (dict(reg, sessionId=None), dict(reg, name=None)):
+        row = ad._conv(fallback)
+        assert row["title"] and row["id"] and not row["_stop_source"]
+        with patch.object(claude, "list", return_value=[row]), patch.object(h, "approve") as approval:
+            fails(send, "working session")
+            with patch.object(codex, "rows", [("x1", "Fix login bug", WORKING, 10, "active")]):
+                fails(send, "Which one")
+            assert not approval.called and not claude.sent and not codex.sent
+
+    original = ad._conv(reg)
+    with patch.object(claude, "list", side_effect=[[original], [ad._conv(dict(reg, hostSessionId="B"))]]):
+        fails(send, "session changed")
+        assert not claude.sent
+    with patch.object(claude, "list", return_value=[original]), patch.object(claude, "send", wraps=claude.send) as out:
+        assert "cannot confirm" in send()
+        target = out.call_args.args[0]
+        assert target["_targeted_stop"] and "_targeted_stop" not in original
+        assert claude.sent == [("c1", text, ME, NOTE)]
+    with patch.object(ad, "_reg", return_value=reg):
+        assert ad._send_reg(target) is reg
+    desktop = dict(reg, name=None)
+    record = dict(cliSessionId="c1", title="Fix login bug")
+    with patch.object(ad, "_reg", return_value=desktop):
+        assert ad._send_reg(dict(ad._conv(desktop, record), _targeted_stop=True)) is desktop
+        assert not ad._conv(desktop, dict(record, cliSessionId="c2"))["_stop_source"]
+    # The PID fallback is still valid for ordinary messages, not targeted stops.
+    bare = dict(reg, sessionId=None)
+    with patch.object(ad, "_reg", return_value=bare):
+        assert ad._send_reg(ad._conv(bare)) is bare
+    # A real session ID may itself be the decimal PID. Losing it must still be detected.
+    numbered = dict(reg, sessionId="77")
+    pinned = dict(ad._conv(numbered), _targeted_stop=True)
+    for change in (dict(sessionId=None), dict(hostSessionId="B"), dict(cwd="other"), dict(name="Build report"),
+                   dict(status="idle"), dict(messagingSocketPath="replacement")):
+        with patch.object(ad, "_reg", side_effect=[numbered, dict(numbered, **change)]) as read, \
+                patch.object(adapter, "_sessions_dir", return_value="mock"), patch.object(adapter, "ctypes", None), \
+                patch.object(adapter, "open", mock_open(read_data='{"peerToken":"fixture"}'), create=True), \
+                patch.object(ad, "_transcript_path", side_effect=AssertionError("changed before the last read")):
+            try:
+                ad.send(pinned, text)
+            except ConnectError as e:
+                assert "session changed" in str(e) and read.call_count == 2
+            else:
+                raise AssertionError("a replacement was accepted on the last read")
+
+
+def claude_identity():
+    """Exercise the regular send path through its final registry check with no files or real pipe."""
+    from io import StringIO
+    from unittest.mock import Mock, patch
+    from agent_connect.adapters import claude as adapter
+
+    class ReachedPipe(Exception):
+        pass
+
+    ad = adapter.ClaudeAdapter()
+    row = dict(_pid=77, _regfile="registry", sessionId="c1", hostSessionId="host", procStart=10,
+               name="Pricing", status="busy", messagingSocketPath="fixture")
+
+    def attempt(listed, first, last, expect_pipe=False):
+        conv = ad._conv(listed)
+        reads = iter([first, last])
+        def file(path, **kwargs):
+            data = next(reads) if path == "registry" else {"peerToken": "fixture"}
+            return StringIO(json.dumps(data))
+        fake = Mock()
+        opened = fake.windll.kernel32.CreateFileW
+        opened.side_effect = ReachedPipe
+        with patch.object(adapter, "ctypes", fake), patch.object(adapter, "_sessions_dir", return_value="mock"), \
+                patch.object(ad, "_transcript_path", side_effect=FileNotFoundError), \
+                patch.object(adapter, "open", file, create=True):
+            try:
+                ad.send(conv, "Check the total.")
+            except ReachedPipe:
+                assert expect_pipe and opened.call_count == 1
+            except ConnectError as e:
+                assert not expect_pipe and not isinstance(e, NotOpen) and "session changed" in str(e) and not opened.called
+            else:
+                raise AssertionError("the fake pipe cannot send")
+
+    bare = dict(row, sessionId=None)
+    legacy = {k: v for k, v in row.items() if k not in ("sessionId", "hostSessionId", "procStart")}
+    attempt(row, row, dict(row, status="idle"), True)
+    attempt(bare, bare, bare, True)
+    attempt(legacy, legacy, legacy, True)
+    for listed, changed in ((row, dict(row, sessionId="c2")), (row, bare), (dict(row, sessionId="77"), bare),
+                            (bare, dict(row, sessionId="77")), (bare, dict(bare, hostSessionId="other")),
+                            (bare, dict(bare, procStart=11)), (legacy, dict(legacy, messagingSocketPath="replacement"))):
+        attempt(listed, changed, changed)
+        attempt(listed, listed, changed)
+    attempt(row, row, dict(row, messagingSocketPath="replacement"))
+
+
 def offline():
+    claude_identity()
     stop_by_task()
     a, h, apps = made("message the research bot and tell it to check the top posts")
     who = lambda name: a.find(name)["id"]
@@ -1047,6 +1151,9 @@ def two_helpers():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["live"]:
         live(sys.argv[2:])
+    elif sys.argv[1:2] == ["identity"]:
+        claude_identity()
+        stop_by_task()
     else:
         groups = {"sessions": (first_words, long_work, two_helpers, offline, queue_recovery, queue_writes, waiting_chat, chief),
                   "on_it": (on_it,)}

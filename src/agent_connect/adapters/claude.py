@@ -160,13 +160,28 @@ class ClaudeAdapter(Adapter):
         return os.path.join(_projects_dir(), _encode_cwd(reg.get("cwd") or ""),
                             (reg.get("sessionId") or "") + ".jsonl")
 
+    @staticmethod
+    def _binding(reg: dict) -> list:
+        # The fallback PID can have exactly the same digits as a real session ID.
+        # An older registration may have only the process and its pipe.
+        pipe = reg.get("messagingSocketPath") if not reg.get("sessionId") else None
+        endpoint = hashlib.sha256(pipe.lower().encode()).hexdigest() if isinstance(pipe, str) and pipe else None
+        return [bool(reg.get("sessionId")), reg.get("hostSessionId"), reg.get("procStart"), endpoint]
+
     def _conv(self, reg: dict, rec: Optional[dict] = None) -> dict:
         cwd, status, rec = reg.get("cwd") or "", reg.get("status") or "?", rec or {}
         changed = reg.get("statusUpdatedAt") or reg.get("updatedAt") or ""
         state = WORKING if status not in ("idle", "?", "blocked", "waiting") else \
             NEEDS_YOU if status in ("blocked", "waiting") else self._rest(rec, changed)
-        return {"app": "claude", "id": reg.get("sessionId") or str(reg["_pid"]),
-                "title": rec.get("title") or reg.get("name") or os.path.basename(cwd.rstrip("\\/")) or "(unnamed)",
+        # Process and folder labels remain useful for browsing. They cannot
+        # identify the particular chat and task someone asked us to stop.
+        title = rec.get("title") or reg.get("name")
+        sid = reg.get("sessionId")
+        explicit = (isinstance(sid, str) and sid.strip() and isinstance(title, str) and title.strip()
+                    and (not rec.get("cliSessionId") or rec["cliSessionId"] == sid))
+        return {"app": "claude", "id": sid or str(reg["_pid"]), "_binding": self._binding(reg),
+                "title": title or os.path.basename(cwd.rstrip("\\/")) or "(unnamed)",
+                "_stop_source": (reg.get("hostSessionId"), bool(rec.get("title"))) if explicit else None,
                 "status": status, "state": state, "updated": reg.get("updatedAt") or "", "steps": 0, "extra": cwd,
                 "kind": reg.get("entrypoint") or "", "_pid": reg["_pid"], "_regfile": reg["_regfile"]}
 
@@ -293,9 +308,28 @@ class ClaudeAdapter(Adapter):
                 return super()._mine(conv, receipt, self.read(conv, last=1_000_000, full=True, tail=more))
         return pos, msgs
 
-    def _size(self, conv: dict) -> int:
+    def _send_reg(self, conv: dict) -> dict:
+        reg = self._reg(conv)
+        if ((reg.get("sessionId") or str(conv["_pid"])) != conv["id"]
+                or "_binding" in conv and self._binding(reg) != conv["_binding"]):
+            # NotOpen would queue an ordinary message for a later retry.
+            raise ConnectError("claude: that session changed before I could send the message")
+        if conv.get("_targeted_stop"):
+            source = conv.get("_stop_source")
+            if (not source or reg.get("sessionId") != conv["id"] or reg.get("hostSessionId") != source[0]
+                    or (reg.get("cwd") or "") != conv["extra"] or not source[1] and reg.get("name") != conv["title"]
+                    or reg.get("status") in (None, "", "idle", "?", "blocked", "waiting", "closed")):
+                raise ConnectError("claude: that session changed before I could send the message")
+        return reg
+
+    def _size(self, conv: dict, *, expected_pipe=None) -> int:
+        # Only the transcript size is optional. A failed identity check
+        # while preparing a message must prevent the pipe write.
+        reg = self._send_reg(conv) if expected_pipe else self._reg(conv)
+        if expected_pipe and reg.get("messagingSocketPath") != expected_pipe:
+            raise ConnectError("claude: that session changed before I could send the message")
         try:
-            return os.path.getsize(self._transcript_path(self._reg(conv)))
+            return os.path.getsize(self._transcript_path(reg))
         except OSError:
             return 0
 
@@ -325,9 +359,7 @@ class ClaudeAdapter(Adapter):
     def send(self, conv: dict, text: str, sender: Optional[str] = None, note: str = "", wait: bool = True) -> dict:
         if not conv.get("_pid"):
             raise NotOpen("claude: that session is closed. Open it in Claude once, then it can be reached")
-        reg = self._reg(conv)
-        if (reg.get("sessionId") or str(conv["_pid"])) != conv["id"]:   # a process can now host another chat
-            raise ConnectError("claude: that session changed before I could send the message")
+        reg = self._send_reg(conv)
         pipe = reg.get("messagingSocketPath")
         if not pipe:
             raise ConnectError("claude: session has no messagingSocketPath (old CLI version?)")
@@ -342,7 +374,8 @@ class ClaudeAdapter(Adapter):
         # gives only its name. It asserts no permission mode either, because it has none.
         name = re.sub(r'["<>\r\n]+', "", sender or "agent-connect")
         body = (frame_text(text, name, note) if note else text).replace("</cross-session-message", "<\\/cross-session-message")
-        receipt = receipt_for(text, id=str(uuid.uuid4()), size=self._size(conv))
+        size = self._size(conv, expected_pipe=pipe)
+        receipt = receipt_for(text, id=str(uuid.uuid4()), size=size)
         frames = [
             json.dumps({"type": "auth", "token": token}),
             json.dumps({"msgV": 1, "msg_id": receipt["id"], "type": "user", "priority": "next",

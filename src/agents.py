@@ -782,6 +782,8 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                 title = terms(row["title"])
                 if row["status"] != "closed" and set(want) <= set(title) and title_numbers(want, title):
                     fits.append(row)
+                    if row["app"] == "claude" and not row.get("_stop_source"):
+                        continue                 # a folder or process can add doubt, never prove the target
                     if row["state"] == WORKING and row.get("id") and describes(title):
                         working = True
         # Codex only checks the state of recent threads. An idle label on
@@ -810,10 +812,10 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         with agentlog.asking() as asked:
             self.allow(text, conv["title"], conv["app"], his=False)
         now = target()
-        if self.digest_identity(now) != identity:
+        if self.digest_identity(now) != identity or now.get("_stop_source") != conv.get("_stop_source"):
             raise pc.Trouble("The session changed. Nothing was sent.")
         try:
-            got = self.deliver(now, text, False, said=said, asked=asked, keep_closed=False)
+            got = self.deliver(now, text, False, said=said, asked=asked, targeted_stop=True)
         except ConnectError as e:
             raise pc.Trouble(f"I could not confirm delivery of the stop request: {plain(e)}") from e
         return f"I sent a stop request. {self.name(now)} {got}. I cannot confirm the work stopped."
@@ -1144,13 +1146,14 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             return self.host.approve(f"Send this to {place}", many=rows)
         return self.host.approve(f'Send "{text}" to {place}', title)
 
-    def deliver(self, conv, text, answer, wait=2.5, team=None, said="", asked=(), windows=None, keep_closed=True):
+    def deliver(self, conv, text, answer, wait=2.5, team=None, said="", asked=(), windows=None, keep_closed=True, *, targeted_stop=False):
         """Hand it over, then look in the app whether it is there. If that chat is closed, the message is kept for it. said, asked: his words and answers that led to it, for agentlog.py."""
         ad, start = self.hub[conv["app"]], time.time()
         try:
-            receipt = ad.send(conv, text, sender=ME, note=ASKED if answer else NOTE, wait=False)
+            outgoing = dict(conv, _targeted_stop=True) if targeted_stop and conv["app"] == "claude" else conv
+            receipt = ad.send(outgoing, text, sender=ME, note=ASKED if answer else NOTE, wait=False)
         except NotOpen as e:
-            if not keep_closed:
+            if targeted_stop or not keep_closed:
                 raise
             self.keep(conv["app"], self.name(conv), conv, text, answer)
             raise NotOpen(f"{plain(e).split('. ')[0]}. {LATER}")
