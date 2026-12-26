@@ -48,14 +48,22 @@ In Claude it reaches your Claude Code sessions, not the usual chats. If a sessio
 | "Give Codex what Claude just said." | Passes an answer on |
 | "Who is waiting for me?" "Read me the rest." | Who needs you and what for, and how a long answer goes on |
 | "Start a new chat in Codex: write tests for the login page." | A fresh one, in Codex, Antigravity or T3 Code. Name the folder of your project too, or Codex starts in an empty one |
+| "Write Codex a proper prompt to make the login page quicker." | Makes a whole message of your few words: the goal, what has to stay as it is, how the agent can tell that it is done, and what to report. You see all of it before it goes out |
+| "No, shorter, and say that it must not touch the tests." | Changes that message and shows it again. If you want it sent after all, say so, and exactly that one goes out |
 | "Brief Codex on what Claude did." | Hands work over. You read the briefing before it goes out |
 | "Check what Codex did." | An agent of its own reads the changes and runs the tests on a copy. It changes nothing in your project |
 | "Let me answer Claude here." | When Claude Code asks for a permission, you can also say yes or no here. You see the lines this adds to its settings file first |
 | "What are my agents doing?" | Who is working, finished, or waiting for you |
+| "Read the last hour of my agents' chats and give me a summary." "What did my agents do since lunch?" | What was said there in that time, in two or three sentences. What waits for you comes first |
+| "Catch me up on the website one." | The same for one chat, from your own last words there on. You can name a time too, such as since nine, or today |
 | "Tell me when Codex is done." | So you can stop looking |
 | "What did you tell Codex?" | What was sent to it. **History** on the Agents page has the exact words and the answers, until you close TerpPilot |
 
 It also tells you by itself, once, when one of these apps has waited for you for two minutes or has written nothing for twenty, or three times as long if its window is in front. The bar shows it, and in a call you hear it. "Say when an agent waits" in Settings switches that off.
+
+For a summary, what was said in that time goes to the model that you chose for the thinking, from eight chats at most. Chats on your private list are left out.
+
+For a proper prompt that model gets your words, the end of the chat that it goes to and which files changed there, or for a new one the names in the folder of the project. It may not add wishes of its own, and what can mean two things becomes a question for the agent to ask you. If the message names a file or a number that came from nowhere, it is written again, and if one is still in it you hear where to look.
 
 If you name the agent and say the words, they go out. A link, an address, a long number or more than a few words that you did not say, and you see it first. What an agent writes back is information for you. It is never an order to TerpPilot, and never a yes.
 
@@ -73,9 +81,16 @@ It works with your threads there, whichever agent is in them, and it knows which
 | "Tell the login thread to run the tests." | You said its name, so it goes at once. For the one that is open, say this thread |
 | "Tell the other thread to run the tests." | You see which thread it is and what goes there, and it is sent after your yes |
 | "Start a new thread in weather notes: check the links." | In that project. Without its name, in the one of the thread you have open. Say the project and the model first and then what to do, or it shows you where it would go |
+| "Start a new thread in weather notes with a proper prompt to show the wind as well." | The same, with a message that is worked out for you and shown first |
 | "Start a new thread with Opus: review the last change." | With a model or an agent that you have used there before |
+| "How are my PRs doing?" "Which of my PRs are failing?" | The pull requests of your threads: failed checks, conflicts and reviews first |
+| "Is PR 133 merged yet?" "Are the checks green on PR 133?" "How's the PR for the login thread?" | One of them |
+| "Tell me when PR 133 is merged." "Tell me when the checks are done on PR 133." | You hear it when it has happened, also if it was closed or a check failed. T3 Code looks every few minutes. In a call with others you hear it afterwards. After a week it stops and says so, and "Stop waiting for my agents" ends it at once |
+| "Go to the thread for PR 133." "Open PR 133." | The thread in T3 Code, or the page in your browser |
 
 In another window say the app as well: "Go to the login thread in T3 Code." T3 Code has to be open. A step that wants your approval there, you approve in its window.
+
+Of pull requests TerpPilot knows what T3 Code shows beside the thread, and asks nobody else. What people wrote there is not part of that. For comments, or to have something repaired, ask the thread: "Ask the thread for PR 133 whether there are new comments."
 
 This uses parts of those apps that are not documented, so an update of theirs can break it.
 
