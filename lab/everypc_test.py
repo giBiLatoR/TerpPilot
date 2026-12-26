@@ -655,6 +655,7 @@ check("  and a new file is found there, at the top and deep down", lambda: far[2
 
 def named_markdown():
     """Use the same quick command and service as a typed request, without starting the file index."""
+    import across
     docs = Path(tempfile.mkdtemp(dir=HOME))
     vault = docs / "Work"
     for sub in ("Projects", ".obsidian", "Archive"):
@@ -670,8 +671,10 @@ def named_markdown():
     files.places, files.dirs, files.halt = {"documents": [docs]}, {str(vault): []}, False
     files.lock = contextlib.nullcontext()
     s = mine(files=files)
+    other = across.Across(Fake())             # a filename must never need a desktop or a matching window
     def ask(goal):
         s.host.terppilot.goal, s.host.said = goal, goal + " user: earlier request"
+        assert not other.note_question(goal, None) and other.beside(goal, Fake()) == ("", {})
         step = s.quick(system.reflex.plain(goal), None)
         assert step == dict(do="sys", act="find", kind="markdown note")
         return s.serve(step, None)
@@ -686,10 +689,15 @@ def named_markdown():
         assert not s.found and not s.every
         assert "one local folder" in said(lambda: ask("Find my Markdown note Budget in Documents/Work/.."))
         assert "one local folder" in said(lambda: ask("Find my Markdown note Budget in Documents//outside"))
+        assert "one local folder" in said(lambda: ask("Find my Markdown note Budget in Documents/Work/.obsidian"))
         s.host.said = ""
         assert "Ask for" in said(lambda: s.serve(dict(do="sys", act="find", kind="markdown note", open=True), None))
     (vault / "Archive" / "Roadmap 42.markdown").write_text("another")
-    both = ask(f'Find my Markdown note "Roadmap 42" in "{vault}"')
+    # The test runner keeps TEMP below .check-*, deliberately invalid as a
+    # spoken scope. Map just the absolute fixture name to the real test files.
+    absolute = Path(vault.anchor) / "Local Documents" / "Work"
+    with patch.object(system, "Path", lambda p: vault if Path(p) == absolute else Path(p)):
+        both = ask(f'Find my Markdown note "Roadmap 42" in "{absolute}"')
     assert "2 notes" in both and "Archive" in both and "Projects" in both and not s.found
     files.stopped = True
     return "Stopped" in said(lambda: files.markdown("Budget", "Work"))
@@ -699,25 +707,26 @@ def local_vault_only():
     """No existence probe on a mapped drive or past a junction, even when a folder is queued."""
     files = object.__new__(system.Files)
     files.lock, files.halt, files.stopped = contextlib.nullcontext(), False, False
-    files.places = {"documents": [Path(r"Z:\Docs")]}
-    files.dirs = {r"Z:\Work": [], r"Z:\Work Folder": []}
+    drive = Path("Z:/")
+    files.places = {"documents": [drive / "Docs"]}
+    files.dirs = {str(drive / name): [] for name in ("Work", "Work Folder")}
     name = system.named_note('Find the Markdown note "Budget" in "Work Folder"')
     def blocked(path):
         return "one local folder" in said(lambda: files.markdown("Budget", path))
     with patch.object(system, "k", Fake(GetDriveTypeW=lambda root: 4)), patch.object(os.path, "isdir", side_effect=AssertionError), \
             patch.object(os, "lstat", side_effect=AssertionError), patch.object(os, "scandir", side_effect=AssertionError):
-        assert all(blocked(path) for path in (r"\\host\Docs", r"Z:\Remote", "Documents/Work", "Work", "Z:relative"))
+        assert all(blocked(path) for path in (r"\\host\Docs", str(drive / "Remote"), "Documents/Work", "Work", "Z:relative"))
     with patch.object(system, "k", Fake(GetDriveTypeW=lambda root: 3)), patch.object(os, "lstat", return_value=Fake(st_file_attributes=0)) as inspect, \
             patch.object(os, "scandir") as scan:
         assert files.markdown(*name) == []
-        scan.assert_called_once_with(Path(r"Z:\Work Folder"))
+        scan.assert_called_once_with(drive / "Work Folder")
         inspect.reset_mock()
         inspect.return_value = Fake(st_file_attributes=0x410)
         assert blocked("Documents/Private")
-        inspect.assert_called_once_with(Path(r"Z:\Docs"))
+        inspect.assert_called_once_with(drive / "Docs")
         scan.assert_called_once()
         inspect.side_effect = [Fake(st_file_attributes=n) for n in (0, 0, 0x410)]
-        scan.return_value.__enter__.return_value = [Fake(name="Archive", path=r"Z:\Work\Archive", stat=lambda **k: Fake(st_file_attributes=0), is_dir=lambda **k: True)]
+        scan.return_value.__enter__.return_value = [Fake(name="Archive", path=str(drive / "Work" / "Archive"), stat=lambda **k: Fake(st_file_attributes=0), is_dir=lambda **k: True)]
         assert blocked("Work") and scan.call_count == 2
         files.dirs = {str(i): [] for i in range(20_001)}
         assert "smaller folder" in said(lambda: files.markdown("Budget", "Unknown"))
