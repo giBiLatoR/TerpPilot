@@ -441,7 +441,8 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             return ()
         return [dict(a, rows=[r for r in a["rows"] if not self.veiled(r)]) for a in self.known]
 
-    def look(self, wait=5.0, only=None, pending=None):
+    def look(self, wait=5.0, only=None, pending=None, t3=None):
+        """t3: T3 Code's answer, if it has just been asked and is the only one wanted."""
         rules = self.session_rules()
         asked = list(only or self.hub.apps)
         free = [n for n in asked if not self.private(n)]        # an app he wants left alone is not even asked
@@ -450,7 +451,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         if pending is not None:
             for n in set(pending) - set(free):
                 pending.pop(n)
-        got = self.hub.list(limit=80, wait=wait, only=free, **({"pending": pending} if pending is not None else {})) if free else []
+        if t3 and free:
+            got = [dict(app="t3", ok=True, why="", rows=t3.list(80))]
+        else:
+            got = self.hub.list(limit=80, wait=wait, only=free, **({"pending": pending} if pending is not None else {})) if free else []
         if self.session_rules() != rules:
             if pending is not None:
                 pending.clear()
@@ -1047,8 +1051,8 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         rows = [*convs.values(), *was.values()]         # every chat that something in it comes from
         apps = {a for n in names for a, how in CALLED.items() if re.search(rf"\b(?:{how})\b", n.lower())}
         model = str(step.get("with") or "").strip() or next((APPS[a] for a in ("claude", "codex", "agy") if a in apps), None)         # as in new()
-        works = lambda: ({self.worker(where, model)} if new and where else set()) | (old["works"]() if old else set())
-        apps |= works() | (old["apps"] if old else set())
+        jobs = ({(where["id"], model)} if new and where else set()) | (old["jobs"] if old else set())
+        apps |= self.workers(jobs) | (old["apps"] if old else set())
         for x in apps:
             if shut := self.private(x):
                 raise pc.Trouble(f"{APPS.get(x, x)}: {privacy.CLOSED.format(shut)}")
@@ -1063,11 +1067,8 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
         def still(to=()):
             """Each of these can take a while: a model that starts, a card that waits for him. By then he may have let go of it, or have made something private that it comes from or goes to. to: chats that were found just now."""
-            if mine in self.composing:
-                same = self.unchanged([*rows, *to], homes, apps)
-                apps.update(works())            # it can be another one by now. Asked last, because the look at the projects takes a moment and does not say whose they are
-                if not same or any(map(self.private, apps)):
-                    raise pc.Trouble("I could not verify that chat again, so nothing was sent")
+            if mine in self.composing and not self.unchanged([*rows, *to], homes, jobs, apps):
+                raise pc.Trouble("I could not verify that chat again, so nothing was sent")
             if mine not in self.composing:
                 raise pc.Declined("he let go of it")
             if (d := self.draft) and d["mine"] is mine:
@@ -1079,7 +1080,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 got, more = (old["got"], []) if old and not change else self.worded(text, change, old, convs, names, where, said, still)
                 with self.showing:              # one after the other: "shorter" is about the one that he sees
                     still()
-                    draft = dict(step=step, names=names, convs=convs, of={(r["app"], r["id"]): r for r in rows}, homes=homes, apps=apps, works=works, text="\n".join(filter(None, (text, change))), got=got, at=time.time(), mine=mine)
+                    draft = dict(step=step, names=names, convs=convs, of={(r["app"], r["id"]): r for r in rows}, homes=homes, apps=apps, jobs=jobs, text="\n".join(filter(None, (text, change))), got=got, at=time.time(), mine=mine)
                     with self.lock:
                         if mine not in self.composing:
                             return
@@ -1117,42 +1118,48 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         with self.lock:
             self.draft = None if self.draft is draft else self.draft
 
-    def now(self, convs):
-        """The same chats as they are now. One that is private by now is not in any list."""
-        got = self.look(only=list(dict.fromkeys(c["app"] for c in convs.values()))) if convs else []
-        rows = {(r["app"], r["id"]): r for a in got for r in a["rows"]}
-        for c in convs.values():
-            if (c["app"], c["id"]) not in rows:
-                raise pc.Trouble(next((f"{APPS[a['app']]}: {a['why']}" for a in got if a["app"] == c["app"] and not a["ok"]), "I do not see that chat any more"))
-        return {k: rows[c["app"], c["id"]] for k, c in convs.items()}
-
-    def worker(self, where, model):
-        """Whose agent would work in a new thread of that project."""
+    def workers(self, jobs, t3=None):
+        """Whose agents would work in new threads of T3 Code. jobs: the project and the model of each."""
         try:
-            return self.hub["t3"].worker(where["id"], model)
+            return {(t3 or self.hub["t3"]).worker(*x) for x in jobs}
         except ConnectError as e:
             raise pc.Trouble(f"{APPS['t3']}: {plain(e)}")
 
-    def homes(self, them):
-        """The same projects of T3 Code as they are now."""
-        if not them:
-            return []
-        if not self.look(only=["t3"])[0]["ok"]:         # asks T3 Code itself; projects() alone may know them from a moment ago
-            raise pc.Trouble(f"I could not reach {APPS['t3']}")
-        try:
-            now = {p["id"]: p for p in self.hub["t3"].projects() if not self.private("t3", p["title"])}
-        except ConnectError as e:
-            raise pc.Trouble(f"{APPS['t3']}: {plain(e)}")
-        if any(p["id"] not in now for p in them):
-            raise pc.Trouble("I do not see that project any more")
-        return [now[p["id"]] for p in them]
+    def afresh(self, rows, homes, jobs, apps):
+        """(these chats, these projects of T3 Code) as they are now. Raises if one of them is gone or private, or one of the apps is, or an agent that would work there; that one is put in apps.
+        T3 Code comes last and answers once, for all of it: with a second answer, one of them could have a private name in it that nobody looks at."""
+        keys = {(r["app"], r["id"]) for r in rows}
+        asked = {a for a, _ in keys} | ({"t3"} if homes or jobs else set())
+        if any(map(self.private, asked | apps)):        # then it is not even asked
+            raise pc.Trouble("that is private")
+        got, now, there = self.look(only=sorted(asked - {"t3"})) if asked - {"t3"} else [], {}, {}
+        if "t3" in asked:
+            try:
+                t3 = self.hub["t3"].once()
+                got += self.look(only=["t3"], t3=t3)
+                there = {p["id"]: p for p in t3.projects()}
+            except ConnectError as e:
+                raise pc.Trouble(f"{APPS['t3']}: {plain(e)}")
+            apps.update(self.workers(jobs, t3))
+        for r in (r for a in got if a["ok"] for r in a["rows"]):
+            if (key := (r["app"], r["id"])) in keys:
+                if key in now:                  # two of that name: nobody knows which one it is
+                    raise pc.Trouble("I do not know which chat that is any more")
+                now[key] = r
+        for app, _ in keys - set(now):
+            raise pc.Trouble(next((f"{APPS[app]}: {a['why']}" for a in got if a["app"] == app and not a["ok"]), "I do not see that chat any more"))
+        homes = [there.get(p["id"]) for p in homes]
+        if not all(homes) or any(self.private("t3", p["title"]) for p in homes) or any(map(self.digest_private, now.values())) or any(map(self.private, apps)):
+            raise pc.Trouble("that is private, or not there any more")
+        return now, homes
 
-    def unchanged(self, rows, homes, apps):
-        """Are these chats and projects still there under the same name, and none of them private, nor the app?"""
+    def unchanged(self, rows, homes, jobs, apps):
+        """Are these chats and projects still there under the same name, and is none of them private, nor whoever works there?"""
         try:
-            return not any(map(self.private, apps)) and self.homes(homes) == homes and self.same_chats(rows)
+            now, there = self.afresh(rows, homes, jobs, apps)
         except pc.Trouble:
             return False
+        return there == homes and all(self.digest_identity(r) == self.digest_identity(now[r["app"], r["id"]]) for r in rows)
 
     @staticmethod
     def within(d):
@@ -1170,12 +1177,8 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         return d
 
     def again(self, d):
-        """(the chats of that message, its projects) as they are now. Raises if one of them is not there any more, or is private, or an agent is that would work there."""
-        rows, homes = self.now(self.within(d)), self.homes(d["homes"])
-        d["apps"].update(d["works"]())
-        if self.drafted(1800) is not d:
-            raise pc.Trouble("I have no message here any more")
-        return rows, homes
+        """The chats and the projects of that message as they are now. Raises as afresh() does."""
+        return self.afresh(self.within(d).values(), d["homes"], d["jobs"], d["apps"])
 
     def about_draft(self):
         """He may want it changed."""
