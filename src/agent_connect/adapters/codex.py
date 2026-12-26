@@ -281,7 +281,7 @@ class CodexAdapter(Adapter):
         current = turn.get("id") if turn.get("status") == "inProgress" else None
         if isinstance(current, str) and current:
             if row["id"] not in self._pending or prior and current != prior:
-                key = current
+                key = uuid.uuid4().hex
             prior = current
         row["_pending"] = prior, key
         row["_request"] = tuple((kind, key) for kind in waiting)

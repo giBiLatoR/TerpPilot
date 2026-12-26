@@ -1416,6 +1416,11 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
 
     def asks(self, conv):
         """What does one that waits for him want? Its last question, or that a step of its work waits for his OK."""
+        if conv["app"] == "codex" and conv.get("_request"):
+            # A status check needs no transcript, which may still show a previous turn.
+            kinds = {kind for kind, _ in conv["_request"]}
+            what = " and ".join(name for kind, name in (("waitingOnApproval", "approval"), ("waitingOnUserInput", "input")) if kind in kinds)
+            return f"It needs your {what} in Codex." if what else ""
         try:
             msgs = [m for m in self.said_in(conv, last=8, full=True) if m["text"].strip()]
         except Exception:                       # then only its name is said

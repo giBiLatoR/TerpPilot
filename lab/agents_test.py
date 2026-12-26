@@ -693,6 +693,26 @@ def waiting_chat():
     assert once()[1] == [2] and once(ask=False)[1] == [1]
 
 
+def codex_waiting():
+    """An agent status request must not fetch or recite a previous turn."""
+    a, h, apps = desk()
+    app, reads = apps["codex"], []
+    row = dict(app="codex", id="x1", title="Billing", state=NEEDS_YOU, updated=time.time(), status="active", extra="", steps=0)
+    app.list = lambda limit=20: [dict(row)]
+    app.read = lambda *args, **kwargs: reads.append(True) or [dict(role="agent", text="Private reply from the previous turn?")]
+    try:
+        for flags, name in ((["waitingOnApproval"], "approval"), (["waitingOnUserInput"], "input"),
+                            (["waitingOnApproval", "waitingOnUserInput"], "approval and input")):
+            row["_request"] = tuple((kind, "private-turn") for kind in flags)
+            for speech in (a.status(), a.waiting()):
+                assert f"needs your {name} in Codex" in speech and "Private reply" not in speech, speech
+                assert "private-turn" not in speech + repr(h.pushed)
+        assert not reads
+        assert "Private reply" in a.read(row) and reads == [True]
+    finally:
+        a.close()
+
+
 def chief():
     """What makes it more than a mailman: comparing, passing on, who waits and why, the rest on request, and nothing lost."""
     ask = lambda act, to, text, **more: dict(do="agent", act=act, to=to, text=text, **more)
@@ -1155,7 +1175,7 @@ if __name__ == "__main__":
         claude_identity()
         stop_by_task()
     else:
-        groups = {"sessions": (first_words, long_work, two_helpers, offline, queue_recovery, queue_writes, waiting_chat, chief),
+        groups = {"sessions": (first_words, long_work, two_helpers, offline, queue_recovery, queue_writes, waiting_chat, codex_waiting, chief),
                   "on_it": (on_it,)}
         for group in sys.argv[1:] or groups:
             if group not in groups:
