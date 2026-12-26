@@ -1,6 +1,5 @@
 # Romanian. Whisper mostly writes ă, î, ș and ț, but many people write without them, and older buttons have ş and ţ.
 # From four letters on tongue.py sees no difference. Shorter words ("să", "și", "în") stand here in both ways, and [ro.presses] has every way to write a word.
-on = ["(continuă|continuați|continua|următorul|înainte|mai departe)", "(gata|finalizare|finalizează|aplică|aplicați|începe|pornește|salvează|salvați|am înțeles|înțeleg|sunt sigur|sunt sigură)"]         # buttons that only go on, or say yes without saying to what
 
 [ro]
 ordinary = ["alt", "pară"]
@@ -451,8 +450,10 @@ snooze = ["(amână|amâni|amânați) [alarma|puțin|un pic]", "(amintește-mi|a
 "And {} more." = "Și încă {}."
 "Click into the text you are writing first, then ask me again." = "Dă întâi clic în textul pe care îl scrii, apoi cere-mi din nou."
 "Dates, sums and names look right, but I could not check the spelling." = "Datele, sumele și numele par corecte, dar nu am putut verifica ortografia."
+"I could not check the spelling." = "Nu am putut verifica ortografia."
 "I found no mistakes." = "Nu am găsit greșeli."
 "I found no mistakes, but I only checked the spelling of the first part. The rest was too long." = "Nu am găsit greșeli, dar am verificat ortografia doar în prima parte. Restul era prea lung."
+"I only checked part of the text. The rest was too long." = "Am verificat doar o parte din text. Restul era prea lung."
 
 # as they stand on buttons, with ș and ț, with ş and ţ, and without any of them
 "Saving..." = "Salvez..."
@@ -639,6 +640,7 @@ blank = "spațiu gol"
 "Your plan's live voice is used up for now, so this call uses this PC's own voice." = "Vocea live din planul tău s-a consumat deocamdată, așa că acest apel folosește vocea proprie a acestui PC."
 
 [ro.presses]
+on = ["(continuă|continuați|continua|următorul|înainte|mai departe)", "(gata|finalizare|finalizează|aplică|aplicați|începe|pornește|salvează|salvați|am înțeles|înțeleg|sunt sigur|sunt sigură)"]         # buttons that only go on, or say yes without saying to what
 backs = ["anulează", "anulare", "renunță", "înapoi", "păstrează"]
 pushes = ["apăsa", "apăs", "clic"]
 unsubscribe = ["dezabonează-te", "dezaboneaza-te", "dezabonează-mă", "dezaboneaza-ma", "dezabonează", "dezaboneaza", "dezabonați-vă", "dezabonaţi-vă", "dezabonati-va", "dezabonați", "dezabonaţi", "dezabonati", "dezabonare",

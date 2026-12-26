@@ -408,6 +408,7 @@ class Session:
         self.desktop.rolling = lambda: self.terppilot.roll.on
         self.desktop.talking = lambda: self.state == "live" and self.mode != "hold" and not self.active and self.ears.talking
         self.desktop.idle = lambda: not (self.active or self.trying or self.head or self.part()) and self.jobs.empty()
+        self.terppilot.save_game_reminder = self.save_game_reminder
         self.terppilot.services = dict(pc=self.pc, timer=self.timer, feedback=self.feedback,
                                     remember=self.memory.serve, forget=self.memory.serve)
         self.wake, self.standin = wake.Wake(self), fallback.Spare(self)
@@ -614,6 +615,34 @@ class Session:
                 step["aloud"] = True
         else:
             raise pc.Trouble(f"{act!r} is not something I can do. There is {', '.join([*sorted(pc.SOUND | pc.MEDIA), 'seek', *pc.FRAME, 'move', 'close', 'close tab', 'back', 'forward', 'reload', 'keep scrolling', 'stop scrolling'])}")
+
+    def save_game_reminder(self, step, expected):
+        """Commit a separately approved one-off, or leave the existing timers
+        untouched. Ordinary timers may ring despite a failed disk write."""
+        timers = self.timers
+        with self.lane, timers.lock:
+            if self.terppilot.halted or self.terppilot.gone() or timers.closed:
+                return False
+            try:
+                if when.row(step, time.time()) != expected:
+                    return False
+                if set(step) == {"at", "for", "on"}:
+                    if not step["for"] or privacy.secret(step["for"]) or timers.bare(step["for"]) != expected["what"]:
+                        return False
+                elif set(step) != {"at", "alarm", "on"} or step["alarm"] is not True:
+                    return False
+                had = timers.list
+                # swap rolls back if persistence fails. Repeating a request
+                # must not create a second reminder or undo a previous one.
+                saved = next((t for t in had if dict(t, at=int(t["at"])) == expected), None) or timers.swap(None, expected)
+                if not saved or saved not in timers.list or dict(saved, at=int(saved["at"])) != expected:
+                    return False
+                undo.rings(self, timers, had, saved, f"Cancelled: {when.told(saved)}.")
+                rows = json.loads(pc.bytes_of(timers.path, 1) or b"[]")
+                return isinstance(rows, list) and any(isinstance(t, dict) and
+                    {k: v for k, v in t.items() if k != "listed"} == saved for t in rows)
+            except (pc.Trouble, OSError, ValueError, OverflowError):
+                return False
 
     def timer(self, step, _):
         if step.get("cancel"):
@@ -3653,10 +3682,13 @@ class Session:
                             page = None
                         else:
                             page = ready(self.desktop) if ready else self.desktop.known(about) if about else self.desktop.current()
-                    except (pc.Trouble, Stop) as e:
-                        return dict(status="error", say=plain.failed(e))
+                    except Exception as e:
+                        if not went and not isinstance(e, (pc.Trouble, Stop)):
+                            raise
+                        why = plain.failed(e) if isinstance(e, (pc.Trouble, Stop)) else "I could not verify the window I waited for, so I stopped."
+                        return dict(status="error", say=why, steps=[], calls=0, lost_target=bool(went))
                     if about and not page:          # what was wanted for that window is not done in another one
-                        return dict(status="error", say="The window this was for is gone, so I did nothing.")
+                        return dict(status="error", say="The window this was for is gone, so I did nothing.", steps=[], calls=0, lost_target=bool(went))
                     return self.terppilot.run(goal, page, turns, self.desktop, [f"{who}: {t}" for who, t in talk if t], early, **(dict(went=went) if went else {}), **(dict(begun=ours) if ours else {}),
                                            **(dict(returning=returning) if returning else {}),
                                            **(dict(head=lambda known: self.all_said(head, known, slow)) if ahead else {}), **(dict(late=lambda: self.went_on(more)) if more else {}),
@@ -3761,12 +3793,15 @@ class Session:
             self.latest = (goal, more.ended if more else self.asked[0]) if r["status"] in ("done", "unproven", "unverified", "answer") and not stopped and not errand else None
             self.goals += r.get("calls") != 0           # what needed no model left nothing in the planner's memory. A clean one has to read all its instructions again
             if r["status"] != "turn":
-                self.host.noted(goal, dict(r, steps=went.steps + r["steps"]) if went else r)
+                self.host.noted(goal, dict(r, steps=went.steps + (r.get("steps") or [])) if went else r)
             if errand:
                 errand.put(dict(r, status="stopped" if stopped else r["status"]))
             if stopped:
                 n = len(r.get("steps") or [])
                 say = r["say"] if r.get("report") else too_long(n) if errand and errand.late else self.halfway(n)
+                if r.get("saved_reminders") and r["status"] != "stopped":
+                    # Stop crossed a completed disk write. No planner text or score.
+                    say = "I stopped. " + r["saved_reminders"]
                 self.push(t="result", status="stopped", text=say, ms=took, **way)
                 if errand and ("user", goal) in self.recent:        # "ok do it after all" has to know what "it" is. Behind his words, because he may have typed on since
                     at = len(self.recent) - self.recent[::-1].index(("user", goal))
