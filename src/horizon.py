@@ -1241,6 +1241,20 @@ def ply(line):
     return 0
 
 
+def move_marks(lines):
+    """Compare the same moves across a whole list, a pair or a single half move."""
+    marks = set()
+    for line in lines:
+        if line[:1].isdigit() and len(line) < 8192 and HISTORY.fullmatch(line):
+            for pair in PAIR.finditer(line):
+                first = 2 * int(pair[1]) - (0 if pair[2] else 1)
+                for offset, move in enumerate(pair[0].rsplit(".", 1)[1].split()):
+                    marks.add((first + offset, move.rstrip("+#!?")))
+        elif MOVE_NUMBER.match(line) or MOVE_LIST.fullmatch(line):
+            marks.add((0, line.lower()))
+    return marks
+
+
 # A move table can expose a number, White and Black as distinct controls.
 # These cells count only as progress. They cannot supply an outcome or a turn.
 MOVE_CELL = re.compile(SAN)
@@ -1361,7 +1375,10 @@ def board_positions(window):
     return turns or counts or {at for line, at in lines if ply(line)}
 
 
-def board_evidence(window, positions):
+PREVIOUS_GAME = re.compile(r"(?:previous|prior|last|past|completed|finished) (?:game|match)s?[:.]?|(?:game|match) history[:.]?", re.I)
+
+
+def board_evidence(window, positions, outside=None):
     """Bind freshness, progress and proof to one panel. A previous game's
     score cannot make an identical score on this board look old. A result
     seen elsewhere without its own move list remains ambiguous."""
@@ -1375,6 +1392,8 @@ def board_evidence(window, positions):
                 continue
         elif ply(line) or MOVE_NUMBER.match(line) or MOVE_LIST.fullmatch(line):
             history.append(at)
+            if outside is not None:
+                outside.add(line)
         if FINISH.fullmatch(line) and outcome(line):
             other.append((line, at))
     ambiguous = any(line not in local and not any(same_column(at, pos) for pos in history) for line, at in other)
@@ -1394,7 +1413,10 @@ class Match:
         self.where, self.played = target(window), False
         self.mate = ""
         self.positions = board_positions(window)
-        lines, _ = board_evidence(window, self.positions)
+        self.history = set()
+        self.last_move = None
+        self.unclear = False
+        lines, _, _ = self._panel(window)
         self.earlier = decisions(lines)
         self.high, self.ply, self.ours, self.theirs, self.cues = self.status(lines)
         self.ply = max(self.ply, table_ply(window, self.positions))
@@ -1459,14 +1481,56 @@ class Match:
     def away(self, window):
         return self.lost or self.bound and self.where != target(window)
 
+    def _panel(self, window):
+        """A history panel can slide into the live column while a board redraws.
+        Remember only the other panel's move rows, never its result strings."""
+        outside = set()
+        lines, ambiguous = board_evidence(window, self.positions, outside)
+        if not self.positions:
+            return lines, ambiguous, False
+        # Two boards can occupy the same tab. A reset or a different move
+        # at our pinned ply cannot inherit a queued click or a verified win.
+        moves, elsewhere = move_marks(lines), move_marks(outside)
+        latest = max(moves, default=None)
+        if latest and not latest[0]:
+            latest = None
+        replaced = False
+        if latest and self.last_move:
+            at = self.last_move[0]
+            replaced = latest[0] < at or any(n == at and (n, move) != self.last_move for n, move in moves)
+        displaced = (replaced or bool(moves & (self.history - elsewhere))
+                     or self.tracking and any(PREVIOUS_GAME.fullmatch(s) for s in lines)
+                     or bool(self.history and not outside and not moves and decisions(lines)
+                             and not table_ply(window, self.positions)))
+        if self.unclear and not moves:
+            # A blank animation between two layouts is not recovery.
+            displaced = True
+        self.unclear = displaced
+        if not displaced:
+            # Pin only settled, unambiguous play. Two reads must agree on
+            # a final move before it can be quoted, independently of the score.
+            if latest and not decisions(lines) and sum(n == latest[0] for n, _ in moves) == 1:
+                self.last_move = latest
+            if elsewhere:
+                # A common opening is not evidence of a different game.
+                self.history = set(sorted(elsewhere - moves)[-16:])
+        return lines, ambiguous, displaced
+
+    @property
+    def tracking(self):
+        return self.last_move is not None or bool(self.history)
+
+    def displaced(self, window):
+        return self._panel(window)[2]
+
     def result(self, ending, window):
-        if not self.played or window is None or self.where != target(window):
+        if not self.played or window is None or self.where != target(window) or self.displaced(window):
             return ""
         return result(ending, window, self.earlier, self.side, self.positions)
 
     def evidence(self, window):
-        lines, ambiguous = board_evidence(window, self.positions)
-        return set() if ambiguous else fresh_decisions(decisions(lines), self.earlier)
+        lines, ambiguous, displaced = self._panel(window)
+        return set() if ambiguous or displaced else fresh_decisions(decisions(lines), self.earlier)
 
     def terminal(self, window, acted):
         """For a recap, stop locally at a new full result line. None means
@@ -1474,7 +1538,9 @@ class Match:
         if not window or self.where != target(window):
             return None
         self.played |= acted
-        lines, ambiguous = board_evidence(window, self.positions)
+        lines, ambiguous, displaced = self._panel(window)
+        if displaced:
+            return ""
         visible = decisions(lines)
         fresh = fresh_decisions(visible, self.earlier)
         if not self.played or any(current_turn(line) for line in lines):
@@ -1510,8 +1576,8 @@ class Match:
         color, points = ("white", "1-0") if n % 2 else ("black", "0-1")
         if not re.fullmatch(rf"(?:checkmate|{points}|{color} (?:has )?(?:won|wins?)(?: by checkmate)?)[.!]?", score, re.I):
             return None
-        lines, ambiguous = board_evidence(window, self.positions)
-        if ambiguous or sum(ply(line) >= n for line in lines) != 1 or table_ply(window, self.positions) >= n:
+        lines, ambiguous, displaced = self._panel(window)
+        if ambiguous or displaced or sum(ply(line) >= n for line in lines) != 1 or table_ply(window, self.positions) >= n:
             return None
         marks, moves = [], []
         for text, at in positioned_lines(window):
@@ -1549,7 +1615,10 @@ class Match:
         self.played |= acted
         if not self.positions:
             self.positions = board_positions(window)
-        lines, _ = board_evidence(window, self.positions)
+        lines, _, displaced = self._panel(window)
+        if displaced:
+            self.verified = False
+            return False
         number, count, ours, theirs, cues = self.status(lines)
         count = max(count, table_ply(window, self.positions))
         handoff = self.ours and not self.theirs and theirs and not ours

@@ -3159,15 +3159,12 @@ class TerpPilot:
             return dict(status=status, say=say, steps=self.steps, calls=calls, repairs=repairs,
                         first_action_ms=self.first, total_ms=round(1000 * total), focus_ms=round(self.focus_ms), **extra)
 
-        def board_ending(queued=False):
+        def board_ending():
             # A recap needs no further action or call. Recheck a result on
             # this board even if another click was already in the answer.
             if not self.window or left_target():
                 return finish("stopped", "")
             try:
-                if queued:
-                    self.check()
-                    self.window.read()
                 score = game.terminal(self.window, len(self.steps) > had)
                 if score is None:
                     return None
@@ -3309,8 +3306,22 @@ class TerpPilot:
                     continue
                 try:
                     step = proper(item)
-                    if game and game.recap and len(self.steps) > had and step.get("do") != "look":
-                        if final := board_ending(queued=True):
+                    if game and (game.tracking or game.recap and len(self.steps) > had) and step.get("do") != "look":
+                        if not self.window or left_target():
+                            return finish("stopped", "")
+                        self.check()
+                        try:
+                            self.window.read()
+                        except Stop:
+                            return finish("unverified", "I couldn't read the final position.")
+                        if left_target():
+                            return finish("stopped", "")
+                        if game.displaced(self.window):
+                            # Drain the rest of the answer. Even after recovery
+                            # these control numbers could belong to a replay.
+                            ending = dict(do="look")
+                            continue
+                        if game.recap and len(self.steps) > had and (final := board_ending()):
                             if final["status"] != "stopped":
                                 self.drop()
                             return final
@@ -3764,8 +3775,25 @@ class TerpPilot:
                         view = game.wait_for_board(self.window, view, lambda: self.halted or self.gone(), look)
                         if view is None:
                             return finish("stopped", "")
-                if game and not game.launching and game.recap and (final := board_ending()):
-                    return final
+                if game and not game.launching:
+                    # A narrow layout can briefly put a history panel where
+                    # the board was. Wait locally, never play on that panel.
+                    if game.tracking and game.displaced(self.window):
+                        for _ in range(10):
+                            if self.halted or self.gone() or left_target():
+                                return finish("stopped", "")
+                            time.sleep(.08)
+                            if self.halted or self.gone() or left_target():
+                                return finish("stopped", "")
+                            view = look()
+                            if self.halted or self.gone() or left_target():
+                                return finish("stopped", "")
+                            if not game.displaced(self.window):
+                                break
+                        else:
+                            return finish("unverified", "I can't tell the live board from a previous game.")
+                    if game.recap and (final := board_ending()):
+                        return final
             except Stop as e:
                 if not desktop:
                     raise

@@ -1835,6 +1835,59 @@ class Turns(unittest.TestCase):
         self.assertEqual(horizon.ending("Draw by repetition", specific, [])[0], "done")
         self.assertEqual(horizon.ending("You lost", goal, [])[0], "fail")
 
+    def test_a_history_panel_cannot_take_the_next_queued_click_or_supply_a_result(self):
+        for mode in ("return", "finish", "stuck", "stop", "new tab", "plain", "restart", "same ply", "split move"):
+            with self.subTest(mode=mode):
+                w, reads = Stage(True), []
+                def show(status, moves, other=True):
+                    w.mark(status)
+                    last = len(w.rows)
+                    w.rows[last].update(at=(120, 80, 260, 102))
+                    w.rows[last - 1].update(role="Text", label=moves, at=(120, 115, 260, 137))
+                    for i, text in enumerate(("Previous game", "23. Rxd8+ Kxd8", "1-0"), 2):
+                        w.rows[last - i].update(role="Text", label=text if other else "",
+                                                at=(950, 30 * i, 1090, 30 * i + 22))
+                show("Your turn", "3. Bb5", mode not in ("restart", "same ply"))
+                def click(row):
+                    w.did.append(row["id"])
+                    if len(w.did) == 2:
+                        show("0-1", "4. Ba4 Nf6")
+                        return
+                    def read():
+                        reads.append(True)
+                        if mode == "stop" and len(reads) == 2:
+                            p.halted = True
+                        if mode == "new tab" and len(reads) == 2:
+                            w.url += "/other"
+                        if len(reads) > 2 and mode in ("return", "finish"):
+                            show("Your turn" if mode == "return" else "0-1", "3. Bb5 a6")
+                        else:
+                            instead = {"restart": "1. e4", "same ply": "3. Nc3", "split move": "23...Kxd8"}
+                            show("1-0", instead.get(mode, "23. Rxd8+ Kxd8"), False)
+                        return w
+                    w.read = read
+                w.click = click
+                def plan(text):
+                    if not w.did:
+                        return [dict(do="click", id=1), dict(do="click", id=2)]
+                    self.assertEqual(w.words, "Your turn")
+                    w.read = lambda: w
+                    return [dict(do="click", id=3), dict(do="look")]
+                p, d = planner(w, plan)
+                p.brain.max_calls = 2
+                goal = GAME if mode == "plain" else GAME + " Tell me who won."
+                answer = p.run(goal, w, pilot.LOCAL_TURNS, d)
+                self.assertEqual(w.did, [1, 3] if mode == "return" else [1])
+                if mode in ("finish", "return"):
+                    # GAME asks White to win. The recovered board shows a loss.
+                    self.assertEqual(answer["status"], "fail", answer)
+                    self.assertEqual(answer["proof"], [dict(shows="0-1")])
+                    self.assertIn("Black won", answer["say"])
+                else:
+                    self.assertEqual(answer["status"], "stopped" if mode in ("stop", "new tab") else "unverified", answer)
+                    self.assertFalse(answer.get("on_return") or answer.get("proof"))
+                    self.assertLessEqual(len(reads), 16)
+
     def test_recap_only_quotes_a_fresh_consistent_mating_move(self):
         for mode in ("mate", "stale", "private", "distant", "conflict", "partial", "changed", "opposite",
                      "unbound", "sidebar", "reversed", "stop", "redirect"):
@@ -2231,6 +2284,68 @@ class ChessSidebar(unittest.TestCase):
         self.assertEqual(game.terminal(final, True), "1-0")
         self.assertEqual(game.terminal(final, False), "1-0")
         self.assertEqual(game.result(dict(proof=[dict(shows="1-0")]), final), "1-0")
+
+    def test_a_previous_game_moving_into_the_board_column_is_not_a_result_or_progress(self):
+        goal = GAME + " Tell me who won."
+        for previous in ("1-0", ""):
+            for moved in (self.board("", "", "1-0", previous_x=120),
+                          self.board("1-0", "23. Rxd8+ Kxd8"), self.board("1-0", "")):
+                with self.subTest(previous=previous, moved=moved.body):
+                    game = horizon.match(goal, self.board("Your turn", "3. Bb5", previous), [])
+                    for acted in (True, False):
+                        self.assertFalse(game.advance(moved, acted, True))
+                        self.assertFalse(game.verified)
+                        self.assertEqual(game.ply, 5)
+                        self.assertFalse(game.terminal(moved, acted))
+                        self.assertFalse(game.result(dict(proof=[dict(shows="1-0")]), moved))
+                        self.assertFalse(game.evidence(moved))
+                    current = self.board("White to move", "3. Bb5 a6", "1-0")
+                    self.assertTrue(game.advance(current, False, True))
+                    self.assertEqual(game.ply, 6)
+                    final = self.board("1-0", "4. Ba4")
+                    self.assertEqual(game.terminal(final, False), "1-0")
+                    self.assertEqual(game.result(dict(proof=[dict(shows="1-0")]), final), "1-0")
+
+    def test_reformatted_history_cannot_claim_a_result(self):
+        for previous in ("23...Kxd8", "23... Kxd8!", "23. Rxd8+", "22. Rd1 Rd8 23. Rxd8+ Kxd8"):
+            with self.subTest(previous=previous):
+                start = self.board("Your turn", "3. Bb5", "0-1")
+                game = horizon.match(GAME, start, [])
+                moved = self.board("1-0", previous)
+                self.assertTrue(game.displaced(moved))
+                self.assertFalse(game.terminal(moved, True))
+                self.assertFalse(game.result(dict(proof=[dict(shows="1-0")]), moved))
+                self.assertEqual(game.terminal(self.board("0-1", "3...a6"), False), "0-1")
+
+    def test_same_tab_restart_cannot_replace_the_live_game(self):
+        for replacement in ("1. e4", "3. Nc3", "3. Nc3 a6"):
+            with self.subTest(replacement=replacement):
+                game = horizon.match(GAME, self.board("Your turn", "3. Bb5"), [])
+                self.assertTrue(game.displaced(self.board("Your turn", replacement)))
+                self.assertTrue(game.displaced(self.board("", "")))
+                self.assertFalse(game.advance(self.board("1-0", replacement), True, True))
+                self.assertFalse(game.verified)
+                self.assertEqual(game.ply, 5)
+                self.assertFalse(game.terminal(self.board("1-0", replacement), False))
+                self.assertFalse(game.displaced(self.board("Your turn", "3. Bb5!")))
+                self.assertEqual(game.terminal(self.board("0-1", "3. Bb5 a6"), False), "0-1")
+
+    def test_shared_opening_and_a_growing_move_list_still_belong_to_the_board(self):
+        game = horizon.match(GAME, self.board("Your turn", "1. e4 e5 2. Nf3 Nc6 3. Bb5", "0-1"), [])
+        self.assertTrue(game.advance(self.board("Black to move", "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", "0-1"), True, True))
+        self.assertTrue(game.verified)
+        self.assertFalse(game.displaced(self.board("Your turn", "3...a6")))
+        self.assertEqual(game.terminal(self.board("0-1", "4. Ba4"), False), "0-1")
+
+    def test_history_appearing_during_play_cannot_displace_the_current_game(self):
+        game = horizon.match(GAME, self.board("Your turn", "2. Nf3 Nc6"), [])
+        self.assertTrue(game.advance(self.board("Black to move", "3. Bb5", "White won"), True, True))
+        shifted = self.board("White won", "23. Rxd8+ Kxd8")
+        self.assertFalse(game.advance(shifted, False, True))
+        self.assertFalse(game.verified)
+        self.assertEqual(game.ply, 5)
+        self.assertFalse(game.result(dict(expect=[dict(shows="White won")]), shifted))
+        self.assertFalse(game.terminal(shifted, False))
 
     def test_confirmation_cannot_follow_a_result_into_the_next_column(self):
         # The two panels are 140 pixels wide with an eight-pixel gutter.
