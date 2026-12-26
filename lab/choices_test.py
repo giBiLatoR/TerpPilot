@@ -233,6 +233,37 @@ def stopped_probe(model):
         choices.get, choices.trial = real
 
 
+def denied():
+    """Find uses the typed endpoint alone. No credentials, no connections."""
+    from unittest.mock import patch
+    from urllib.error import HTTPError
+    page = choices.Choices.__new__(choices.Choices)
+    page.lists, page.offers, page.tried, page.found = {}, {}, {}, {"places": {}}
+    page.one, page.looks, page.server = threading.Lock(), threading.Lock(), types.SimpleNamespace(session=None)
+    shown = []
+    page.show = lambda **m: shown.append(m)
+    at = "https://lab.invalid/one/v1"
+    def find(address):
+        page.asked(dict(do="address", what="brain", id=address))
+        return shown[-1].get("last", {}).get("wrong", "")
+
+    with patch.object(choices.line, "reaches", return_value=True), patch.object(choices, "get") as request:
+        for code, advice in [(401, "-Brain api"), (403, "permission"), (404, "base address"), (429, "Wait"), (500, "server's status")]:
+            request.side_effect = HTTPError(at, code, SECRET, {}, None)
+            text = find(at)
+            check(f"Find explains HTTP {code} without leaking the response or adding a server",
+                  f"HTTP {code}" in text and advice in text and at not in text and SECRET not in str(shown)
+                  and page.found == {"places": {}} and choices.models(at) is None, text)
+        request.side_effect = None
+        request.return_value = dict(data=[dict(id="ok")])
+        check("the same server can be found again", not find(at) and page.found[at] == ["ok"]
+              and all(c.args == (at + "/models",) and not c.kwargs.get("key") for c in request.call_args_list), request.call_args_list)
+        request.reset_mock()
+        for pasted in (at + "?token=private-value", "https://me:private-pass@lab.invalid/v1"):
+            check("a pasted credential is cleared before Find", find(pasted) and shown[-1].get("slip") == dict(what="brain", id="")
+                  and "private-" not in str(shown) + str(page.tried) and not request.called)
+
+
 def key_routes():
     """No file, account, environment lookup or transport. Record the destinations of List, Try and Use."""
     from unittest.mock import patch
@@ -544,4 +575,4 @@ def window():
 if __name__ == "__main__":
     if sys.argv[1:] == ["others"]: others(); sys.exit()
     if sys.argv[1:] == ["window"]: window(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))
-    key_routes(); told(); nearby(); mend(); rules(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))
+    denied(); key_routes(); told(); nearby(); mend(); rules(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))

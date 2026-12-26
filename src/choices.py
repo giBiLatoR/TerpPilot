@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.error
 import urllib.request
 import wave
 from urllib.parse import urlsplit
@@ -247,13 +248,17 @@ def get(url, send=None, wait=2, key=""):
         return json.loads(r.read(1 << 24) or b"{}")         # a list never is that long. What never ends does, in the middle
 
 
-def models(address, key="", wait=2):
+def models(address, key="", wait=2, *, explicit=False):
     """The chat models a service has, or None if nothing answers."""
     try:
         u = urlsplit(address)
         if not line.reaches(u.hostname, u.port or (443 if u.scheme == "https" else 80), .7 if not key else 4):        # Windows itself waits two seconds for a port where nobody is
             return None
         return chats(get(address + "/models", wait=wait, key=key))
+    except urllib.error.HTTPError as e:
+        if explicit:
+            raise No(configure.model_problem(e.code)) from None
+        return None
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -1140,10 +1145,14 @@ class Choices:
         """A key in the box for a model or an address. It goes nowhere from here, not even back to the page: that is only told which box to clear."""
         lists = [v for v in (*self.lists.values(), *(self.found or {}).values()) if isinstance(v, list)] + [o.get(k) or [] for o in list(self.offers.values()) if o for k in ("hears", "says", "voices")]
         typed = [str(d.get("id") or "")] if do == "address" else [x for x in (str(d.get(k) or "") for k in ("model", "speaker")) if not any(x in v for v in lists)]          # what a server itself calls so is a name
-        if not any(keyed(x, do == "address") for x in typed):
+        if any(keyed(x, do == "address") for x in typed):
+            text = "That looks like an API key. It was not used and not kept, and the box is empty again. A key goes into a Windows variable such as OPENAI_API_KEY, never in here"
+        elif do == "address" and d.get("what") in ("brain", "thinker") and configure.private_address(typed[0]):
+            text = "Enter the model server's base address without a login, key, query or fragment."
+        else:
             return False
         what, id = str(d.get("what")), "" if do == "address" else str(d.get("id") or "")
-        self.tried[f"{what} {id}"] = wrong = dict(wrong="That looks like an API key. It was not used and not kept, and the box is empty again. A key goes into a Windows variable such as OPENAI_API_KEY, never in here")
+        self.tried[f"{what} {id}"] = wrong = dict(wrong=text)
         self.show(last=wrong, slip=dict(what=what, id=id))
         return True
 
@@ -1197,9 +1206,9 @@ class Choices:
     def address(self, typed):
         """A model server on another PC. It is looked at, and then it is a row like the others."""
         address = base(typed)
-        have = models(address)
+        have = models(address, explicit=True)
         if have is None:
-            raise No(f"Nothing answers at {address}")
+            raise No("Nothing answers at that address. Check that the server is running and the address and port are right.")
         if not self.found:
             self.look()
         with self.looks:                        # one that is still looking has no list yet, or would put its own over this one, without this address
