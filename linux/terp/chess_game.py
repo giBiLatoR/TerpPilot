@@ -870,12 +870,13 @@ class Match:
             other = labels - {header}
             if header in labels and other - self.initial and all(self._more_specific(header, line) for line in other):
                 labels.remove(header)
-        if self.wants_score and len(labels) == 2 and not labels & self.initial:
-            first, second = labels
-            if second in SCORES and agrees_with_score(first, second):
-                labels = {second}
-            elif first in SCORES and agrees_with_score(second, first):
-                labels = {first}
+        # A fresh caption and its matching score describe one outcome.
+        # Confirm the caption itself unless the number was requested.
+        if len(labels) == 2 and not labels & self.initial and len(labels & SCORES) == 1:
+            score, = labels & SCORES
+            caption, = labels - SCORES
+            if agrees_with_score(caption, score):
+                labels = {score if self.wants_score else caption}
         fresh = [(line, at) for line, at in results if line in labels and line not in self.initial]
         if not fresh and not (ours or theirs) and "game over" in labels:
             return "unproven", "I couldn't verify a new result on this board."
