@@ -620,10 +620,13 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             if speaks(n.lower()) or its and (its & spoken or spoken and None in its | spoken or pulls.titled(title) - {"it"}):
                 return True
 
-        said = [x for x in said if speaks(x)]
-        if text is not None and not all(pulls.in_text(x, text) for x in said):
-            return True
-        return any(not all(self.belongs(part, str(n), speaks) for n in names) for x in said for part in re.split(r"[.;!?]+(?:\s+|$)", x) if part and (speaks(part) or re.match(r"\W*\d", part)))       # "PR. 133 in Claude" is one, whatever the dot does
+        his = lambda x: speaks(x) or bool(pulls.SPEAKS.search(pulls.bare(x)))          # "the chat for the failing PR" has no number
+        for x in map(pulls.of_his, said):
+            parts = [part for part in re.split(r"[.;!?]+(?:\s+|$)", x) if part]
+            if his(x) or any(map(his, parts)):
+                if text is not None and not pulls.in_text(x, text) or any(not self.belongs(part, str(n), his) for part in parts if his(part) or re.match(r"\W*\d", part) for n in names):          # "PR. 133 in Claude" is one, whatever the dot does
+                    return True
+        return False
 
     def belongs(self, part, name, speaks):
         """Is it plain that the pull request in this sentence is only part of the message, and that the message goes to what the planner calls name?"""
