@@ -112,6 +112,18 @@ def scrub(text):
     return CODE.sub(lambda m: (m[1] or "") + GONE, CVV.sub(r"\1" + GONE, text))
 
 
+def chat_title(text):
+    """An app can stop in the middle of a password or key, before scrub has enough to recognise it."""
+    end = text.rstrip(" .\u2026")
+    for value in (*typed, *mine()):
+        at = end.find(value[:4])
+        if at >= 0 and len(end) - at >= 4 and value.startswith(end[at:]):
+            return scrub(end[:at]) + GONE
+    text = re.sub(r"(?i)\b(?:(?:sk|pk|rk)[-_]|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|hf_|gsk_)[\w-]+[ .\u2026]*$", GONE, text)
+    text = re.sub(r"(?i)((?:" + _PASS + r"|pwd|api[ _]?key|token|secret)\b[\"']?\s*[:=]\s*)\S+[ .\u2026]*$", r"\1" + GONE, text)
+    return scrub(text)
+
+
 def clean(x):
     """scrub() for everything in a line of a log."""
     return scrub(x) if isinstance(x, str) else {key: clean(v) for key, v in x.items()} if isinstance(x, dict) else [clean(v) for v in x] if isinstance(x, (list, tuple)) else x

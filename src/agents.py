@@ -154,6 +154,7 @@ def bare(text):
 
 def short(title, most=4):
     """A title as one would say it: its first few words that mean something."""
+    title = privacy.chat_title(title)
     text = re.split(r"\s*[:|(\[\u2013\u2014]\s*|\s-\s", re.sub(r"[*_`#\"]+", "", title).strip())[0] or title
     out = [w for w in text.split() if w.lower() not in ("the", "a", "an", "my", "please", "can", "you", "to")] or text.split()
     return " ".join(out[:most])[:40].strip(" ,.;")
@@ -319,7 +320,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         first, second = (time.time() - when(r.get("updated")) for r in fits[:2])
         if re.search(r"\b(?:latest|newest|last|most recent)\b", text) or first < 86400 and second > 3 * 86400:
             return fits[0]
-        a, b = (f"{r['title'][:50]} in {APPS[r['app']]}" if len(apps) != 1 else r["title"][:50] for r in fits[:2])
+        a, b = (f"{privacy.chat_title(r['title'])[:50]} in {APPS[r['app']]}" if len(apps) != 1 else privacy.chat_title(r["title"])[:50] for r in fits[:2])
         if a == b:
             a, b = f"{a} from {ago(fits[0]['updated'])}", f"the one from {ago(fits[1]['updated'])}"
         raise pc.Trouble(f"Which one{place if len(apps) == 1 else ''}: {a}, or {b}?")
@@ -541,7 +542,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         if did:
             rows.update({k: deeds.absent(rows[k], folder, did) for k in ("Decided", "Open") if k in rows})      # the goal and the next step may be about a file that is still to be made
         line = lambda k: f"{k}: {rows.get(k, 'not said')}"
-        title = conv["title"][:60].replace('"', "'")
+        title = privacy.chat_title(conv["title"])[:60].replace('"', "'")
         return privacy.scrub(f'Briefing on "{title}" in {who}, for you to know. What comes next is for the user to say.\n{line("Goal")}\n{facts}\n' + "\n".join(map(line, ("Decided", "Open", "Next")))), folder
 
     def tested(self, folder, did, msgs):
@@ -575,7 +576,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         start = max((t for m in his if since <= (t := when(m.get("at"))) <= last), default=since)       # his last words there that something came of: not the "thanks" at the end
         claim = privacy.scrub(next((bare(x["text"]) for x in reversed(msgs) if x["role"] == "agent"), "")[:3000])
         asked = [privacy.scrub(m["text"][:1500]) for m in (his if len(his) < 7 else his[:1] + his[-6:])]
-        job = team.add(f"{APPS[conv['app']]} check", f"Check what {APPS[conv['app']]} did in the chat {conv['title'][:60]!r}.", folder=folder, said=self.host.said or "" if re.search(rf"\b(?:{CALLED[conv['app']]})\b", (self.host.said or "").lower()) else "",      # the wish may come from a page: then he is asked
+        job = team.add(f"{APPS[conv['app']]} check", f"Check what {APPS[conv['app']]} did in the chat {privacy.chat_title(conv['title'])[:60]!r}.", folder=folder, said=self.host.said or "" if re.search(rf"\b(?:{CALLED[conv['app']]})\b", (self.host.said or "").lower()) else "",      # the wish may come from a page: then he is asked
                        looks=dict(since=start, asked=asked, claim=claim))
         if folder == yes:
             job.yes.add(job.enters())
@@ -605,7 +606,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         return True
 
     def approve(self, text, title, app):
-        title = title[:60].replace('"', "'")
+        title = privacy.chat_title(title)[:60].replace('"', "'")
         place = title if re.search(rf"(?:^|\bin )(?:{CALLED[app]})$", title.lower()) else f"{title} in {APPS[app]}"     # "Codex", "the billing one in Codex"
         rows = [x for x in text.splitlines() if x.strip()]
         if len(rows) > 3 and len(text) < 30_000:            # a briefing keeps its lines on the card
@@ -658,7 +659,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             raise pc.Trouble(f"I can start a new chat in Codex or Antigravity, not in {APPS.get(app, name or 'that app')}")
         if not text:
             raise pc.Trouble("what should the new chat be about?")
-        title = str(step.get("title") or text)[:60]
+        title = privacy.chat_title(str(step.get("title") or text))[:60]
         with agentlog.asking() as asked:
             self.allow(text, "a new chat", app, bool(step.get("pack")))
         folder = step.get("folder")
@@ -882,6 +883,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             old = {k: [x for x in self.was[k] if time.time() - x[at] < KEEP] for k, at in (("kept", "at"), ("open", "since"))}      # not taken up yet
             now = dict(kept=old["kept"] + self.kept, open=old["open"] + [dict({k: x.get(k) for k in ("conv", "receipt", "since", "owed")}, shut=x["turn"].shut) for x in self.open.values() if x["what"] == "answer"])
             try:
+                now["open"] = [dict(x, conv=dict(c, title=privacy.chat_title(c.get("title", "")))) if (c := x.get("conv")) else x for x in now["open"]]
                 if now["kept"] or now["open"]:
                     new = self.file.with_suffix(".new")         # cut off in the middle of writing, the old one is still whole
                     new.write_text(json.dumps(now, ensure_ascii=False, default=str), "utf-8", "replace")        # a title that an app cut off in the middle of an emoji cannot be written otherwise, and then nothing else is kept either
@@ -1326,7 +1328,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
 
     # ---- the UI -----------------------------------------------------------
     def push(self, do, conv, **data):
-        self.host.push(t="agent", do=do, app=APPS[conv["app"]], id=conv["id"], name=conv["title"], **data)
+        self.host.push(t="agent", do=do, app=APPS[conv["app"]], id=conv["id"], name=privacy.chat_title(conv["title"]), **data)
 
     def show(self, got):
         order = {NEEDS_YOU: 0, WORKING: 1, DONE: 2, IDLE: 3}
@@ -1336,7 +1338,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                           key=lambda r: (order[r["state"]], -when(r.get("updated"))))
             about = lambda r: r["extra"] if r["app"] == "grok" else re.split(r"[\\/]", r["extra"].rstrip("\\/"))[-1]
             apps.append(dict(app=APPS[a["app"]], ok=a["ok"], why=a["why"], agents=[
-                dict(id=r["id"], name=r["title"], state=r["state"], last=ago(r.get("updated")), about=about(r), closed=r["status"] == "closed")
+                dict(id=r["id"], name=privacy.chat_title(r["title"]), state=r["state"], last=ago(r.get("updated")), about=about(r), closed=r["status"] == "closed")
                 for r in rows[:24]]))
         self.host.push(t="agent", do="list", apps=apps)
         return apps
@@ -1374,7 +1376,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                 raise pc.Trouble(got["why"] or "that chat is gone")
             self.deliver(conv, text, True, said=text)
         except (pc.Trouble, ConnectError) as e:
-            self.host.push(t="agent", do="sent", app=d.get("app"), id=d.get("id"), name=conv["title"], ok=False, why=plain(e), waiting=False)
+            self.host.push(t="agent", do="sent", app=d.get("app"), id=d.get("id"), name=privacy.chat_title(conv["title"]), ok=False, why=plain(e), waiting=False)
 
     # ---- the rest of the contract -----------------------------------------
     @staticmethod
@@ -1435,7 +1437,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             self.fresh = time.time()
             self.pool.submit(self.look)
         rows = sorted((r for a in self.known for r in a["rows"] if not self.private(r["app"], r["title"])), key=lambda r: -when(r.get("updated")))      # here too: he may have named it since the last look
-        names = [f"{json.dumps(r['title'][:40], ensure_ascii=False)} ({APPS[r['app']]}, {self.word(r)})" for r in rows[:14]]
+        names = [f"{json.dumps(privacy.chat_title(r['title'])[:40], ensure_ascii=False)} ({APPS[r['app']]}, {self.word(r)})" for r in rows[:14]]
         waits = [f"{self.name(x['conv'])}, {int(time.time() - x['since']) // 60} min{', it said it is on it' * bool(x.get('owed'))}" for x in list(self.open.values()) if not self.private(x["conv"]["app"], x["conv"]["title"])]
         new = [self.name(a["conv"]) for a in list(self.answers.values()) if not a["heard"] and not self.private(a["conv"]["app"], a["conv"]["title"])]
         return "\n".join(x for x in ("His agents, latest first: " + "; ".join(names) if names else "",

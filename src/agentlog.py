@@ -137,7 +137,7 @@ class Book:
         with self.lock:
             rows = list(self.all.values())[::-1]
         cover = Cover(Turn(windows=({}, {})))
-        return [dict(key=x["key"], app=x["app"], name=cover(x["name"]), n=len(x["turns"]), at=x["turns"][-1].at) for x in rows]
+        return [dict(key=x["key"], app=x["app"], name=privacy.chat_title(cover(x["name"])), n=len(x["turns"]), at=x["turns"][-1].at) for x in rows]
 
     def view(self, key):
         with self.lock:

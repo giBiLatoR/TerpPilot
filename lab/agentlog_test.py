@@ -86,6 +86,15 @@ def hidden():
     finally: sent.BOOK.windows, sent.BOOK.veiled = keep, veiled
     t = BOOK.add("Codex/k", "Codex", "Keys", agentlog.Turn("use the key " + KEY), "Codex", "codex"); t.tell("-----BEGIN " + "PRIVATE KEY-----\nMIIabc123\nMIIdef456\n-----END PRIVATE KEY-----\nand " + KEY); v = turn("Codex/k"); check("keys are hidden, one of many lines too", KEY not in flat(v) and "MIIdef456" not in flat(v), v)
     check("nor said", KEY not in (r := agentlog.told(dict(act="told", of="Codex/k"))) and "MIIabc" not in r, r)
+    a, h, apps = made(); a.file = HOME / "titles.json"
+    for title, piece in (("Notes " + KEY[:11], KEY[3:11]), ("Test password=sample", "sample")):
+        apps["codex"].rows = [("x1", title, "idle", 60, "")]
+        conv = a.find("Codex"); a.book(conv, "check", False); a.push("sent", conv); a.approve("check", title, "codex")
+        check("a title cut off in a secret: neither card, list, history nor spoken name repeats it", piece not in flat([h.pushed[-1], h.asked[-1], a.list(), BOOK.list(), agentlog.told(dict(of="Codex/x1"))]))
+        a.was["open"] = [dict(since=time.time(), conv=conv)]; a.save()
+        check("nor does the title kept until the answer comes", piece not in a.file.read_text("utf-8"))
+        check("the chat still has its own title for matching", conv["title"] == title)
+    a.close()
     for i in range(300): BOOK.add(f"work/{i}", "", f"job {i}", agentlog.Turn("x")).tell("y" * 200_000)
     size = sum(t.size for x in BOOK.all.values() for t in x["turns"]); check("300 long ones: the oldest go", len(BOOK.all) == agentlog.KEEP and size <= agentlog.MOST + agentlog.ROOM and turn("work/299")["chars"] == 200_000, (len(BOOK.all), size))
     BOOK.forget(); old = BOOK.add("Codex/x", "Codex", "a", agentlog.Turn("old", at=time.time() - 3600), "Codex", "codex"); old.texts.append((time.time() - 3600, "old text", 8)); old.end("new answer"); BOOK.add("Codex/y", "Codex", "b", agentlog.Turn("new"), "Codex", "codex"); BOOK.forget(time.time() - 600)

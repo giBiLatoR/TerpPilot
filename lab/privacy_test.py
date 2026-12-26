@@ -56,6 +56,11 @@ def rules():
     for secret, line in SECRETS.items():
         check(f"not written down: {line[:44]}", secret not in privacy.scrub(line) and privacy.GONE in privacy.scrub(line), privacy.scrub(line))
     check("everything else is written as it was", all(privacy.scrub(x) == x for x in PLAIN), [privacy.scrub(x) for x in PLAIN if privacy.scrub(x) != x])
+    privacy.typed.add("madeup-value")
+    try:
+        check("a chat title ending halfway through what went in a password box", privacy.chat_title("Notes madeup-v\u2026") == "Notes " + privacy.GONE)
+        check("a title about the password box stays", privacy.chat_title("Fix password reset") == "Fix password reset")
+    finally: privacy.typed.remove("madeup-value")
     class Laptop:                               # open three hours a day and never switched off. A wait only counts while it is awake, the clocks run on
         def __init__(self): self.awake, self.seen = 0.0, None
         def __getattr__(self, name): return getattr(time, name)
