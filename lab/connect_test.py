@@ -31,6 +31,10 @@ def chat():
     for _ in range(4): put("user", "", toolUseResult="x" * 500_000)          # pictures and long outputs of its tools
     put("assistant", "All 212 passed."); a = ad.answer(conv, r)
     check("an answer after two megabytes of work is found", a["done"] and a["text"] == "All 212 passed.", a)
+    reg.write_text(json.dumps(dict(sessionId="s2", cwd="C:\\work", status="busy")), "utf-8")
+    try: ad.busy(conv); closed = False
+    except claude.NotOpen: closed = True
+    check("another session with the same process number does not take the old one's place", closed)
 
 
 HELPER = r'''

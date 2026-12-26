@@ -195,6 +195,8 @@ class ClaudeAdapter(Adapter):
         try:
             with open(conv["_regfile"], encoding="utf-8") as fh:
                 reg = json.load(fh)
+            if not isinstance(reg, dict) or reg.get("sessionId") != conv["id"]:    # Windows can give the process number to another chat
+                raise NotOpen("claude: that session is closed now")
             reg["_pid"] = conv["_pid"]
             return reg
         except (OSError, ValueError) as e:
