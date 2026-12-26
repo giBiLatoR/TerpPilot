@@ -14,6 +14,7 @@ Surface (surveyed + live-verified 2026-12-25, T3 Code 0.1.18-nightly.20261222):
 """
 from __future__ import annotations
 
+import copy
 import http.client
 import json
 import os
@@ -169,6 +170,12 @@ class T3Adapter(Adapter):
             got = self._get("/api/orchestration/shell")
             self._last = time.time(), got
         return got
+
+    def once(self) -> "T3Adapter":
+        """The same with one answer, asked for now: what list(), projects() and worker() say then belongs together."""
+        one, got = copy.copy(self), self._shell()
+        one._shell = lambda old=0.0: got
+        return one
 
     def doctor(self) -> dict:
         out = {"app": "t3", "command": self._command() if self.available() else "(none)", "running": False}
