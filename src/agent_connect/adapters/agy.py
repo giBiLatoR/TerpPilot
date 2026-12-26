@@ -5,7 +5,8 @@ import os
 from typing import List, Optional
 from pathlib import Path
 
-from ..core import NEEDS_YOU, WORKING, Adapter, ConnectError, NotOpen, frame_text, parse_frame, receipt_for, rest_state, strip_frame
+from ..core import (NEEDS_YOU, WORKING, Adapter, ConnectError, NotOpen, ThreadList, frame_text, parse_frame, receipt_for,
+                    rest_state, strip_frame)
 from . import agy_client
 from .agy_client import Agy, AgyError, AgyGone
 
@@ -56,7 +57,8 @@ class AgyAdapter(Adapter):
                 "extra": r.get("workspace") or "", "_uri": r.get("uri") or ""}
 
     def list(self, limit: int = 20) -> List[dict]:
-        return [self._conv(r) for r in self._do(lambda a: a.conversations()) if not r.get("archived")][:limit]
+        rows = [self._conv(r) for r in self._do(lambda a: a.conversations()) if not r.get("archived")]
+        return ThreadList(rows, limit)
 
     def resolve(self, ident: str) -> dict:
         return self._conv(self._do(lambda a: a.resolve(ident)))
@@ -66,11 +68,15 @@ class AgyAdapter(Adapter):
         return (s.get("steps"), s.get("status"))
 
     def read(self, conv: dict, last: int = 20, full: bool = False, since: int = 0) -> List[dict]:
+        cid = conv["id"]
         if since:
-            steps = [n for i, s in enumerate(self._do(lambda a: a.raw_steps(conv["id"], since)))
+            steps = [n for i, s in enumerate(self._do(lambda a: a.raw_steps(cid, since)))
                      if (n := agy_client.normalize(s, i, full))][-last:]
         else:
-            steps = self._do(lambda a: a.read(conv["id"], last=last, full=full)).get("steps", [])
+            reply = self._do(lambda a: a.read({"id": cid}, last=last, full=full))
+            if (reply.get("conversation") or {}).get("id") != cid:
+                raise ConnectError("agy: that conversation changed")
+            steps = reply.get("steps", [])
         out = []
         for s in steps:
             role, text, who = _ROLE_MAP.get(s.get("role"), s.get("role") or "system"), s.get("text") or "", s.get("sender")
@@ -102,7 +108,9 @@ class AgyAdapter(Adapter):
         folder = Path(cwd).as_uri() if cwd and os.path.isdir(cwd) else None
         res = self._do(lambda a: a.new(frame_text(text, sender, note), model=model, title=title, folder=folder))
         try:
-            conv = self.resolve(res["id"])
+            # A just-created ID can still be missing from the list. Never
+            # turn the receipt into a search for another chat with that title.
+            conv = self._conv(self._do(lambda a: a.summary(res["id"])))
         except NotOpen:
             raise
         except ConnectError:                            # it can take a moment to show up in the list

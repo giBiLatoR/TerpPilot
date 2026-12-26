@@ -98,7 +98,129 @@ def until(what, wait=8):
     return False
 
 
+def stop_by_task():
+    from unittest.mock import patch
+    from agent_connect.adapters import claude as adapter
+    import begun
+    import reflex
+    import words
+
+    raw = "Tell the one fixing the login bug to stop."
+    assert not words.is_stop(raw) and not any(begun.stops(raw))
+    assert words.is_stop("Stop") and begun.stops("Stop")[1]
+    with patch.object(agents.parts, "stays", return_value=True):
+        a, h, apps = made(raw, yes=True)
+    claude, codex = apps["claude"], apps["codex"]
+    try:
+        step = a.quick(reflex.plain(reflex.smooth(raw)))
+        assert step == dict(do="agent", act="send", to="the one fixing the login bug", text="Stop fixing the login bug.")
+        assert not a.quick("stop") and not a.quick("tell the one fixing the login bug not to stop")
+        assert not a.quick("tell the one fixing the login bug to stop when the tests pass")
+        for ending in ("immediately", "right now", "now please"):
+            assert a.quick("tell the one fixing the login bug to stop " + ending) == step
+        send = lambda: a.serve(step)
+        login = ("c1", "Fix login bug", WORKING, 30, "busy")
+        report = ("x1", "Build report", WORKING, 10, "active")
+        claude.rows, codex.rows = [login], [report]
+        apps["agy"].down = NotOpen("agy: Antigravity is not open")
+        with patch.object(a, "book"), patch.object(a, "follow"), patch.object(a, "seen", return_value="landed") as seen:
+            assert "cannot confirm" in send()
+            assert len(h.asked) == 1 and "Fix login bug in Claude" in h.asked[0]
+            assert claude.sent == [("c1", step["text"], ME, NOTE)] and not codex.sent
+            claude.sent.clear()
+            claude.rows, codex.rows = [("c1", "Build report", WORKING, 30, "busy")], [("x1", "Fix log-in bug", WORKING, 10, "active")]
+            seen.return_value = "queued"
+            got = send()
+            assert "gets it next" in got and "cannot confirm" in got
+            assert "Fix log-in bug in Codex" in h.asked[-1] and codex.sent == [("x1", step["text"], ME, NOTE)] and not claude.sent
+            codex.sent.clear()
+            h.asked.clear()
+            for state in (WORKING, IDLE):
+                claude.rows = [("c1", "Fix login bug", state, 9 * 86400, "")]
+                fails(send, "Which one", "Claude", "Codex")
+            # Neither a model-supplied app nor the 80 visible rows decide which task.
+            narrow = lambda: a.serve(dict(step, to="the login bug thread in Claude", text="Stop"))
+            gone, saved = threading.Event(), dict(name="Unrelated message")
+            with patch.object(a, "open", {"other": dict(conv=dict(app="codex", id="other"), gone=gone)}), \
+                    patch.object(a, "kept", [saved]), patch.object(a, "hook") as hook, patch.object(a, "watch") as watch:
+                for act in ("drop", "hook", "watch", "new"):
+                    fails(lambda: a.serve(dict(step, act=act)), "Nothing was sent")
+                with patch.object(h, "order", raw[:-1] + " when the tests pass", create=True):
+                    fails(lambda: a.serve(dict(step, act="drop")), "Nothing was sent")
+                assert a.kept == [saved] and not gone.is_set() and not hook.called and not watch.called
+            before = claude.rows, codex.rows
+            claude.rows = [("c1", "Document login bug", WORKING, 30, "busy")]
+            codex.rows = [("x1", "Fix login bugs", WORKING, 10, "active")]
+            for route in (send, narrow):
+                fails(route, "working session")
+            assert not h.asked and not any(app.sent for app in apps.values())
+            assert a.working_on("login bug")["id"] == "c1"    # "working on" alone does not say "fixing"
+            codex.rows = [("x1", "Fixing the login bug", WORKING, 10, "active")]
+            fails(send, "Which one", "Claude", "Codex")
+            claude.rows, codex.rows = before
+            with patch.object(h, "order", raw[:-1] + " immediately.", create=True):
+                fails(narrow, "Which one", "Claude", "Codex")
+                claude.rows, codex.rows = [login], [report]
+                rows = a.look()
+                baseline = a.known
+                with patch.object(a.hub, "list", return_value=[dict(x, partial=x["app"] == "codex") for x in rows]) as listing:
+                    fails(narrow, "every session in Codex")
+                    assert listing.call_args.kwargs["limit"] == 500 and a.known is baseline
+                with patch.object(a.hub, "list", return_value=[x for x in rows if x["app"] != "codex"]):
+                    fails(narrow, "check all")
+                with patch.object(h, "approve", return_value=False) as approval:
+                    fails(narrow, "nothing was sent")
+                    assert approval.call_count == 1 and "Stop fixing the login bug." in approval.call_args.args[0]
+                with patch.object(h, "approve", side_effect=lambda *_: setattr(codex, "rows", [("x2", *login[1:])]) or True):
+                    fails(narrow, "Which one")
+                with patch.object(h, "order", raw[:-1] + " after the tests pass."):
+                    fails(narrow, "nothing was sent")
+                assert not any(app.sent for app in apps.values())
+            claude.rows, codex.rows = [("c1", "Fix login bug", IDLE, 9 * 86400, "")], [report]
+            fails(send, "working session")                   # an idle match alone
+            claude.rows = [("c1", "Fix logon bug", WORKING, 30, "busy")]
+            fails(send, "working session")                   # no near spellings
+            claude.rows = [("c1", "Fix bug in login documentation", WORKING, 30, "busy")]
+            fails(send, "working session")                   # the topic itself must be in the title
+            claude.rows = [login]
+            with patch.object(a, "private", side_effect=lambda app, title="": title == login[1]):
+                fails(send, "working session")
+            with patch.object(codex, "down", TimeoutError()):
+                fails(send, "could not check Codex")
+            with patch.object(codex, "down", ConnectError("codex: could not open its index")):
+                fails(send, "could not check Codex")
+            assert not h.asked
+            h.yes = False
+            fails(send, "nothing was sent")
+            with patch.object(h, "approve", side_effect=lambda *_: setattr(claude, "rows", [("c2", *login[1:])]) or True):
+                fails(send, "session changed")
+            hidden = set()
+            with patch.object(h, "approve", side_effect=lambda *_: hidden.add(login[1]) or True), \
+                    patch.object(a, "private", side_effect=lambda app, title="": title in hidden):
+                fails(send, "working session")
+            with patch.object(h, "approve", side_effect=lambda *_: a.stop() or True):
+                fails(send, "nothing was sent")
+            h.yes = True
+            with patch.object(claude, "send", side_effect=NotOpen("claude: closed")):
+                fails(send, "delivery")
+            assert not a.kept and not any(app.sent for app in apps.values())
+    finally:
+        a.close()
+
+    # Claude can switch chats in the same process after the final listing.
+    ad = adapter.ClaudeAdapter()
+    with patch.object(ad, "_reg", return_value=dict(sessionId="c2", messagingSocketPath="unused")), \
+            patch.object(adapter, "_sessions_dir", side_effect=AssertionError("should not look for a key")):
+        try:
+            ad.send(dict(id="c1", _pid=77), step["text"])
+        except ConnectError as e:
+            assert "session changed" in str(e)
+        else:
+            raise AssertionError("sent to a replacement session")
+
+
 def offline():
+    stop_by_task()
     a, h, apps = made("message the research bot and tell it to check the top posts")
     who = lambda name: a.find(name)["id"]
     assert who("the research bot") == who("Research in Grokbot") == "g1"                # the very name wins over a longer title
@@ -218,7 +340,56 @@ def offline():
     ms = (time.perf_counter() - t) * 5
     assert ms < 2 and a.quick("what are my agents doing right now") and not a.quick("what are my friends doing")
     a.close()
+    partial_targets()
     print(f"offline: all good (quick {ms:.3f} ms)")
+
+
+def partial_targets():
+    """A missing list must not turn one of two active chats into the only possible recipient."""
+    from unittest.mock import patch
+
+    with patch.object(agents.parts, "stays", return_value=True):
+        a, h, apps = made(agy=NotOpen("agy: Antigravity is not open"))
+    try:
+        apps["claude"].rows = [("c1", "Fix login bug", WORKING, 30, "busy")]
+        apps["codex"].rows = [("x1", "Fix login bug", WORKING, 4 * 86400, "active")]
+        apps["t3"] = App("t3", [], NotOpen("t3: T3 Code is not open"))
+        question = a.quick("which agents are working")
+        assert "Two are working" in a.serve(question)
+        fails(lambda: a.find("the login bug thread", reach=True), "which one")
+        assert a.find("the latest login bug thread", reach=True)["id"] == "c1"
+        with patch.object(a, "task", return_value=""):
+            a.serve(a.quick("which agents in codex are working"))
+            assert a.find("that one", reach=True)["id"] == "x1"
+            assert "Fix login bug in Claude is working" in a.serve(a.quick("what is claude doing"))
+            assert a.find("that one", reach=True)["id"] == "c1"
+            apps["claude"].rows.append(("c2", "Reports", WORKING, 10, "busy"))
+            a.serve(a.quick("what is claude doing"))
+            fails(lambda: a.find("that one", reach=True), "which agent")
+            apps["claude"].rows.pop()
+        apps["codex"].down = TimeoutError()
+        a.about_these(apps["claude"].list())
+        assert "did not answer" in a.serve(a.quick("what is codex doing")) and not a.lately()
+        a.about_these(apps["claude"].list())
+        said = a.serve(question)
+        assert "Fix login bug" in said and "could not reach Codex" in said and "Antigravity" not in said and not a.lately(), said
+        with patch.object(a, "allow", side_effect=AssertionError("no recipient was established")):
+            for who in ("that one", "that one in Claude", "the one that is working", "the login bug thread"):
+                fails(lambda: a.serve(dict(act="send", to=who, text="Stop")), "which")
+        assert not h.asked and not a.kept and not any(app.sent for app in apps.values())
+        assert a.find("the login bug thread in Claude", reach=True)["id"] == "c1"
+        assert a.serve(a.quick("which agents in claude are working")) == "One is working in Claude: Fix login bug."
+        assert a.find("that one", reach=True)["id"] == "c1"
+        apps["codex"].down, apps["codex"].rows = None, []
+        apps["t3"].down = ConnectError("t3: could not open its index")
+        assert "could not reach T3 Code" in a.serve(question) and not a.lately()
+        apps["claude"].rows = [("c1", "Fix login bug", NEEDS_YOU, 30, "waiting")]
+        for text in ("what are my agents doing", "who is waiting"):
+            assert "could not reach T3 Code" in a.serve(a.quick(text)) and not a.lately()
+        apps["t3"].down = None
+        assert "Fix login bug" in a.serve(a.quick("who is waiting")) and a.lately()["id"] == "c1"
+    finally:
+        a.close()
 
 
 class Desk(App):
@@ -294,6 +465,7 @@ def queue_recovery():
     try:
         assert file.read_bytes() == before and not a.save()
         assert a.forget(now - 600)[1] and json.loads(file.read_text("utf-8")) == dict(kept=[old], open=[])
+        a.resume()                             # a slow startup finishing after Forget still cannot take up the old queue
         assert not a.kept and not a.open and not any(x.sent for x in apps.values())
     finally:
         a.close()
@@ -307,6 +479,72 @@ def queue_recovery():
             assert not a.save() and not a.forget(now - 600)[1] and file.read_bytes() == damaged
         finally:
             a.close()
+
+
+def queue_writes():
+    """No receipt or delivery before a durable save. Only an explicit reopen recovers a held queue."""
+    from unittest.mock import patch
+    old = dict(app="claude", id="c1", name="Pricing", title="Pricing confidential", place="private", text="earlier", answer=True, at=time.time())
+    file, before = object(), json.dumps(dict(kept=[old], open=[])).encode()
+    with (patch.object(agents.parts, "stays", return_value=True),
+          patch.object(agents.agentlog, "Turn", return_value=SimpleNamespace(shut=False)),
+          patch.object(Agents, "veiled", return_value=False),
+          patch.object(pc, "bytes_of", side_effect=pc.Busy("held")) as read,
+          patch.object(pc, "keep") as write):
+        a, _, apps = desk(file=file)
+        try:
+            def resolve(name, **kw):
+                if name == "Claude":
+                    raise agents.Shut("claude", "Claude is not open")
+                return apps["codex"].list()[0]
+            sent = []
+            a.find, a.allow = resolve, lambda *args: False
+            a.deliver = lambda conv, *args, **kw: sent.append(conv["id"]) or "has it"
+            step = dict(do="agent", act="send", to=["Claude", "Codex"], text="recent")
+            for _ in range(2):
+                why = fails(lambda: a.serve(step), "did not queue", "reopen TerpPilot", "Billing in Codex")
+                assert agents.LATER not in why
+                read.side_effect, read.return_value = None, before  # readable now, but no automatic retry
+                a.resume()
+            assert sent == ["x1"] and not a.kept and not a.keeper
+            assert read.call_count == 1 and not write.called
+        finally:
+            a.close()
+
+        b, _, apps = desk(file=file)
+        try:
+            b.keeper = SimpleNamespace(is_alive=lambda: True)   # an existing worker can see kept at any time
+            b.resume()
+            assert [k["text"] for k in b.kept] == ["earlier"] and b.kept[0]["ask"] and not write.called
+            assert (b.kept[0]["title"], b.kept[0]["place"]) == (old["title"], old["place"])
+            apps["claude"].door("c1", "closed")
+            conv = apps["claude"].list()[0]
+            def blocked(path, data):
+                assert path is file and [k["text"] for k in b.kept] == ["earlier"]
+                raise pc.Busy("held")
+            write.side_effect = blocked
+            why = fails(lambda: b.deliver(conv, "recent", False), "did not queue", "file access")
+            assert agents.LATER not in why and b.left()["kept"] == [old] and not apps["claude"].sent
+            assert [k["text"] for k in b.kept] == ["earlier"]
+            write.side_effect = lambda path, data: setattr(read, "return_value", data.encode())
+            try:
+                b.deliver(conv, "recent", False)
+            except NotOpen as e:
+                assert agents.LATER in str(e)
+            else:
+                raise AssertionError("the chat is still closed")
+            assert [k["text"] for k in b.left()["kept"]] == ["earlier", "recent"]
+        finally:
+            b.close()
+
+        c, _, apps = desk(file=file)
+        try:
+            c.keeper = SimpleNamespace(is_alive=lambda: True)
+            c.resume()
+            assert [(k["text"], k["ask"]) for k in c.kept] == [("earlier", True), ("recent", True)]
+            assert not any(x.sent for x in apps.values()) and write.call_count == 2
+        finally:
+            c.close()
 
 
 def waiting_chat():
@@ -749,14 +987,41 @@ def first_words():
 def long_work():
     """After its message an agent works for an hour. By then the message stands before the part that was read, so the answer never counted as one and he waited for ever."""
     from agent_connect.adapters.agy import AgyAdapter
-    from agent_connect.adapters.agy_client import normalize
+    from agent_connect.adapters.agy_client import Agy
     step = lambda kind, **more: dict(type="CORTEX_STEP_TYPE_" + kind, **more)
     steps = [step("USER_INPUT", userInput=dict(userResponse="Did the tests pass?")), *[step("RUN_COMMAND", runCommand=dict(commandLine="pytest"))] * 100, step("PLANNER_RESPONSE", plannerResponse=dict(response="All 41 passed."))]
-    ad = AgyAdapter(); ad._agy = type("Agy", (), dict(raw_steps=lambda self, id, since: steps, summary=lambda self, id: dict(status="IDLE"),
-                                            read=lambda self, id, last, full: dict(steps=[normalize(s, i, full) for i, s in enumerate(steps)][-last:])))()
+    ad, reads = AgyAdapter(), []
+    client = ad._agy = Agy.__new__(Agy)
+    client.conversations = lambda: [dict(id="a1", title="Build", status="IDLE")]
+    client.raw_steps = lambda cid, offset=0: reads.append(cid) or steps
     for more in dict(base=9), {}:                                                       # in a chat that was there, and in a new one
         got = ad.answer(dict(id="a1"), receipt_for("Did the tests pass?", **more))
         assert got["seen"] and got["done"] and got["text"] == "All 41 passed.", got
+    assert reads and set(reads) == {"a1"}
+
+    # The selected conversation vanishes between listing it and reading it.
+    # Its ID can still be a useful search term, never permission to read a sibling.
+    selected = ad.resolve("Build")
+    for sibling in (dict(id="a10", title="Other"), dict(id="b2", title="Report about a1")):
+        client.conversations = lambda: [sibling]
+        assert ad.resolve("a1")["id"] == sibling["id"]
+        client.new = lambda *args, **kwargs: dict(id="a1")
+        created = ad.new("Please check the build")
+        assert created["id"] == "a1" and created["title"] != sibling["title"]
+        reads.clear()
+        try:
+            ad.read(selected, full=True)
+        except ConnectError as e:
+            assert "disappeared" in str(e) and not reads
+        else:
+            raise AssertionError("a missing conversation matched a different chat")
+    client.read = lambda *args, **kw: dict(conversation=sibling, steps=[dict(role="user", text="wrong chat")])
+    try:
+        ad.read(selected)
+    except ConnectError as e:
+        assert "changed" in str(e)
+    else:
+        raise AssertionError("the adapter accepted a transcript from a different chat")
     print("long work: all good")
 
 
@@ -780,4 +1045,13 @@ def two_helpers():
 
 
 if __name__ == "__main__":
-    live(sys.argv[2:]) if sys.argv[1:2] == ["live"] else (first_words(), long_work(), two_helpers(), offline(), queue_recovery(), waiting_chat(), chief(), on_it())
+    if sys.argv[1:2] == ["live"]:
+        live(sys.argv[2:])
+    else:
+        groups = {"sessions": (first_words, long_work, two_helpers, offline, queue_recovery, queue_writes, waiting_chat, chief),
+                  "on_it": (on_it,)}
+        for group in sys.argv[1:] or groups:
+            if group not in groups:
+                raise SystemExit(f"Unknown agents test group: {group}")
+            for test in groups[group]:
+                test()

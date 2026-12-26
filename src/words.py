@@ -719,6 +719,35 @@ ONSET = re.compile(r"(?i)^\W*(?:(?:um+|uh+|okay|ok|so|and|then|well|hey|hi|pleas
                     r"(?: (?:please|just|maybe|also|really|go ahead and))*\W*$")
 
 
+_SHUT = r"(?i)\s*(?:(?:and|then|please|can you|could you|would you|i (?:want|need) you to)[, ]+)*shut it"
+SHUT_PART = re.compile(_SHUT + r"[ .!,\u2026]*")
+SHUT_IT = re.compile(_SHUT + r"[.,\u2026]?\s+down(?:,? please)?[.!?]?\s*")
+
+
+def lead_only(text):
+    """A pause before the request itself. It is too early even to start planning."""
+    return tongue.code == "en" and bool(SHUT_PART.fullmatch(text) or re.fullmatch(
+        r"(?i)\s*(?:(?:hey|okay|please)[, ]+)*(?:i (?:want|need) you(?: to)?|(?:can|could|would|will) you(?: please)?|how about)[ .?!,\u2026]*", text))
+
+
+def continued(first, second):
+    """Join two microphone phrases. A recognizer may have put a period at a breath."""
+    if lead_only(first):
+        if lead_only(second) or SHUT_IT.fullmatch(second):
+            return second
+        if SHUT_PART.fullmatch(first):
+            return first.rstrip(" .!,\u2026") + " " + second
+        if re.fullmatch(r"(?i)i (?:want|need) you[ .!,\u2026]*", first) and second.casefold().startswith("to ") and SHUT_IT.fullmatch(second[3:]):
+            return second[3:]
+        if re.match(r"(?i)^(?:open|launch|go to) \w", second):
+            lead = first.rstrip(" .?!,\u2026")
+            if lead.casefold() in ("i want you", "i need you"):
+                return lead + " to " + second
+            if lead.casefold() == "how about":
+                return second
+    return first + " " + second
+
+
 def trails(text, sure=False):
     """"Can you search for some...": the rest is still to come. sure: only what can hardly be anything else, for "That's what I. Stop!", where a stop must not be lost."""
     if tongue.finished(text):
@@ -1430,11 +1459,11 @@ def quotes(text):
 
 
 # A new sentence that is still about the one before it: "and make it urgent", "no, make that five", "send it".
-ABOUT_IT = re.compile(r"^(?:(?:um|uh|oh|please|just|actually) )*(?:(?:and|or|but|with|for|to|no|not|wait|sorry|oops|whoops|actually|instead|except|make it|make that)\b|(?!is\b|was\b|does\b|did\b)\w+ (?:it|that|them|those)\b)")
+ABOUT_IT = re.compile(r"^(?:(?:um|uh|oh|please|just|actually) )*(?:(?:and|or|but|with|for|to|no|not|wait|sorry|oops|whoops|actually|instead|except|i meant?|make it|make that)\b|(?!is\b|was\b|does\b|did\b)\w+ (?:it|that|them|those)\b)")
 
 
 # What is not to be done belongs to what is being done: "don't save it", "but please do not press send". "Don't worry", "don't forget the milk" and what he wants kept to from now on ("don't look at this site") do not
-DONT = re.compile(r"(?:(?:um|uh|oh|okay|ok|hey|wait|well|no|but|and|so|please|just|actually) )*(?:don't|dont|do not) (?!.*\b(?:(?:when|whenever|if) i|from now on|any ?more|ever|yourself|with windows)\b)"
+DONT = re.compile(r"(?:(?:um|uh|oh|okay|ok|hey|wait|well|no|but|and|so|please|just|actually|(?:hold|hang) on(?: a (?:second|sec|moment|minute))?) )*(?:don't|dont|do not) (?!.*\b(?:(?:when|whenever|if) i|from now on|any ?more|ever|yourself|with windows)\b)"
                   r"(?!(?:you|we|they|i|he|she|worry|mind|bother|forget|know|think|even|care|ask|be|stop|panic|sweat|laugh|talk|disturb|get me wrong|do (?:it|that|this)$|look|listen|watch|track|remember|limit|read|check my|(?:tell|let) (?:me|us)|(?:un)?mute)\b)\w")
 
 
@@ -1446,8 +1475,8 @@ def goes_on(first, second):
     """He was silent for a second or two in between. Is the second part more of the same request? Not if it stands by itself: another order, a question, an answer, or what a listener says."""
     said = " ".join(clean(second))
     dont = "?" not in second and (DONT.match(said) or LESS.match(said))
-    kept = dont or len(said.split()) > 2 and re.match(r"(?:(?:but|and|no|actually|please|just) )*(?:don't|dont|not)\b", said)       # "but don't send it": no answer to anything, and the most important half
-    if not said or not LESS.match(said) and any(is_stop(" ".join(said.split()[:n])) for n in range(1, 5)) or only_answer(second) and not kept or is_um(second) or is_nod(second) or is_goodbye(second) or mode(second) or only_complaint(second) or blames(second) and called_off(second) is not None:
+    kept = dont or len(said.split()) > 2 and re.match(r"(?:(?:but|and|no|wait|actually|please|just) )*(?:don't|dont|not)\b", said)       # "but don't send it": no answer to anything, and the most important half
+    if not said or not dont and any(is_stop(" ".join(said.split()[:n])) for n in range(1, 5)) or only_answer(second) and not kept or is_um(second) or is_nod(second) or is_goodbye(second) or mode(second) or only_complaint(second) or blames(second) and called_off(second) is not None:
         return False
     if settles(first) >= 1.8:
         return True                             # "find me a", "the invoice in": whatever comes is the rest of it

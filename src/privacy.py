@@ -196,11 +196,23 @@ class Names:
             names, free, tests = self.all(), self.free, self.tests
         if names is self.UNREAD:
             return "everything"
+        return self._match(app, title, url, free, tests)
+
+    def private_targets(self, targets):
+        """One consistent list for pruning. Unknown must block use without erasing history."""
+        with self.lock:
+            if self.all() is self.UNREAD:
+                return None
+            free, tests = self.free, self.tests
+        return {name for name in targets if self._match(name, name, "", free, tests)}
+
+    @staticmethod
+    def _match(app, title, url, free, tests):
         if (m := MANAGERS.search(str(app or ""))) and flat(m[0]) not in free:
             return m[0]
         if VAULTS.search(url or "") and not any(f.replace(" ", "") in url.casefold() for f in free):
             return "a password manager"
-        if not names:
+        if not tests:
             return None
         program = flat(app)
         shown = words.site(title)        # "Google" is a site here, and not every window of Google Chrome
@@ -682,6 +694,7 @@ class Privacy:
     def lately(self, since):
         """Everything from then on: on disk, in memory, and in the conversations with the models. Gives the files that another program would not let go of."""
         s, data, held = self.host.s, Path(self.host.data), []
+        s.forget_chess(since)
         # Forget at the source first. A replay or caption started while we empty it
         # must not pick up an old sample after its own copy has already been cleared.
         for name in ("listen", "hearsay", "captions"):

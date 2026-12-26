@@ -37,8 +37,10 @@ def words():
     try:
         setup(); x = offline.Limited(s); check("a plan: it names it and promises no more than is so", x.text() == "I cannot reach Claude, so only short commands work now. The rest works again by itself once it is back.", x.text()); check("the bar says it shorter", x.card()["text"] == "No connection to Claude" and x.card()["fix"] == "", x.card())
         at = lambda address: setup(brain=dict(use="local", address=address, model="m")) or (x.text(), x.card())
-        said, card = at("http://localhost:11434/v1"); check("a server on this PC goes by its name, and he hears that he has to start it", said.startswith("Ollama does not answer") and "Start it" in said and "Start Ollama, or pick another model" in card["sub"], (said, card))
-        said, card = at("http://127.0.0.1:5999/v1"); check("one without a name goes by its port", said.startswith("The model server on port 5999 does not answer") and "Start it," in card["sub"], (said, card)); said, _ = at("http://192.0.2.7:11434/v1"); check("one on another PC is not called this PC's", said.startswith("I cannot reach 192.0.2.7:11434"), said)
+        said, card = at("http://localhost:11434/v1"); check("an unreachable Ollama needs starting, not a model change", said.startswith("Ollama does not answer") and all("Start Ollama" in t and "Start menu" in t and "another model" not in t for t in (said, card["sub"])), (said, card))
+        said, card = at("http://localhost:1234/v1"); check("an unreachable LM Studio needs its server switched on", all("server in LM Studio's Developer tab" in t for t in (said, card["sub"])), (said, card))
+        said, card = at("http://127.0.0.1:5999/v1"); check("one without a name goes by its port", said.startswith("The model server on port 5999 does not answer") and "check the port" in card["sub"], (said, card))
+        said, card = at("http://192.0.2.7:11434/v1"); check("one on another PC is not called this PC's", said.startswith("I cannot reach 192.0.2.7:11434") and "server on that PC" in said and "other PC" in card["sub"], (said, card))
         gone = [CLAUDE]; setup(); check("a sign-in that needs the connection waits for it, any other does not", offline.later("claude", "out", gone) and not offline.later("claude", "missing", gone) and not offline.later("claude", "out", []) and not offline.later("chatgpt", "out", [("x", "y", 1)]))
         setup(thinker=dict(use="local", address="http://127.0.0.1:1234/v1")); check("only the one for hard questions is not there: that is said", offline.lacks(s, [parts.where(parts.NOW["thinker"])]) == "LM Studio does not answer, so hard questions have to wait", offline.lacks(s, [parts.where(parts.NOW["thinker"])])); voice = ("ChatGPT", "192.0.2.1", 1); was_, parts.VOICE = parts.VOICE, voice; parts.NOW["voice"]["use"] = "chatgpt"; check("only the live voice is not there: it is not put down to another one", offline.lacks(s, [voice]) == "ChatGPT does not answer, so there is no live voice yet, but you can type", offline.lacks(s, [voice])); parts.VOICE = was_; check("nothing is missing: nothing is said", offline.lacks(s, []) == "")
     finally: parts.NOW = was
@@ -149,7 +151,11 @@ def race():
 
 def thinks():
     """Only the one for hard questions is away."""
-    setup(); s = session(); until(lambda: not s.warming.is_alive(), 10); s.thinker.close(); s.thinker = None; gone = offline.line.Away(("LM Studio", "127.0.0.1", soak.free()))
+    setup(); s = session()
+    if not until(lambda: s.thinker and not s.waking.is_alive() and hasattr(s, "warming") and not s.warming.is_alive(), 10):
+        check("the thinker is ready and both warm-ups finished", False)
+        return s
+    s.thinker.close(); s.thinker = None; gone = offline.line.Away(("LM Studio", "127.0.0.1", soak.free()))
     def nobody(*_): raise gone
     s.new_thinker = nobody; how(steps=[dict(do="think")]); r = later(s, "why is the sky blue on earth and red on mars", 60); check("a hard question waits for its model", until(lambda: s.away, 10) is True); s.jobs.put((s.epoch, "plan", [], Fake(waits=True, begin=lambda: False, put=lambda *_: None))); time.sleep(1); check("something planned does not end it", s.away); t = time.time(); q = quick(s)
     check("what he asks next does not wait ten minutes behind it", q[0] in ("done", "answer") and time.time() - t < 5 * SLOW, q); r = r(10); check("and he hears that the question was let go", r and r[0] == "error" and "let the question" in r[1], r)

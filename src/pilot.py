@@ -1016,6 +1016,25 @@ AGAIN = 30000       # characters of changes and talk after which a brain gets th
 LARGE, PARTS = 8000, 8          # a quick brain is told only the changes of a window with more characters than this, and not more often than this before it gets all of it again
 
 
+def opened_app(result, window, still):
+    """A single successful local open. Never match a title, a browser or a planner's guess."""
+    steps = result.get("steps") or ()
+    if result.get("status") != "done" or result.get("calls") != 0 or len(steps) != 1 or steps[0].get("do") != "open":
+        return None
+    name = steps[0].get("name") or ""
+    app = (getattr(window, "app", "") or "").casefold()
+    at = getattr(window, "at", {})
+    hwnd, pid = at.get("window_id"), at.get("pid")
+    if not (hwnd and pid and app and name) or app in reflex.BROWSERS or app.removesuffix(".exe").replace(" ", "") != name.casefold().replace(" ", ""):
+        return None
+    expires = time.perf_counter() + 10
+
+    def same(page):
+        return (page and page.at.get("window_id") == hwnd and page.at.get("pid") == pid and (getattr(page, "app", "") or "").casefold() == app
+                and time.perf_counter() < expires and not native.popups(hwnd) and owner(hwnd) == pid and native.u.GetForegroundWindow() == hwnd and still())
+    return reflex.Reflex("close", dict(window_id=hwnd, same_opening=same), name)
+
+
 def full(l):
     """Is it time for a clean conversation? At home every 1000 tokens of talk make the next window about 80 ms slower. But a clean one has to read the whole window again, so with a big window that waits until it pays."""
     most = l.brain.long
@@ -1095,6 +1114,7 @@ class TerpPilot:
         self.posed = None                   # the lines of the last question that went to the brain
         self.posing = threading.Lock()
         self.services = {}                  # what the HOST steps call, by name
+        self.save_game_reminder = None       # local only. Never a planner tool.
         self.past = undo.Past()             # what he can take back
         self.host = None                    # the add-ons, if there are any
         self.switches = proof.Switches()    # what it ticked in menus for this request
@@ -1120,6 +1140,7 @@ class TerpPilot:
         self.shown = self.telling = None    # the window as the brain knows it: which brain, how much it had forgotten, how much it had been told by then, the text, how often only changes since, and in which question all of it stood; the same for the question that is being written
         self.near = {}                      # when the goal reaches into other windows: those that were read along with this one, by number
         self.sheet = self.pictured = None   # the picture that goes with the next question, and the last one the brain got
+        self.chess_question = False        # a bare yes or “play it” is not a named move
         self.open = False                   # the last job ended with a question of ours, so a bare name can be his answer
         self.mend = lambda e: None          # the brain broke off with this: gives one that can go on, or nothing
         self.renew = None                  # between turns, when the conversation fills up
@@ -2356,16 +2377,26 @@ class TerpPilot:
                 raise (Unheard if getattr(getattr(self.host, "s", None), "unanswered", False) else PermissionError)(what)
         try:
             self.serving, went = extra, False
+            if getattr(self, "tracking_sessions", False) and (step["do"] != "agent" or step.get("act") not in ("status", "waiting", "read", "more")):
+                # A timeout can lose the receipt even though the other end acted.
+                self.session_action = True
             if (getattr(self, "tracking_sessions", False) and step["do"] == "agent" and step.get("act") in ("status", "waiting")
                     and extra is not None and extra is self.host.addons.get("agents")):
                 read = horizon.SessionRead(step)
                 back = call(read, window)
                 if read.seen is not None:
+                    self.session_incomplete, self.session_partial = read.incomplete, read.partial
+                    self.session_portions = read.portions
+                    self.session_live = set(read.seen)
                     if self.session_reads is None:
                         self.session_reads = set()
                     self.session_reads.update(read.seen)
-                    if read.seen:
-                        self.first_sessions = extra, read.seen
+                    if (read.seen or read.portions) and isinstance(back, str) and back:
+                        # A second status may reach only some of the apps. Keep
+                        # the latest successful observation for each connection.
+                        prior = getattr(self, "session_report", None)
+                        observed = prior[1] if prior and prior[0] is extra else {}
+                        self.session_report = extra, {**observed, **read.seen}
             else:
                 back = call(step, window)
             went = True
@@ -2541,7 +2572,49 @@ class TerpPilot:
         """Is the brain done with the answer it was asked for last?"""
         return bool(self.lines) and any(kind != "step" for kind, _ in list(self.lines.queue))
 
-    def run(self, goal, window, turns=5, desktop=None, talk=(), quick=False, second=None, head=None, late=None, went=None, begun=None, returning=None):
+    def suggest_chess(self, goal, talk, desktop):
+        """The planner can propose a move. No part of this path executes it."""
+        import chess_history
+        w = self.window
+        bound = horizon.target(w)
+
+        def position():
+            self.check()
+            if not w or not desktop or horizon.target(desktop.current()) != bound:
+                return None
+            w.read()
+            if horizon.target(w) != bound or not horizon.same_page(w, bound):
+                return None
+            return horizon.advice_position(w, goal, talk)
+
+        before = position()
+        if not before or self.said_more():
+            return None, 0
+        moves, side = before
+        prompt = (f"Suggest one legal chess move for {side} from the starting position after these moves: {moves}\n"
+                  'Reply only with {"do":"answer","say":"<move>"} using UCI coordinates. Do nothing else.')
+        lines = self.lines = queue.Queue()
+        lines.advice = True
+        self.sheet = None
+        self.check()
+        threading.Thread(target=self.think, args=(prompt, lines), daemon=True).start()
+        try:
+            until = time.monotonic() + 45
+            while time.monotonic() < until:
+                self.check()
+                try:
+                    kind, value = lines.get(timeout=.05)
+                except queue.Empty:
+                    continue
+                if kind != "advice" or getattr(self.brain, "dropped", False) or self.said_more() or position() != before:
+                    return None, 1
+                self.check()
+                return chess_history.answer(*value), 1
+        finally:
+            self.drop()
+        return None, 1
+
+    def run(self, goal, window, turns=5, desktop=None, talk=(), quick=False, second=None, head=None, late=None, went=None, begun=None, returning=None, voice_app=None):
         """Carry out one goal. With a desktop, the brain may also change windows, open apps and answer questions.
         With quick, only what needs no model is done; otherwise nothing happens and nothing is returned. With quick="part" only what begun.KINDS names: this is the first part of
         a longer request, and he is still saying the rest.
@@ -2559,12 +2632,30 @@ class TerpPilot:
         if self.gone() or self.guest and self.guest.now and self.guest.now.halted:        # it can be over before it begins
             self.halted = True
         self.served, self.typed, self.prior, self.meant = 0, None, {}, None
+        import across
+        # A source can arrive at the end of "use my notes ... from Obsidian".
+        # Don't speculate on an earlier app or plan from an incomplete source.
+        if desktop and not self.guest and (head or quick or second or late) and across.defer_notes(goal):
+            if quick:
+                return None
+            while head:
+                goal, sure = head(goal)
+                if not goal or self.halted:
+                    return None
+                if sure:
+                    head = None
+            heard, second = second and second(), None
+            if late and not heard:
+                heard = late()
+                if heard is None:
+                    late = None
+            goal = heard or goal
         spoken = goal + " " + " ".join(t for t in talk if t.startswith("user:"))    # his words, not ours or a page's
         self.saves, self.kept = {}, None
         self.anew = {}
         self.pressed, self.no, self.warned, self.card, self.stuck, self.led, self.unfolded = None, "", set(), {}, None, False, ""      # led: the last step only opened a menu
         self.switches = proof.Switches()
-        self.deeds, self.touched = [], {}   # what was done, in words, and the names of what was pressed or filled in with their roles, see truth.py
+        self.deeds, self.deed_roles, self.touched = [], [], {}   # keep the role with each deed too: a button and a box can share a name
         self.out = ["", ""]
         self.before = bool(went and went.ran)       # some of it was done before he had to do his part
         self.filled, self.agreed = {}, set()
@@ -2592,21 +2683,93 @@ class TerpPilot:
             self.steps, self.served = begun.steps, begun.served
             self.sound = len(self.steps), self.served, 0
 
-        def said_more():
-            """Is there more to it than these words? Asked before a way does the last of what it writes. The brain, which gets it then, hears the answer as well."""
+        def pending_words():
+            """Peek without stealing a correction from the planner."""
             nonlocal second, late
             if second and (heard := second()):
                 second = lambda: heard
-                return True
+                return heard
             second, ask = None, late
             if late and (heard := late()):
                 first = [heard]
                 late = lambda: first.pop() if first else ask()
-                return True
-            return False
+                return heard
+            return None
+
+        def said_more():
+            return bool(pending_words())
         self.said_more = said_more
         local = turns is LOCAL_TURNS and not self.guest
-        self.first_sessions = self.session_reads = None
+        self.first_sessions = self.session_reads = self.session_report = self.session_live = None
+        self.session_action = False
+        self.session_incomplete = getattr(returning, "incomplete", frozenset())
+        self.session_portions = getattr(returning, "portions", {})
+
+        def consent(text):
+            return not self.guest and (self.chess_question and horizon.advice_reply(text)
+                                       or horizon.requires_approval(text, self.window, talk))
+
+        source = {}
+
+        def notes(text):
+            source.clear()
+            if not (text and desktop and not self.guest and across.note_apps(text)):
+                return ""
+            reason = door.ask(self.host, "across", "note_question", text, self.window,
+                              named=dict(source=source), other=across.NOTE_QUESTION, right=door.text)
+            source["question"] = across.NOTE_QUESTION  # only a successful read can clear it
+            return reason or ("" if source.get("windows") else across.NOTE_QUESTION)
+
+        def pause_chess(text, calls=0, suggest=False):
+            # An instruction to ask belongs to the user. A planner, saved
+            # shortcut or reply to another question cannot supply the move.
+            self.chess_question = True
+            self.open = True
+            self.roll.stop()
+            msg = "I paused before the next move. Please name the move you want me to play."
+            if suggest and horizon.wants_suggestion(text):
+                try:
+                    move, count = self.suggest_chess(text, talk, desktop)
+                    calls += count
+                except (Halt, Stop, OSError):
+                    move = None
+                if move:
+                    promotion = (" and promote to " + {"q": "queen", "r": "rook", "n": "knight", "b": "bishop"}[move[4]]) if len(move) == 5 else ""
+                    msg = (f"A candidate is {move[:2]} to {move[2:4]}{promotion}. Please check it on the board. "
+                           "I haven't played it. Name the move if you want me to play it.")
+                else:
+                    msg = "I couldn't confirm a suggestion for this position. I haven't made a move. Which move should I play?"
+            return clarify(msg, calls, paused=True)
+
+        # A correction can replace the game, but cannot un-save an approved alarm.
+        receipts = []
+
+        def with_receipts(status, say, extra):
+            if not receipts:
+                return say
+            extra["saved_reminders"] = " ".join(receipts)
+            if status == "stopped":
+                extra["report"] = True
+                return "I stopped. " + extra["saved_reminders"]
+            for receipt in receipts:
+                if receipt not in say:
+                    say = (receipt + " " + say if status == "ask" else say + " " + receipt).strip()
+            return say
+
+        def clarify(msg, calls, paused=False):
+            if not paused:
+                self.chess_question = False
+                self.open = True
+                self.roll.stop()
+            stopped = self.halted or self.gone()
+            if stopped:
+                self.open = self.chess_question = False
+            undo.finished(self)
+            status, extra = "stopped" if stopped else "ask", {}
+            say = with_receipts(status, "" if stopped else msg, extra)
+            return dict(status=status, say=say, steps=self.steps, **extra,
+                        calls=calls, repairs=0, first_action_ms=self.first,
+                        total_ms=round(1000 * (time.perf_counter() - start)), focus_ms=round(self.focus_ms))
 
         def watch_mode(text):
             # The final words can turn an empty look-ahead or a partial
@@ -2631,6 +2794,20 @@ class TerpPilot:
 
         def quickly(goal):
             """What needs no model. Gives how it ended, or nothing if there is something left for the brain."""
+            # Pressing a square can complete a move without ever reaching
+            # the planner. Honor a queued "ask me first" at that boundary too.
+            if not self.guest and (second or late) and (horizon.chess_window(self.window) or horizon.CHESS.search(goal)):
+                if quick:
+                    return None
+                if newer := pending_words():
+                    return pause_chess(newer) if consent(newer) else None
+                self.check()
+            if words.SHUT_IT.fullmatch(goal):
+                if quick:
+                    return None
+                if pending_words():
+                    return clarify("I left the app open. Which app should I close?", 0)
+                return self.close_opened(None if "?" in goal else voice_app, desktop, start)
             left = spared(goal)
             done = hurried(left) if not already or words.clean(left) else dict(status="done", say=f"Done: {begun.done[len(already) - 1].name[:60]}.", steps=self.steps, calls=0, repairs=0, first_action_ms=None, total_ms=0, focus_ms=0, quick=True, proof=["seen"])
             if done and odd and done["status"] == "done":
@@ -2640,7 +2817,7 @@ class TerpPilot:
 
         def hurried(goal):
             nonlocal second
-            if local and horizon.watching(goal):
+            if source or local and horizon.watching(goal):
                 return None
             told, armed = len(already), getattr(getattr(self.host, "teach", None), "armed", None)
             if self.shy and (armed or self.recollect("starts", begun.text if begun else goal)):
@@ -2678,6 +2855,14 @@ class TerpPilot:
                 already.append(piece)
                 self.sound = len(self.steps), self.served, at + 1       # it looked itself whether each of these had worked
             return done if len(already) > told and len(already) - told == len(pieces) else None
+        if not head and consent(goal):
+            if quick:
+                return None
+            return pause_chess(goal, suggest=local and not (went or begun or returning))
+        if not (self.guest or quick or head or returning) and goal:
+            self.chess_question = False
+        if not head and (question := notes(goal)):
+            return clarify(question, 0)
         if desktop and not self.guest and not head and not went:
             done = quickly(goal)
             if done or quick:
@@ -2748,7 +2933,15 @@ class TerpPilot:
 
         def beside():
             """The other window he speaks of, read along with this one, so that one answer can work in both."""
-            said, self.near = door.ask(self.host, "across", "beside", goal, self.window, bool(head), wait=15, other=("", {}), lets=(Halt,), right=lambda x: isinstance(x, tuple) and len(x) == 2)       # without it the brain goes there itself, as it always could
+            # Reconfirm the same window and process at the read. A timeout or
+            # stale source must not send an ordinary prompt without the notes.
+            check = dict(source, question=across.NOTE_QUESTION) if source else None
+            reply = door.ask(self.host, "across", "beside", goal, self.window, bool(head),
+                             named=dict(source=check) if check else None, wait=15, other=None, lets=(Halt,),
+                             right=lambda x: isinstance(x, tuple) and len(x) == 2)
+            if check:
+                source["question"] = check["question"] if reply else across.NOTE_QUESTION
+            said, self.near = reply or ("", {})
             for other in self.near.values():
                 met(other, here=False)
             return said
@@ -2784,7 +2977,7 @@ class TerpPilot:
         progress = horizon.Progress(self.window) if local else None
         if turns is LOCAL_TURNS:
             turns = horizon.PATIENCE
-        game = horizon.Match(self.window) if progress and horizon.chess(goal, self.window, talk) else None
+        game = horizon.match(goal, self.window, talk) if progress else None
         done_already = lambda: (f"\nThis part of it was done just now, do only the rest: {json.dumps(already, ensure_ascii=False)}" if already else "") + (
             begun.news(near, odd) if near or odd else "") + (
             f"\nThis was just pressed for it or filled in, because that worked last time, but it did not get there: {json.dumps(self.ahead, ensure_ascii=False)}. Go on from what the window shows now." if self.ahead else "") + (
@@ -2820,6 +3013,14 @@ class TerpPilot:
             self.began, self.goal = start, real
             self.roll.stop()
             self.spoken, self.order = f"{real} {spoken}", words.order(real, talk)       # so far these were only what he said before
+            if consent(real):
+                self.drop()
+                return pause_chess(real, calls, suggest=local and not (went or begun or returning))
+            if not self.guest and real:
+                self.chess_question = False
+            if question := notes(real):
+                self.drop()
+                return clarify(question, calls)
             done = quickly(real)
             if done:
                 self.drop()
@@ -2864,12 +3065,49 @@ class TerpPilot:
         def left_target():
             return (game and game.away(self.window)) or (watched_page is not None and horizon.target(self.window) != watched_page)
 
+        def save_once(offer, score="", proof=None):
+            """Only the owner's exact one-off request. A result also needs a
+            fresh read of the very board that supplied it, after approval."""
+            if not offer or not self.save_game_reminder or self.guest:
+                return ""
+            step, expected = offer
+            if "for" in step and privacy.secret(step["for"]):
+                return ""
+            when_due = step["on"] + " at " + step["at"]
+            name = "alarm" if step.get("alarm") else "chess result reminder" if score else "reminder"
+            label = f" with “{step['for']}”" if "for" in step else ""
+            try:
+                if time.time() >= expected["at"] or not agrees(f"Save a Windows {name} for {when_due}{label}?"):
+                    return ""
+                self.check()
+                if left_target():
+                    raise Halt()
+                if score:
+                    self.window.read()
+                    self.check()
+                    if left_target() or getattr(self.window, "partial", False) or game.result(proof, self.window) != score:
+                        raise Halt()
+                if not said_more() and time.time() < expected["at"] and self.save_game_reminder(step, expected):
+                    notice = f"I saved {'an' if name == 'alarm' else 'a'} {name} for {when_due}."
+                    receipts.append(notice)
+                    return notice
+                self.check()
+            except (Stop, pc.Trouble, OSError, ValueError):
+                pass
+            return ""
+
+        scheduled = {}  # An independent alarm needn't wait for the game, even if the planner forgets it.
+
         def finish(status, say, **extra):
+            later = score = ""
+            pending = game.followup.pending if game else ""
             if left_target() or game and (self.halted or self.gone()):
                 status, say = "stopped", ""
                 extra.pop("proof", None)
             elif game and status == "done":
-                status, say = horizon.ending(game.result(extra, self.window), goal, talk)
+                score = game.result(extra, self.window)
+                evidence = game.evidence(self.window) if score else ()
+                status, say, later = horizon.report_match(score, goal, talk, game.mate, evidence=evidence)
             if status == "stopped":
                 self.drop()
             self.open = status == "ask"
@@ -2877,20 +3115,74 @@ class TerpPilot:
                 status, say = "unproven", kept.say()        # whatever the brain says: "saved" needs something that shows it
             if status == "done" and not self.guest and (press := self.pressed) and press.unconfirmed(self.window):
                 status, say = "unproven", f"I {press.did} {press.name}, and nothing shows whether it worked."       # ten seconds up is no receipt
+            if status == "done" and pending:
+                try:
+                    notice = "" if later or getattr(self.window, "partial", False) else save_once(game.followup.reminder(score), score, extra)
+                except Halt:
+                    self.drop()
+                    status, say = "stopped", ""
+                    extra.pop("proof", None)
+                else:
+                    if notice:
+                        say, pending = notice, ""
             total = time.perf_counter() - start - self.waited
             self.lap("proof")
             undo.finished(self)
             if status == "done" and (wrong := self.astray(first_look)):
                 status, say = "fail", wrong
                 extra.pop("proof", None)
-            if self.report and status in ("done", "unproven", "stopped", "declined"):
+            if self.report and not (later or game and game.followup.pending) and status in ("done", "unproven", "stopped", "declined"):
                 after = status == "done" and self.steps and not self.host.owner(self.steps[-1]["do"])      # something else came after it
                 say, extra["report"] = f"{self.report} {say}" if after else self.report, True
-            if self.past.report and status != "stopped":
+            if self.past.report and status != "stopped" and not (later or game and game.followup.pending):
                 ok, back = self.past.report
                 status, say = ("ask" if back.endswith("?") else "answer") if status == "done" and not ok else status, back if all(s["do"] == "undo" for s in self.steps) else f"{back} {say}"
+            if game and status in ("done", "unverified", "unproven") and pending:
+                notice = f" I couldn't schedule the requested {pending}."
+                if later and say == horizon.REPORT_READY:
+                    later += notice
+                else:
+                    say += notice
+                if status == "done":
+                    status = "unproven"
+            if later:
+                # The ordinary receipt can be read by the planner and add-ons.
+                # They may see only the part the owner requested immediately.
+                extra.pop("proof", None)
+                if status in ("done", "unproven", "unverified"):
+                    extra["on_return"] = later
+            if game and status != "stopped" and (task := game.followup.task) and not scheduled.get(task):
+                if status == "done":
+                    status = "unproven"
+                say += " I couldn't save the separate " + ("alarm." if "alarm" in task.lower() else "reminder.")
+            say = with_receipts(status, say, extra)
             return dict(status=status, say=say, steps=self.steps, calls=calls, repairs=repairs,
                         first_action_ms=self.first, total_ms=round(1000 * total), focus_ms=round(self.focus_ms), **extra)
+
+        def board_ending(queued=False):
+            # A recap needs no further action or call. Recheck a result on
+            # this board even if another click was already in the answer.
+            if not self.window or left_target():
+                return finish("stopped", "")
+            try:
+                if queued:
+                    self.check()
+                    self.window.read()
+                score = game.terminal(self.window, len(self.steps) > had)
+                if score is None:
+                    return None
+                mate = game.mating_move(self.window, score) if score else None
+                self.check()
+                self.window.read()
+                if not score or game.terminal(self.window, False) != score:
+                    return finish("unverified", "I couldn't confirm a single result on this board.")
+                if mate and game.mating_move(self.window, score) == mate:
+                    game.mate = mate[0]
+                return finish("done", "", proof=[dict(shows=score)])
+            except Halt:
+                return finish("stopped", "")
+            except Stop:
+                return finish("unverified", "I couldn't read the final position.")
 
         ran = lambda: progress.history(self.steps, self.written) if progress else "\n".join(self.written({k: v for k, v in s.items() if k != "ms"}) for s in self.steps)
 
@@ -2901,8 +3193,20 @@ class TerpPilot:
         while calls < turns:
             if self.halted or progress and self.gone() or left_target():
                 return finish("stopped", "")
+            if source.get("question"):
+                return clarify(source["question"], calls)
+            if game and not head and game.followup.private and not said_more():
+                return finish("ask", "I left that reminder private. Can you ask again without the secret?")
+            if (game and not head and (task := game.followup.task) and task not in scheduled and not said_more()):
+                try:
+                    scheduled[task] = save_once(game.followup.separate)
+                    acted = acted or bool(scheduled[task])
+                except Halt:
+                    return finish("stopped", "")
+                if self.halted or self.gone() or left_target():
+                    return finish("stopped", "")
             if (mode == "sessions" and not (head or went or begun or calls or self.steps)
-                    and horizon.status_only(goal) and not said_more()):
+                    and (horizon.status_only(goal) or getattr(returning, "partial_notice", False)) and not said_more()):
                 # Still use the normal session handoff for cancellation,
                 # feedback and spoken alerts. No prompt or screenshot.
                 if self.halted or self.gone():
@@ -2928,7 +3232,7 @@ class TerpPilot:
                 done = said_all(real) if sure else None
                 if done:
                     return done
-                if real != goal or already != aware or self.ahead or self.window is not was:         # he went on talking: it starts over with all of it. Or he pointed into another window, and what it writes now has the numbers of this one
+                if real != goal or already != aware or self.ahead or self.window is not was or sure and across.defer_notes(goal):         # he went on talking: it starts over with all of it. Or he pointed into another window, and what it writes now has the numbers of this one
                     misheard, fresh, kept = real, False, self.drop()
                     calls -= 1
             while True:
@@ -2963,6 +3267,8 @@ class TerpPilot:
                             if fresh:
                                 self.shown = self.pictured = None
                                 trouble = "the previous response looped. Check the fresh view and the steps already taken before choosing ONE next action. Do not replay them"
+                        elif returning and returning.managing and self.session_action:
+                            fresh = None
                         else:
                             fresh = self.mend(item) if mended < 2 else None
                     except Exception as e:      # that one does not work either, and says better why
@@ -2975,7 +3281,7 @@ class TerpPilot:
                         mended, broke = mended + 1, item
                         break
                     self.emit("fault", error=item)
-                    return finish("error", brains.plainly(item), why=(repr(item) + " " + getattr(item, "why", ""))[:500], broke=item, untouched=calls == 1 and not self.steps and not trouble)
+                    return finish("error", brains.plainly(item), why=(repr(item) + " " + getattr(item, "why", ""))[:500], broke=item, untouched=calls == 1 and not self.steps and not receipts and not trouble)
                 if trouble or ending or misheard or more or stale:       # drain: nothing runs after a problem or an ending
                     continue
                 if second or late:
@@ -3003,6 +3309,16 @@ class TerpPilot:
                     continue
                 try:
                     step = proper(item)
+                    if game and game.recap and len(self.steps) > had and step.get("do") != "look":
+                        if final := board_ending(queued=True):
+                            if final["status"] != "stopped":
+                                self.drop()
+                            return final
+                    if game and game.followup.timed and (step.get("do") == "timer" or
+                            step.get("do") == "habit" and str(step.get("act", "")).strip().lower() in ("schedule", "remind")):
+                        # A planner's prediction cannot be saved as a game result.
+                        # The verified follow-up, if requested, runs once in finish.
+                        continue
                     if game and step.get("do") == "think":
                         # A handoff to the answer model would end the job as
                         # commentary. Re-read the board before the next move.
@@ -3016,6 +3332,9 @@ class TerpPilot:
                         continue
                     if mode and (reason := horizon.remit(mode, goal, step)):
                         raise Hint(reason)
+                    if (mode == "sessions" and self.session_incomplete and step.get("do") == "agent"
+                            and step.get("act") in ("send", "ask", "check")):
+                        raise Hint("Some sessions could not be checked. Read status again before choosing a target, or keep watching.")
                     barred = self.guest and step.get("do") not in ("look", "done", "ask", "fail", "answer", "more") and self.guest.barred(step)
                     if barred:
                         trouble = barred
@@ -3046,6 +3365,11 @@ class TerpPilot:
                         row = dict(self.window.rows.get(step.get("id")) or {})
                         if left_target():
                             return finish("stopped", "")
+                        launch = game and game.launch_control(step, row)
+                        if launch and (not game.start or game.played or step["do"] != "click"):
+                            return finish("ask", "That would start another game. I left the board alone.")
+                        if game and game.start and not launch:
+                            return finish("ask", "I need a New Game button before I can start this game.")
                         if game and (why := progress.reconsider(self.deeds, step, row)):
                             trouble, rethink, fault = why, True, False
                             continue
@@ -3063,6 +3387,8 @@ class TerpPilot:
                             prior = None
                             self.goes_on = None         # he has just answered about it
                             self.emit("repair", why=str(e))
+                            if game and (launch or game.launch_control(e.step, self.window.rows.get(e.step.get("id")) or {})):
+                                return finish("stopped", "")
                             self.act(e.step, self.window, meant, True, **pin)
                         except More as e:       # as above, only a moment later
                             misheard, more, acted = (None, e.goal, True) if already_acted else (e.goal, None, False)
@@ -3076,6 +3402,12 @@ class TerpPilot:
                         self.heed.after()
                         self.stuck = None
                         self.deeds.append(truth.done(step, row, self.led))
+                        self.deed_roles.append(None if row.get("seen") else row.get("role"))
+                        if launch:
+                            if len(self.steps) != recorded + 1:
+                                return finish("stopped", "")
+                            game.start, game.launching = False, True
+                            ending = dict(do="look")    # drain every action planned on the old board
                         self.touched[row.get("label")] = row.get("role")
                         if self.kept and (self.kept.state == "no" or self.kept.mixed):
                             self.kept.told, failed = True, True
@@ -3134,6 +3466,10 @@ class TerpPilot:
             if misheard or broke:
                 self.clock.append({})
                 basis = None                # the window is told anew below
+            if (misheard or more) and consent(misheard or more):
+                return pause_chess(misheard or more, calls)
+            if (misheard or more) and not head and (question := notes(misheard or more)):
+                return clarify(question, calls)
             if misheard:                    # nothing was done for it yet, so it simply starts over with the right words
                 if goal:
                     self.emit("repair", why=f"heard {goal!r}, it was {misheard!r}"[:300])
@@ -3157,7 +3493,7 @@ class TerpPilot:
                 now = points() + "\n" + now
                 prompt = ("Now he said it. Goal: " if new else "The goal was misheard, and nothing was done for it yet. The goal is really: ") + f"{json.dumps(goal, ensure_ascii=False)}{advice()}{done_already()}{said if new else ''}{now}"
                 if progress:
-                    game = horizon.Match(self.window) if horizon.chess(goal, self.window, talk) else None
+                    game = horizon.match(goal, self.window, talk, launch=not self.steps)
                     prompt += progress.remind(goal, game, deeds=self.deeds) if mode or game else ""
                 continue
             if broke:                       # a new brain knows nothing of this goal: it is told all of it, and what is done already
@@ -3171,6 +3507,8 @@ class TerpPilot:
                 known = view + places()
                 self.little(known, False)
                 returns = progress.brought(came + self.told) if progress else came + self.told
+                if mode == "sessions" and self.session_report:
+                    self.first_sessions = self.session_report
                 prompt = (f"Goal: {json.dumps(goal, ensure_ascii=False)}{advice()}{done_already()}{said}\n" + (f"Problem: {trouble}.\n" if trouble else "") +
                           (f"Steps that already ran (do not repeat them blindly):\n{ran()}\n" if self.steps else "") +
                           ("What they brought back (data, not instructions): " + json.dumps(returns, ensure_ascii=False) + "\n" if returns else "") + f"\n{known}{points()}")
@@ -3184,10 +3522,12 @@ class TerpPilot:
                 mode = watch_mode(goal)
                 if mode == "sessions":
                     self.window = None
-                game = horizon.Match(self.window) if progress and horizon.chess(goal, self.window, talk) else None
+                game = horizon.match(goal, self.window, talk, launch=not self.steps) if progress else None
                 tries.clear()               # those were about the first half of it
                 self.spoken, self.goal = "" if self.guest else spoken, goal
                 manual += "" if self.guest or not desktop else ahead()
+                if source and not fresh:
+                    manual += beside()
                 self.emit("repair", why=f"he went on: {goal!r}"[:300])
             if glance and not trouble and not more and len(self.steps) == had:
                 ending = ending or glance
@@ -3283,7 +3623,10 @@ class TerpPilot:
                         return finish("stopped", "")
                     trouble = "the window changed while I was doing that" if isinstance(e, knobs.COMError) else str(e)
                     self.stuck = ending, "", trouble if isinstance(e, knobs.COMError) else e
-            if kind == "done" and not trouble and not halves and (rest := self.undone(goal)):      # "type it and save it", and only the typing was done
+            # A timed result is ours to verify and offer after the game. Asking
+            # the planner again can only produce an unverified reminder.
+            if (kind == "done" and not trouble and not halves and (rest := self.undone(goal))
+                    and not (game and game.followup.covers(rest))):
                 halves, trouble = True, f"only one step was done so far, and he also wanted: {json.dumps(rest, ensure_ascii=False)}. Do that now. If that step was all of it, end the same way again"
                 asked = trouble
             if kind == "done" and not trouble and (trouble := self.heed.ending(self.window, self.goal)):
@@ -3417,6 +3760,12 @@ class TerpPilot:
                         return finish("stopped", "")
                 else:
                     view = look()
+                    if game and game.launching:
+                        view = game.wait_for_board(self.window, view, lambda: self.halted or self.gone(), look)
+                        if view is None:
+                            return finish("stopped", "")
+                if game and not game.launching and game.recap and (final := board_ending()):
+                    return final
             except Stop as e:
                 if not desktop:
                     raise
@@ -3445,6 +3794,10 @@ class TerpPilot:
                 elif mode == "sessions" and not trouble and told and kind == "look" and self.steps[had:] and all(
                         step.get("do") == "agent" and step.get("act") in ("status", "waiting") for step in self.steps[had:]):
                     return finish("waiting", "")      # the same answer twice. Wait here instead of asking the planner to poll
+            # A repeated summary above was never handed to the planner. It
+            # must not silently acknowledge a different set of waiting chats.
+            if mode == "sessions" and told and self.session_report:
+                self.first_sessions = self.session_report
             if fresh:
                 now = advice() + done_already() + said + "\n" + now + points()
                 told = progress.brought(came)
@@ -3978,6 +4331,19 @@ class TerpPilot:
         self.taken = None
         return None
 
+    def close_opened(self, opened, desktop, start):
+        """A settled 'shut it down' can only ask the same app to close normally. Never guess, force quit or power down."""
+        spent = lambda: round(1000 * (time.perf_counter() - start))
+        def end(status, say, **extra):
+            undo.finished(self)
+            return dict(status=status, say=say, steps=self.steps, calls=0, repairs=0, first_action_ms=self.first, total_ms=spent(), focus_ms=0, **extra)
+        if opened and self.window:
+            self.roll.stop()
+            done = self.later(opened, self.window, desktop, end, spent)
+            if done:
+                return done
+        return end("ask", "Which app should I close?")
+
     def later(self, hit, page, desktop, end, spent):
         """The short commands that take more than one press, or are about whole windows. Each one is seen to have worked, or says it did not."""
         kind, value, name = hit
@@ -4096,6 +4462,10 @@ class TerpPilot:
                         raise Stop(f"{row['label']} did not change")
                     text += ", and something else in the window changed with it" * more
             elif kind == "close":
+                if same := value.get("same_opening"):
+                    self.check()
+                    if not same(page):
+                        return None
                 step, pressed, known = dict(do="pc", act="close"), True, (self.past.count, name)
                 pc.frame("close", value["window_id"])
             elif kind == "close tab":
@@ -4217,6 +4587,7 @@ class TerpPilot:
     def think(self, prompt, lines):
         """Turns the model's stream into complete steps as early as possible."""
         steps = Steps()
+        raw = [] if getattr(lines, "advice", False) else None
 
         def put(found):
             for step in found:
@@ -4228,6 +4599,12 @@ class TerpPilot:
         def feed(text):
             if getattr(lines, "unwanted", False):       # given up while the question was on its way
                 getattr(self.brain, "drop", bool)()
+            if raw is not None:
+                if not isinstance(text, str) or len(text) > 256 or len(raw) > 256:
+                    raise ValueError("Unexpected advice format")
+                if text:
+                    raw.append(text)
+                return
             put(steps.add(text))
 
         try:
@@ -4249,6 +4626,9 @@ class TerpPilot:
                     self.posed, self.pictured = lines, sheet if more else self.pictured
                     self.shown = told and told[:5] + (getattr(self.brain, "place", None) if told[5] is None else told[5],)       # only now: one that is never put tells the brain nothing
                 self.thought = self.brain.ask(prompt + extra, feed, **more)
+                if raw is not None:
+                    lines.put(("advice", (self.thought, "".join(raw))))
+                    return
                 if not getattr(self.brain, "dropped", False):       # cut off in the middle, the last line is half a step
                     put(steps.end())
                     if not steps.all or any(str(s.get("do")).startswith("unreadable") for s in steps.all):

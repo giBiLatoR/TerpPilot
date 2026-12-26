@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace as Fake
+from unittest.mock import patch
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src")]; sys.stdout.reconfigure(encoding="utf-8")
 import app, pilot
 
@@ -44,6 +45,43 @@ def run(script, first="five mats", slow=.03):
     return r, [x[0] for x in log], done, log
 def check(name, ok, seen):
     good.append(bool(ok)); print("PASS" if ok else "FAIL", name, "" if ok else seen)
+
+
+def close_followup():
+    l, _, log, _ = make(steps)
+    del l.reflex                              # run the real local commands with a stand-in desktop
+    music = Fake(app="AppleMusic.exe", at=dict(window_id=77, pid=1234))
+    desk = Fake(has=lambda name: name == "apple music", seen={}, elsewhere=lambda *a: None, open=lambda name: music)
+    first = l.run("Go to Apple Music", None, desktop=desk)
+    opened = pilot.opened_app(first, l.window, lambda: True)
+    check("the local open identifies the app", opened and first["calls"] == 0, first)
+    def follow(target=opened, text="And shut it down.", **options):
+        return l.run(text, music, desktop=desk, voice_app=target, **options)
+    with (patch.object(pilot.native.u, "GetForegroundWindow", return_value=77) as front,
+          patch.object(pilot.native, "popups", return_value=[]) as popups,
+          patch.object(pilot, "owner", return_value=1234) as owner,
+          patch.object(pilot.pc, "frame") as frame):
+        check("no close from a partial", follow(quick=True) is None, log)
+        refused = [follow(None), follow(text="Shut it down?"), follow(pilot.opened_app(first, music, lambda: False))]
+        refused.extend([follow(second=lambda: "leave it open"), follow(late=lambda: "actually don't")])
+        for bad in (dict(first, status="fail"), dict(first, calls=1), dict(first, steps=first["steps"] * 2)):
+            refused.append(follow(pilot.opened_app(bad, music, lambda: True)))
+        with patch.object(pilot.time, "perf_counter", return_value=time.perf_counter() + 20):
+            refused.append(follow())
+        for field, other in ((front, 45), (owner, 6789), (popups, [54])):
+            old, field.return_value = field.return_value, other
+            refused.append(follow())
+            field.return_value = old
+        check("ask on a missing, failed, stale, interrupted or ambiguous opening", not frame.called and all(r["status"] == "ask" and not r["calls"] for r in refused), refused)
+        done = follow()
+        check("only the verified window gets a normal close", done["status"] == "done" and frame.call_count == 1 and frame.call_args.args == ("close", 77), done)
+        frame.side_effect = pilot.pc.Trouble("it asks something first: save?")
+        refused = follow()
+        check("a Save question stops the close without retrying", refused["status"] == "fail" and frame.call_count == 2 and not log, (refused, log))
+    check("power, rejection and dictation stay separate", not any(pilot.words.SHUT_IT.fullmatch(t) for t in ("Shut down my computer", "Don't shut it down", "Type shut it down")), "")
+
+
+close_followup()
 more, over = (lambda text: lambda l, h: h.more(text)), (lambda text: lambda l, h: h.over(text))
 both = "five mats urgent"
 for name, script, first, want, *slow in [        # slow: seconds a line takes, where he has to come in between two of them
@@ -166,7 +204,7 @@ s = session(("", 0.0)); check("silence: the question is asked", not s.answered_a
 
 # the voice service needs a second to pass his words on; the brain reads them meanwhile, and nothing happens twice
 def called(**more):
-    s = session(("", 0.0), voice=Fake(kind="chatgpt", know=lambda *_: None, go_on=lambda: None), playing=0.0, covered=0.0, caught=0.0, closed=0.0, mode="", wrote=0.0, tried="", outcome=None, turned=0.0, answered=0.0, ear=None, host=Fake(doing=lambda t: False),
+    s = session(("", 0.0), voice=Fake(kind="chatgpt", know=lambda *_: None, go_on=lambda: None), playing=0.0, covered=0.0, caught=0.0, closed=0.0, mode="", wrote=0.0, tried="", outcome=None, turned=0.0, answered=0.0, ear=None, host=Fake(doing=lambda t: False, addons={}),
                 terppilot=Fake(roll=Fake(on=False), halted=False), trying="", saying="", began=None, asked=(0, 0), fired=0.0, promised=0.0, turns=0, agreed=(-9.0, -1), head=None, dictation=Fake(on=False, drop=lambda why="": None), active=None, speaking=False, last=None, going=None, latest=None, near=0.0, **more)
     s.moded, s.took = lambda *_: False, []
     threading.Thread(target=lambda: [s.took.append(s.jobs.get()) for _ in range(9)], daemon=True).start()       # the one that does the work takes a job at once
@@ -184,6 +222,9 @@ s = called(); said(s, "Send Priya the invoice for the mats"); head = s.head
 check("it reads an order before the voice has passed it on", head and waits(s) == [head] and head.waits, waits(s))
 time.sleep(.6); check("a moment later it is certain, and that is the same job", not head.waits and head.text == "Send Priya the invoice for the mats" and waits(s) == [head] and not s.head and not head.known, (head.waits, waits(s)))
 handed(s, "Send Priya the invoice for the mats."); check("the voice passes it on after that: nothing runs twice", waits(s) == [head], waits(s))
+s, ended = called(), []; s.host.addons, s.host.stop, s.terppilot.roll.stop, s.terppilot.brain, s.answer = dict(agents=Fake(letgo=lambda: ended.append("sum"))), lambda: ended.append("rest"), lambda: None, Fake(drop=lambda: True), lambda *a: None; s.stop(quiet=True); s.stop()
+check("stop ends what is only being put together for him, before all that can take a moment, and hanging up does not", ended == ["rest", "sum", "rest"], ended)
+for on in (True, False): s = called(); s.jobs, s.routine, s.host.busy, s.host.addons, s.ringing, s.pending = outside.Jobs(), lambda: False, lambda: False, dict(agents=Fake(summing=lambda: on)), False, None; check(f"a stop {'reaches it, typed as well as said' if on else 'has nothing to end without one'}", (s.at_work(), s.running("stop"), s.running("what time is it")) == (on, on, False), (s.at_work(), s.running("stop")))
 s = called(); said(s, "Send Priya the invoice for the mats"); head = s.head; handed(s, "Send Priya the invoice for the mats, please.")
 check("the voice was faster: same words, no new start", not head.waits and head.text == "Send Priya the invoice for the mats" and waits(s) == [head], (head.text, waits(s)))
 time.sleep(.6); check("and still only once", waits(s) == [head], waits(s))
@@ -335,10 +376,11 @@ def ended(words, over, read=lambda: None):
     def get():
         if line: return line.pop()
         raise Over
-    s = Fake(jobs=Fake(get=get, put=lambda j: None), epoch=1, state="live", active=None, alone=True, goes_on=False, pending=None, pondering=False, asked=(0, 0), wrote=0, goals=0, going=None, hush=False, last=None, recent=[], trying="", lane=threading.RLock(), only_shown=False, terppilot=l, desktop=Fake(describe=lambda w: "", current=lambda: window),
+    s = Fake(jobs=Fake(get=get, put=lambda j: None), epoch=1, speech_cut=0, voice_app=None, state="live", active=None, alone=True, goes_on=False, pending=None, pondering=False, asked=(0, 0), wrote=0, goals=0, going=None, hush=False, last=None, recent=[], trying="", lane=threading.RLock(), only_shown=False, terppilot=l, desktop=Fake(describe=lambda w: "", current=lambda: window),
              host=Fake(addons={}, noted=lambda *a: None, shown=0), offers=lambda *a: {}, push=lambda **m: told.append((m["t"], m.get("text"))), log=lambda *a, **k: None, speak=lambda x: told.append(("spoken", x)), tell=lambda x: told.append(("told", x)), done_quietly=lambda *a: None, rests=lambda: None, refresh=lambda: None, went_on=lambda h: "", takes=lambda goal, early: None, halfway=lambda n: "Stopped.")
+    s.chess_revision, s.chess_report = 0, ""
     s.all_said = lambda h, known, slow: h.wait(known, lambda: l.halted)
-    def hang_up(): over(head); s.epoch = 2; l.halted = True
+    def hang_up(): over(head); s.speech_cut += 1; s.epoch = 2; l.halted = True
     t = threading.Timer(.3, hang_up); t.start()
     try: app.Session.carry_out(s)
     except Over: return told
