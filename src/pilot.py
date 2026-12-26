@@ -1120,6 +1120,7 @@ class TerpPilot:
         self.shown = self.telling = None    # the window as the brain knows it: which brain, how much it had forgotten, how much it had been told by then, the text, how often only changes since, and in which question all of it stood; the same for the question that is being written
         self.near = {}                      # when the goal reaches into other windows: those that were read along with this one, by number
         self.sheet = self.pictured = None   # the picture that goes with the next question, and the last one the brain got
+        self.chess_question = False        # a bare yes or “play it” is not a named move
         self.open = False                   # the last job ended with a question of ours, so a bare name can be his answer
         self.mend = lambda e: None          # the brain broke off with this: gives one that can go on, or nothing
         self.renew = None                  # between turns, when the conversation fills up
@@ -2365,11 +2366,12 @@ class TerpPilot:
                 back = call(read, window)
                 if read.seen is not None:
                     self.session_incomplete, self.session_partial = read.incomplete, read.partial
+                    self.session_portions = read.portions
                     self.session_live = set(read.seen)
                     if self.session_reads is None:
                         self.session_reads = set()
                     self.session_reads.update(read.seen)
-                    if read.seen and isinstance(back, str) and back:
+                    if (read.seen or read.portions) and isinstance(back, str) and back:
                         # A second status may reach only some of the apps. Keep
                         # the latest successful observation for each connection.
                         prior = getattr(self, "session_report", None)
@@ -2550,6 +2552,48 @@ class TerpPilot:
         """Is the brain done with the answer it was asked for last?"""
         return bool(self.lines) and any(kind != "step" for kind, _ in list(self.lines.queue))
 
+    def suggest_chess(self, goal, talk, desktop):
+        """The planner can propose a move. No part of this path executes it."""
+        import chess_history
+        w = self.window
+        bound = horizon.target(w)
+
+        def position():
+            self.check()
+            if not w or not desktop or horizon.target(desktop.current()) != bound:
+                return None
+            w.read()
+            if horizon.target(w) != bound or not horizon.same_page(w, bound):
+                return None
+            return horizon.advice_position(w, goal, talk)
+
+        before = position()
+        if not before or self.said_more():
+            return None, 0
+        moves, side = before
+        prompt = (f"Suggest one legal chess move for {side} from the starting position after these moves: {moves}\n"
+                  'Reply only with {"do":"answer","say":"<move>"} using UCI coordinates. Do nothing else.')
+        lines = self.lines = queue.Queue()
+        lines.advice = True
+        self.sheet = None
+        self.check()
+        threading.Thread(target=self.think, args=(prompt, lines), daemon=True).start()
+        try:
+            until = time.monotonic() + 45
+            while time.monotonic() < until:
+                self.check()
+                try:
+                    kind, value = lines.get(timeout=.05)
+                except queue.Empty:
+                    continue
+                if kind != "advice" or getattr(self.brain, "dropped", False) or self.said_more() or position() != before:
+                    return None, 1
+                self.check()
+                return chess_history.answer(*value), 1
+        finally:
+            self.drop()
+        return None, 1
+
     def run(self, goal, window, turns=5, desktop=None, talk=(), quick=False, second=None, head=None, late=None, went=None, begun=None, returning=None):
         """Carry out one goal. With a desktop, the brain may also change windows, open apps and answer questions.
         With quick, only what needs no model is done; otherwise nothing happens and nothing is returned. With quick="part" only what begun.KINDS names: this is the first part of
@@ -2601,24 +2645,58 @@ class TerpPilot:
             self.steps, self.served = begun.steps, begun.served
             self.sound = len(self.steps), self.served, 0
 
-        def said_more():
-            """Is there more to it than these words? Asked before a way does the last of what it writes. The brain, which gets it then, hears the answer as well."""
+        def pending_words():
+            """Peek without stealing a correction from the planner."""
             nonlocal second, late
             if second and (heard := second()):
                 second = lambda: heard
-                return True
+                return heard
             second, ask = None, late
             if late and (heard := late()):
                 first = [heard]
                 late = lambda: first.pop() if first else ask()
-                return True
-            return False
+                return heard
+            return None
+
+        def said_more():
+            return bool(pending_words())
         self.said_more = said_more
         local = turns is LOCAL_TURNS and not self.guest
         self.first_sessions = self.session_reads = self.session_report = self.session_live = None
         self.session_action = False
         self.session_incomplete = getattr(returning, "incomplete", frozenset())
-        self.session_partial = getattr(returning, "partial", frozenset())
+        self.session_portions = getattr(returning, "portions", {})
+
+        def consent(text):
+            return not self.guest and (self.chess_question and horizon.advice_reply(text)
+                                       or horizon.requires_approval(text, self.window, talk))
+
+        def pause_chess(text, calls=0, suggest=False):
+            # An instruction to ask belongs to the user. A planner, saved
+            # shortcut or reply to another question cannot supply the move.
+            self.chess_question = True
+            self.open = True
+            self.roll.stop()
+            msg = "I paused before the next move. Please name the move you want me to play."
+            if suggest and horizon.wants_suggestion(text):
+                try:
+                    move, count = self.suggest_chess(text, talk, desktop)
+                    calls += count
+                except (Halt, Stop, OSError):
+                    move = None
+                if move:
+                    promotion = (" and promote to " + {"q": "queen", "r": "rook", "n": "knight", "b": "bishop"}[move[4]]) if len(move) == 5 else ""
+                    msg = (f"A candidate is {move[:2]} to {move[2:4]}{promotion}. Please check it on the board. "
+                           "I haven't played it. Name the move if you want me to play it.")
+                else:
+                    msg = "I couldn't confirm a suggestion for this position. I haven't made a move. Which move should I play?"
+            stopped = self.halted or self.gone()
+            if stopped:
+                self.open = self.chess_question = False
+            undo.finished(self)
+            return dict(status="stopped" if stopped else "ask", say="" if stopped else msg, steps=self.steps,
+                        calls=calls, repairs=0, first_action_ms=self.first,
+                        total_ms=round(1000 * (time.perf_counter() - start)), focus_ms=round(self.focus_ms))
 
         def watch_mode(text):
             # The final words can turn an empty look-ahead or a partial
@@ -2643,6 +2721,14 @@ class TerpPilot:
 
         def quickly(goal):
             """What needs no model. Gives how it ended, or nothing if there is something left for the brain."""
+            # Pressing a square can complete a move without ever reaching
+            # the planner. Honor a queued "ask me first" at that boundary too.
+            if not self.guest and (second or late) and (horizon.chess_window(self.window) or horizon.CHESS.search(goal)):
+                if quick:
+                    return None
+                if newer := pending_words():
+                    return pause_chess(newer) if consent(newer) else None
+                self.check()
             left = spared(goal)
             done = hurried(left) if not already or words.clean(left) else dict(status="done", say=f"Done: {begun.done[len(already) - 1].name[:60]}.", steps=self.steps, calls=0, repairs=0, first_action_ms=None, total_ms=0, focus_ms=0, quick=True, proof=["seen"])
             if done and odd and done["status"] == "done":
@@ -2690,6 +2776,12 @@ class TerpPilot:
                 already.append(piece)
                 self.sound = len(self.steps), self.served, at + 1       # it looked itself whether each of these had worked
             return done if len(already) > told and len(already) - told == len(pieces) else None
+        if not head and consent(goal):
+            if quick:
+                return None
+            return pause_chess(goal, suggest=local and not (went or begun or returning))
+        if not (self.guest or quick or head or returning) and goal:
+            self.chess_question = False
         if desktop and not self.guest and not head and not went:
             done = quickly(goal)
             if done or quick:
@@ -2832,6 +2924,11 @@ class TerpPilot:
             self.began, self.goal = start, real
             self.roll.stop()
             self.spoken, self.order = f"{real} {spoken}", words.order(real, talk)       # so far these were only what he said before
+            if consent(real):
+                self.drop()
+                return pause_chess(real, calls, suggest=local and not (went or begun or returning))
+            if not self.guest and real:
+                self.chess_question = False
             done = quickly(real)
             if done:
                 self.drop()
@@ -2946,7 +3043,7 @@ class TerpPilot:
             if self.halted or progress and self.gone() or left_target():
                 return finish("stopped", "")
             if (mode == "sessions" and not (head or went or begun or calls or self.steps)
-                    and horizon.status_only(goal) and not said_more()):
+                    and (horizon.status_only(goal) or getattr(returning, "partial_notice", False)) and not said_more()):
                 # Still use the normal session handoff for cancellation,
                 # feedback and spoken alerts. No prompt or screenshot.
                 if self.halted or self.gone():
@@ -3188,6 +3285,8 @@ class TerpPilot:
             if misheard or broke:
                 self.clock.append({})
                 basis = None                # the window is told anew below
+            if (misheard or more) and consent(misheard or more):
+                return pause_chess(misheard or more, calls)
             if misheard:                    # nothing was done for it yet, so it simply starts over with the right words
                 if goal:
                     self.emit("repair", why=f"heard {goal!r}, it was {misheard!r}"[:300])
@@ -4279,6 +4378,7 @@ class TerpPilot:
     def think(self, prompt, lines):
         """Turns the model's stream into complete steps as early as possible."""
         steps = Steps()
+        raw = [] if getattr(lines, "advice", False) else None
 
         def put(found):
             for step in found:
@@ -4290,6 +4390,12 @@ class TerpPilot:
         def feed(text):
             if getattr(lines, "unwanted", False):       # given up while the question was on its way
                 getattr(self.brain, "drop", bool)()
+            if raw is not None:
+                if not isinstance(text, str) or len(text) > 256 or len(raw) > 256:
+                    raise ValueError("Unexpected advice format")
+                if text:
+                    raw.append(text)
+                return
             put(steps.add(text))
 
         try:
@@ -4311,6 +4417,9 @@ class TerpPilot:
                     self.posed, self.pictured = lines, sheet if more else self.pictured
                     self.shown = told and told[:5] + (getattr(self.brain, "place", None) if told[5] is None else told[5],)       # only now: one that is never put tells the brain nothing
                 self.thought = self.brain.ask(prompt + extra, feed, **more)
+                if raw is not None:
+                    lines.put(("advice", (self.thought, "".join(raw))))
+                    return
                 if not getattr(self.brain, "dropped", False):       # cut off in the middle, the last line is half a step
                     put(steps.end())
                     if not steps.all or any(str(s.get("do")).startswith("unreadable") for s in steps.all):

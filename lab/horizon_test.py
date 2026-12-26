@@ -1040,6 +1040,45 @@ class Turns(unittest.TestCase):
             self.assertEqual(horizon.ending("Stalemate", goal, [])[0], "done", goal)
             self.assertEqual(horizon.ending("You lost", goal, [])[0], "fail", goal)
 
+    def test_chess_consent_overrides_the_whole_game(self):
+        for instruction in ("Ask each turn.", "Ask me each turn.", "Ask before every move.",
+                            "Only move when I say so.", "Don't play without my permission.",
+                            "Wait for my approval before playing.", "Make your moves once I confirm.",
+                            "Only play when I say “yes”.", "Show me the best move and play it every turn, but ask first."):
+            goal = "Play a full game of chess. " + instruction
+            self.assertTrue(horizon.requires_approval(goal), goal)
+            self.assertFalse(horizon.chess(goal, None, []), goal)
+        for goal in ("Play chess until I ask you to stop.", 'Play chess until I say "stop".',
+                     "Play a full game of chess without asking me first."):
+            self.assertFalse(horizon.requires_approval(goal), goal)
+            self.assertTrue(horizon.chess(goal, None, []), goal)
+        self.assertTrue(horizon.requires_approval("Play chess without asking, but ask before moving."))
+
+    def test_chess_consent_uses_board_context_only_for_game_commands(self):
+        board = Fake(title="Board", url="https://lichess.org/game")
+        for goal in ("Ask each turn.", "Only move when I say so.", "Don't play it without asking me first.",
+                     "Don't play without my permission.", "Ask before moving.", 'Only play when I say "yes".'):
+            self.assertTrue(horizon.requires_approval(goal, board), goal)
+            self.assertTrue(horizon.requires_approval(goal, Fake(app="Chess.exe", title="Board")), goal)
+            self.assertFalse(horizon.requires_approval(goal, Fake(title="Music")), goal)
+        self.assertTrue(horizon.requires_approval("Finish this game. Ask me each turn.", None, ["user: play chess"]))
+        for goal in ("Ask me before playing a song.", "Ask me before turning up the volume.", "Ask before moving the window.",
+                     "Move the window when I say so.", "Ask me about chess.", 'Type "Play chess. Ask each turn."'):
+            self.assertFalse(horizon.requires_approval(goal, board), goal)
+
+    def test_chess_consent_suggestion_and_ambiguous_replies(self):
+        goal = "Show me the best chess move, but ask before playing it."
+        self.assertTrue(horizon.requires_approval(goal))
+        self.assertTrue(horizon.wants_suggestion(goal))
+        self.assertFalse(horizon.wants_suggestion("Don't show me the best move. Ask me first."))
+        self.assertFalse(horizon.wants_suggestion("Show me your best move when I return."))
+        self.assertFalse(horizon.chess("Play chess. Show me the best chess move, then play it.", None, []))
+        for goal in ("Yes please", "Go ahead", "Play", "I approve.", "Play it now", "Please play it",
+                     "Yes, please play it.", "Play the move", "Make that move now", "Go ahead and play the move, please."):
+            self.assertTrue(horizon.advice_reply(goal), goal)
+        for goal in ("Please play the song now", "Play e2e4", "Stop", "Type 'play it now'", "Play chess until I say stop."):
+            self.assertFalse(horizon.advice_reply(goal), goal)
+
     def test_advice_followed_by_playing_the_move_is_not_a_recap(self):
         for goal in ("Play chess, show me the best move, and only then play it.",
                      "Play chess, show me the winning move, then just play it.",
@@ -1598,6 +1637,71 @@ class Turns(unittest.TestCase):
         self.assertEqual(steps.brief(dict(do="look", wait=True)), "look wait")
 
 
+class ChessSidebar(unittest.TestCase):
+    def board(self, status, moves, previous=None, *, previous_x=950):
+        def line(text, x, y):
+            return dict(role="Text", label=text, at=(x, y, x + 140, y + 22))
+
+        rows = [line(status, 120, 80), line(moves, 120, 115)]
+        if previous is not None:
+            rows += [line("Previous game", previous_x, 80), line("23. Rxd8+ Kxd8", previous_x, 110)]
+            if previous:
+                rows.append(line(previous, previous_x, 140))
+        return rig.Page(*rows, title="Chess", url="https://practice.invalid/board/12")
+
+    def test_previous_game_cannot_end_move_three(self):
+        for before, after in (("1-0", "White won"), ("", "1-0")):
+            start = self.board("White to move", "2. Nf3 Nc6", before)
+            current = self.board("Black to move", "3. Bb5", after)
+            with self.subTest(recap=True, after=after):
+                game = horizon.match(GAME + " Tell me who won.", start, [])
+                self.assertIsNone(game.terminal(current, True))
+                self.assertIsNone(game.terminal(current, False))
+            with self.subTest(recap=False, after=after):
+                game = horizon.match(GAME, start, [])
+                game.advance(current, True, True)
+                self.assertFalse(game.result(dict(expect=[dict(shows=after)]), current))
+
+    def test_previous_game_cannot_advance_or_freeze_the_live_ply(self):
+        start = self.board("Your turn", "2. Nf3 Nc6")
+        game, progress = horizon.match(GAME, start, []), horizon.Progress(start)
+        previous = self.board("Your turn", "2. Nf3 Nc6", "1-0")
+        self.assertFalse(progress.update(previous, True, [], 0, game))
+        self.assertFalse(game.verified)
+        self.assertEqual(game.ply, 4)
+        current = self.board("Black to move", "3. Bb5", "1-0")
+        self.assertTrue(progress.update(current, True, [], 0, game))
+        self.assertTrue(game.verified)
+        self.assertEqual(game.ply, 5)
+
+    def test_local_win_beside_previous_game(self):
+        goal = GAME + " Tell me who won."
+        game = horizon.match(goal, self.board("White to move", "2. Nf3 Nc6", ""), [])
+        final = self.board("White won", "3. Bb5", "")
+        self.assertEqual(game.terminal(final, True), "White won")
+        self.assertEqual(game.terminal(final, False), "White won")
+        result = game.result(dict(proof=[dict(shows="White won")]), final)
+        self.assertEqual(horizon.report_match(result, goal, [])[0], "done")
+
+    def test_previous_score_does_not_hide_the_same_score_on_the_live_board(self):
+        goal = GAME + " Tell me the final score."
+        game = horizon.match(goal, self.board("Your turn", "2. Nf3 Nc6", "1-0"), [])
+        final = self.board("1-0", "3. Bb5", "1-0")
+        self.assertEqual(game.terminal(final, True), "1-0")
+        self.assertEqual(game.terminal(final, False), "1-0")
+        self.assertEqual(game.result(dict(proof=[dict(shows="1-0")]), final), "1-0")
+
+    def test_confirmation_cannot_follow_a_result_into_the_next_column(self):
+        # The two panels are 140 pixels wide with an eight-pixel gutter.
+        start = self.board("Your turn", "2. Nf3 Nc6", "", previous_x=268)
+        first = self.board("White won", "3. Bb5", "", previous_x=268)
+        reread = self.board("", "3. Bb5", "White won", previous_x=268)
+        game = horizon.match(GAME + " Tell me who won.", start, [])
+        self.assertEqual(game.terminal(first, True), "White won")
+        self.assertFalse(game.terminal(reread, False))
+        self.assertFalse(game.result(dict(proof=[dict(shows="White won")]), reread))
+
+
 class Finished(BaseException):
     pass
 
@@ -2024,6 +2128,131 @@ class SessionCoverage(unittest.TestCase):
         self.adapter.send.assert_not_called()
         self.s.host.approve.assert_not_called()
 
+    def test_partial_rows_prove_visible_questions_once_without_dispatch(self):
+        for goal in (SESSIONS, "Watch my sessions until I say stop"):
+            with self.subTest(goal=goal):
+                self.start(501)
+                self.rows[-1].update(state="idle")  # row 501 becoming visible is not a second blocker
+                watch = self.s.standing = horizon.Watch(1, goal, "sessions", self.s)
+                self.assertIn("t3", watch.incomplete)
+                self.assertIsNone(self.poll())
+                self.rows[0].update(state="needs_you", _request=(1, 2))
+                self.assertEqual(self.poll(), (1, goal, [], watch))
+                self.assertIn("One session needs you", watch.announcement)
+                self.assertIn("only check some", watch.announcement)
+                self.assertEqual(watch.incomplete, {"t3"})
+                if goal == SESSIONS:
+                    self.assertEqual(watch.due, {"t3"})
+                    self.assertTrue(watch.partial_notice)
+                self.rows[0]["_request"] = (2,)
+                self.assertIsNone(self.poll())
+                # Disappear below the limit, then return in a complete read.
+                self.rows.append(self.rows.pop(0))
+                self.assertIsNone(self.poll())
+                self.rows = self.rows[-1:] + self.rows[:499]
+                self.assertIsNone(self.poll())
+                self.assertFalse(watch.incomplete)
+                self.rows[0]["_request"] = (3,)
+                self.assertIsNotNone(self.poll())
+                self.adapter.send.assert_not_called()
+                self.s.host.approve.assert_not_called()
+
+    def test_only_partial_then_offline_reconnects(self):
+        self.start(501)
+        watch = self.s.standing = horizon.Watch(1, SESSIONS, "sessions", self.s)
+        self.failed = True
+        self.assertIsNone(self.poll())
+        self.assertFalse(watch.error)
+        self.assertEqual(watch.delay, 20)
+        self.assertIn("t3", watch.incomplete)
+        self.failed = False
+        self.rows[0].update(state="needs_you", _request=(4,))
+        self.assertIsNotNone(self.poll())
+        self.assertEqual(watch.due, {"t3"})
+        self.adapter.send.assert_not_called()
+
+    def after_local_notice(self):
+        before = self.s.standing
+        self.assertTrue(before.partial_notice)
+        self.assertIn("One session needs you", before.announcement)
+        self.s.terppilot.session_portions = before.portions
+        self.s.terppilot.session_incomplete = before.incomplete
+        self.s.standing = horizon.Watch(1, SESSIONS, "sessions", self.s, before)
+        return self.s.standing
+
+    def test_a_shorter_complete_list_cannot_replay_a_visible_question(self):
+        self.start(501)
+        self.rows[-1]["state"] = "idle"
+        self.s.standing = horizon.Watch(1, SESSIONS, "sessions", self.s)
+        self.rows[0].update(state="needs_you", _request=(1,))
+        self.assertIsNotNone(self.poll())
+        watch = self.after_local_notice()
+        extra, self.rows = self.rows[499:], self.rows[:499]
+        self.assertIsNone(self.poll())
+        self.assertFalse(watch.due or watch.incomplete)
+        self.failed = True
+        self.assertIsNone(self.poll())
+        self.failed = False
+        self.rows.extend(extra)
+        self.assertIsNone(self.poll())
+        self.rows[0]["_request"] = (2,)
+        self.assertIsNotNone(self.poll())
+        self.after_local_notice()
+        self.assertIsNone(self.poll())
+        self.adapter.send.assert_not_called()
+
+    def test_a_partial_question_during_an_outage_is_announced_before_recovery(self):
+        for keep in (False, True):
+            with self.subTest(keep=keep):
+                self.s.terppilot = Fake(steps=[], written=[])
+                self.start(501)
+                extra = self.rows.pop()
+                self.rows[0].update(state="needs_you", _request=(1,))
+                self.assertIsNotNone(self.poll())
+                watch = self.s.standing
+                self.assertTrue(watch.defer(Fake(host="test.invalid", port=443)))
+                watch.reachable = lambda: False
+                self.failed = True
+                self.assertIsNone(self.poll())
+                self.failed = False
+                self.rows.append(extra)
+                self.assertIsNone(self.poll())
+                self.rows[0]["_request"] = (1, 2) if keep else (2,)
+                self.assertIsNotNone(self.poll())
+                after = self.after_local_notice()
+                self.assertEqual(bool(after.outage), keep)
+                if keep:
+                    self.assertEqual((after.interval, after.probe_at), (watch.interval, watch.probe_at))
+                    self.assertEqual(after.alerts, {("t3", ("1", 1))})
+                after.reachable = lambda: False
+                self.assertIsNone(self.poll())
+                self.rows.pop()
+                self.assertIsNone(self.poll())
+                after.reachable = lambda: True
+                self.assertEqual(bool(self.poll()), keep)
+                self.assertFalse(after.partial_notice)
+                self.assertIsNone(self.poll())
+                self.adapter.send.assert_not_called()
+                self.s.host.approve.assert_not_called()
+
+    def test_stop_during_a_partial_outage_probe_discards_the_notice(self):
+        self.start(501)
+        extra = self.rows.pop()
+        self.rows[0].update(state="needs_you", _request=(1,))
+        self.assertIsNotNone(self.poll())
+        watch = self.s.standing
+        self.assertTrue(watch.defer(Fake(host="test.invalid", port=443)))
+        self.rows.append(extra)
+        self.rows[0]["_request"] = (2,)
+        def stopped():
+            self.s.epoch += 1
+            self.s.standing = None
+            return False
+        watch.reachable = stopped
+        self.assertIsNone(self.poll())
+        self.assertFalse(watch.partial_notice or watch.announcement)
+        self.adapter.send.assert_not_called()
+
     def test_a_blocker_past_the_deep_limit_is_not_an_all_clear(self):
         self.incomplete(501, False)
 
@@ -2061,6 +2290,17 @@ class ManagementRecovery(unittest.TestCase):
         job = watch.next_job(self.s)
         self.assertFalse(watch.error)
         self.assertEqual(job, (1, SESSIONS, [], watch) if wake else None)
+
+    def test_a_missing_app_without_a_full_baseline_keeps_the_send_guard(self):
+        self.rows = self.snapshot(codex=0, t3=0)
+        self.rows[0]["partial"] = True
+        watch = self.s.standing = horizon.Watch(1, SESSIONS, "sessions", self.s)
+        self.assertEqual(watch.incomplete, {"codex"})
+        self.poll(True, codex=None, t3=(123,))
+        self.assertEqual(watch.due, {"t3"})
+        self.assertEqual(watch.incomplete, {"codex"})
+        self.assertFalse(watch.partial)
+        self.assertIn("reconnect", watch.line)
 
     def outage(self, before, **events):
         self.rows = self.snapshot(**before)
@@ -2737,6 +2977,37 @@ class Calls(unittest.TestCase):
         time.sleep(.06)
         self.assertEqual(len(reports()), 4)
         self.assertFalse(s.terppilot.brain.prompts or w.did)
+
+    def test_partial_alerts_reach_the_owner_once_even_during_management(self):
+        for goal in ("Watch my sessions until I say stop", SESSIONS):
+            with self.subTest(goal=goal):
+                w = Stage()
+                s = self.begin(w, lambda text: "look wait\n")
+                rows = [dict(app="codex", id=str(i), state="working", title="PRIVATE TITLE", updated=1) for i in range(500)]
+                status = dict(app="codex", ok=True, partial=True, rows=rows)
+                polls = []
+                def look(wait):
+                    polls.append(1)
+                    return [dict(status, rows=[dict(r) for r in rows])]
+                part = Fake(known=[], fresh=0, look=look)
+                s.host.addons["agents"] = part
+                s.written(goal)
+                self.until(s, lambda: s.standing)
+                initial = len(s.terppilot.brain.prompts)
+                def reports():
+                    return [m["text"] for m in s.pushed if m.get("status") == "watching" and "needs you" in m["text"]]
+                rows[0].update(state="needs_you", updated=2)
+                self.until(s, lambda: reports() and s.standing)
+                self.assertIn("only check some", reports()[0])
+                status["partial"] = False
+                n = len(polls)
+                self.until(s, lambda: len(polls) >= n + 3)
+                self.assertEqual(len(reports()), 1)
+                self.assertEqual(len(s.terppilot.brain.prompts), initial)
+                self.assertNotIn("PRIVATE TITLE", str(s.pushed))
+                self.assertFalse(w.did)
+                s.written("stop")
+                self.assertFalse(s.standing)
 
     def test_passive_watch_is_only_the_unqualified_owner_request(self):
         for goal in ("Watch my sessions until I say stop", "Please monitor all my sessions while I’m gone.",

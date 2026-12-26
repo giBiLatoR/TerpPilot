@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import queue as queue_mod
+import re
 import shutil
 import subprocess
 import threading
@@ -22,11 +23,33 @@ import uuid
 from typing import List, Optional
 
 from .. import __version__, procs
-from ..core import (DONE, IDLE, WORKING, Adapter, ConnectError, History, ThreadList, frame_text, parse_frame, receipt_for,
+from ..core import (DONE, IDLE, NEEDS_YOU, WORKING, Adapter, ConnectError, History, ThreadList, frame_text, parse_frame, receipt_for,
                     rest_state, strip_frame, when)
 
 _ids = threading.Lock()
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+
+class _Denied(ConnectError):
+    """A refusal must not fall through to a different read or a retry."""
+
+
+def _rpc_error(method, error):
+    # Diagnostics can contain paths, chat text or credentials. Classify
+    # access failures locally; never forward the provider's raw message.
+    err = error if isinstance(error, dict) else {}
+    data = err.get("data")
+    fields = (err, data) if isinstance(data, dict) else (err,)
+    denied = any(str(source.get(key)) in ("401", "403") for source in fields
+                 for key in ("code", "status", "statusCode", "httpStatusCode"))
+    message = str(err.get("message") or "")
+    if denied or re.search(r"(?i)\b(?:unauthorized|forbidden|unauthenticated|(?:access|permission) denied|"
+                           r"(?:authentication|login|sign[ -]?in) required|not logged in|invalid credentials)\b|"
+                           r"(?:^|\b(?:http|status)[: ]+)(?:401|403)\b", message):
+        return _Denied("codex: permission denied. Check access and sign in to Codex again")
+    if message == "Codex's helper closed":
+        return ConnectError("codex: its helper closed")
+    return ConnectError(f"codex: {method} failed")
 
 
 def _default_exe() -> Optional[str]:
@@ -54,7 +77,7 @@ class AppServer:
         self._id = 0
         self._lock, self._write = threading.Lock(), threading.Lock()
         self._waiting: dict = {}                        # request id -> the queue its answer goes to
-        self.turns: dict = {}                           # thread id -> status of the last turn that ended here
+        self.turns: dict = {}                           # thread id -> pending turn ids and their terminal states
         self.ended = threading.Condition()
 
     def alive(self) -> bool:
@@ -67,8 +90,8 @@ class AppServer:
             try:
                 self._p = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                            stderr=subprocess.DEVNULL, bufsize=0, creationflags=_NO_WINDOW)
-            except OSError as e:
-                raise ConnectError(f"codex: cannot start {self.argv[0]}: {e}")
+            except OSError:
+                raise ConnectError("codex: cannot start its helper") from None
             # A list of its own: what an old one started can hold its pipe open for seconds, and only then its reader ends.
             self._waiting = {}
             threading.Thread(target=self._reader, args=(self._p, self._waiting), daemon=True).start()
@@ -96,7 +119,10 @@ class AppServer:
             elif method == "turn/completed":
                 with self.ended:
                     t = o.get("params") or {}
-                    self.turns[t.get("threadId")] = (t.get("turn") or {}).get("status") or "completed"
+                    turn = t.get("turn") or {}
+                    status = turn.get("status")
+                    ended = self.turns.setdefault(t.get("threadId"), {})
+                    ended[turn.get("id")] = status if status in ("completed", "interrupted") else "failed"
                     self.ended.notify_all()
             elif (reply := waiting.pop(o.get("id"), None)) is not None:
                 reply.put(o)                       # a timed-out request can disappear before its reply arrives
@@ -111,8 +137,8 @@ class AppServer:
             with self._write:
                 self._p.stdin.write(json.dumps(obj).encode() + b"\n")
                 self._p.stdin.flush()
-        except (OSError, ValueError, AttributeError) as e:
-            raise ConnectError(f"codex: its helper is gone: {e}")
+        except (OSError, ValueError, AttributeError):
+            raise ConnectError("codex: its helper is gone") from None
 
     def call(self, method: str, params: dict, timeout: float = 45.0) -> dict:
         q: "queue_mod.Queue" = queue_mod.Queue()
@@ -129,8 +155,7 @@ class AppServer:
         finally:
             waiting.pop(rid, None)
         if "error" in o:
-            err = o["error"]
-            raise ConnectError(f"codex: {method}: {err.get('message') or err}")
+            raise _rpc_error(method, o["error"])
         return o.get("result") or {}
 
     def close(self) -> None:
@@ -237,6 +262,17 @@ class CodexAdapter(Adapter):
             params["cursor"] = cursor
         return ThreadList(rows, limit, partial=True)
 
+    @staticmethod
+    def _active_state(status: dict, row: dict) -> str:
+        # Codex exposes the kind of question, not a request ID. An unrelated
+        # updatedAt change must not replay one that is still waiting.
+        flags = status.get("activeFlags")
+        kinds = ("waitingOnApproval", "waitingOnUserInput")
+        if isinstance(flags, list) and (waiting := tuple(k for k in kinds if k in flags)):
+            row["_request"] = waiting
+            return NEEDS_YOU
+        return WORKING
+
     def list(self, limit: int = 20) -> List[dict]:
         rows = []
         threads = self._threads(limit)
@@ -252,9 +288,13 @@ class CodexAdapter(Adapter):
         end, left = time.monotonic() + self.STATUS_SECONDS, self.STATUS_LIMIT
         self._finished = {r["id"]: self._finished[r["id"]] for r in rows[:self.STATUS_LIMIT]
                           if r["status"] != "active" and r["id"] in self._finished}
-        for r in rows:
+        unknown = set()
+        for r, thread in zip(rows, threads):
             if r["status"] == "active":
-                r["state"] = WORKING
+                r["state"] = self._active_state(thread["status"], r)
+            elif r["status"] == "systemError":
+                # A previously completed turn says nothing about this error.
+                unknown.add(r["id"])
             elif r["id"] in self._working or time.time() - when(r["updated"]) < 86400:
                 left -= 1
                 if left < 0:
@@ -269,8 +309,10 @@ class CodexAdapter(Adapter):
                 r["state"] = self._state(r, end)
                 if stamp and r["state"] == DONE and self._stamp(r) == stamp:
                     self._finished[r["id"]] = stamp
-        self._working = {r["id"] for r in rows if r["state"] == WORKING}
-        return ThreadList(rows, limit, partial=threads.partial)
+        if unknown:
+            rows = [r for r in rows if r["id"] not in unknown]
+        self._working = (self._working & unknown) | {r["id"] for r in rows if r["state"] in (WORKING, NEEDS_YOU)}
+        return ThreadList(rows, limit, partial=threads.partial or unknown)
 
     @staticmethod
     def _stamp(row):
@@ -292,6 +334,8 @@ class CodexAdapter(Adapter):
         srv, tid = self._server(), conv["id"]
         try:
             turn = self._last_turn(srv, tid, timeout=remaining())
+        except _Denied:
+            raise
         except ConnectError:
             turn = {}                              # some servers refuse a summary during a live turn
         if turn is None and tid not in self._working:
@@ -308,9 +352,10 @@ class CodexAdapter(Adapter):
             except OSError:
                 return WORKING
         thread = srv.call("thread/read", {"threadId": tid, "includeTurns": False}, timeout=remaining()).get("thread") or {}
-        live = (thread.get("status") or {}).get("type")
+        current = thread.get("status") or {}
+        live = current.get("type")
         if live == "active":
-            return WORKING
+            return self._active_state(current, conv)
         if status == "inProgress" and live in ("idle", "notLoaded"):
             return IDLE                            # an abandoned rollout can stay inProgress indefinitely
         raise ConnectError("codex: incomplete thread status")
@@ -373,6 +418,8 @@ class CodexAdapter(Adapter):
         try:
             th = srv.call("thread/read", {"threadId": conv["id"], "includeTurns": False},
                           timeout=30).get("thread", {})
+        except _Denied:
+            raise
         except ConnectError:
             th = {}
         lt = self._last_turn(srv, conv["id"])
@@ -384,6 +431,8 @@ class CodexAdapter(Adapter):
         try:
             if (self._last_turn(srv, conv["id"]) or {}).get("status") != "inProgress":
                 return False
+        except _Denied:
+            raise
         except ConnectError:
             pass                                    # some versions refuse this call while a turn runs
         if (srv.call("thread/read", {"threadId": conv["id"], "includeTurns": False}, timeout=20).get("thread", {})
@@ -399,23 +448,34 @@ class CodexAdapter(Adapter):
     def _queued(self, srv: AppServer, tid: str) -> int:
         return len(srv.call("thread/queue/list", {"threadId": tid}, timeout=20).get("data", []))
 
-    def _wait_turn(self, srv: AppServer, tid: str, timeout: float = 3600.0) -> str:
+    def _wait_turn(self, srv: AppServer, tid: str, timeout: float = 3600.0, *, turn_id: Optional[str] = None) -> str:
         """Until the turn that runs in OUR app-server ends. It dies with this process, so whoever started it stays."""
+        def result():
+            # A second turn can finish before we wake. Only queue draining
+            # lacks the specific turn ID returned by turn/start.
+            ended = srv.turns.pop(tid, {})
+            return ended.get(turn_id) if turn_id else next(reversed(ended.values()), None)
+
         end = time.time() + timeout
         while time.time() < end:
             with srv.ended:
-                st = srv.turns.pop(tid, None)
+                st = result()
                 if st is None and srv.alive():
                     srv.ended.wait(2)
-                    st = srv.turns.pop(tid, None)
+                    st = result()
             if st:
                 return st
             if not srv.alive():
                 raise ConnectError("codex: its helper closed while the agent was working")
             try:                                    # in case the event was missed
-                st = (self._last_turn(srv, tid) or {}).get("status")
+                turn = self._last_turn(srv, tid) or {}
+            except _Denied:
+                raise
             except ConnectError:
                 continue
+            if turn_id and turn.get("id") != turn_id:
+                continue
+            st = turn.get("status")
             if st in ("completed", "failed", "interrupted"):
                 return st
         raise ConnectError("codex: still working after %.0f minutes" % (timeout / 60))
@@ -483,25 +543,27 @@ class CodexAdapter(Adapter):
             raise ConnectError("codex: thread/start returned no thread id")
         try:
             srv.call("thread/name/set", {"threadId": tid, "name": title or text.strip().splitlines()[0][:60]}, timeout=20)
+        except _Denied:
+            raise
         except ConnectError:
             pass
-        go = lambda: srv.call("turn/start", {"threadId": tid, "clientUserMessageId": mid,
-                                             "input": _input(frame_text(text, sender, note))}, timeout=45)
         conv = {"app": "codex", "id": tid, "title": title or text.strip()[:60], "status": "active", "state": WORKING,
                 "updated": time.time(), "steps": 0, "extra": cwd, "_path": th.get("path"),
                 "receipt": receipt_for(text, id=mid)}
-        go()
+        started = srv.call("turn/start", {"threadId": tid, "clientUserMessageId": mid,
+                                         "input": _input(frame_text(text, sender, note))}, timeout=45)
+        turn_id = (started.get("turn") or {}).get("id")
+        if not isinstance(turn_id, str) or not turn_id:
+            self._let_go(srv, tid)
+            raise ConnectError("codex: turn/start returned no turn id")
 
         def see_through():
-            st = self._wait_turn(srv, tid)
-            # The desktop app may interrupt a brand new thread once while it takes notice of it. Start again
-            # when it did so before any answer.
-            if st == "interrupted" and not self.answer(conv, conv["receipt"])["text"]:
-                time.sleep(3)
-                go()
-                st = self._wait_turn(srv, tid)
-            self._let_go(srv, tid)
-            conv["status"] = st
+            # An interruption can be the user's Stop, even before any text.
+            try:
+                conv["status"] = self._wait_turn(srv, tid, turn_id=turn_id)
+                conv["state"] = DONE if conv["status"] == "completed" else IDLE
+            finally:
+                self._let_go(srv, tid)
         if wait:
             see_through()
         else:
