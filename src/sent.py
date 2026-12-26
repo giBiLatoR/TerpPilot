@@ -545,12 +545,16 @@ def wrong(e):
 
 # ---- for a report --------------------------------------------------------------
 def model(m):
-    """A model's name without what somebody may have called it. A local one is often the name of a file."""
-    family, before = [], ""
-    for word in re.findall(r"[a-z]+|\d+(?:\.\d+)*b?", m["model"].replace("\\", "/").rsplit("/", 1)[-1].casefold()):
-        if word in MODELS or re.fullmatch(r"\d+b", word) or family and before == family[-1] and re.fullmatch(r"\d(?:\.\d+)?", word):       # a number only behind a family's name
-            family.append(word)
-        before = word
+    """Only a recognized prefix. Never search a custom filename or a query string for numbers that look like model sizes."""
+    name = re.split(r"[?#]", m["model"], 1)[0].replace("\\", "/").rsplit("/", 1)[-1].casefold().removesuffix(".gguf")
+    family = []
+    for word in re.split(r"[-_: ]", name, maxsplit=5):
+        token = re.fullmatch(r"([a-z]+)?([0-9](?:\.[0-9])?|[1-9][0-9]{0,2}b)?", word)
+        if not word or not token:
+            break
+        if token[1] not in MODELS and not (family and token[1] is None):
+            break
+        family.extend(x for x in token.groups() if x)
     return " ".join([dict(claude="Claude plan", chatgpt="ChatGPT plan", api="API key", local="local model").get(m["use"], "model"), *family[:5]])
 
 
