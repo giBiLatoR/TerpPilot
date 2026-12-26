@@ -53,6 +53,7 @@ def renewed(calls, sent=0, times=30, goals=0):
     class Session(Fake):
         begun = None                    # each request arrives whole
         speech_cut, voice_app = 0, None
+        chess_revision, chess_report = 0, ""
         takes = app.Session.takes
 
         def log(self, kind, **fields):

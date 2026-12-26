@@ -36,7 +36,7 @@ class World:
                          dict(id="p2", title="weather notes", workspaceRoot=str(HOME / "code" / "weather"))]
         self.threads = [thread("a1", "Login page", 5), thread("b2", "Fix the Firefox menu", 60, status="running", modelSelection=dict(instanceId="claudeAgent", model="opus[1m]")),
                         thread("c3", "Price list", 300, latestRunCompletedAt=iso(300)), thread("mcp:d4", "Nightly report", 4000, project="p2", pendingRuntimeRequest=dict(id="q", blocking=True)),
-                        thread("e5", "Old login idea", 8 * 86400), thread("s1", "A helper of the price list", 20, lineage=dict(relationshipToParent="subagent", rootThreadId="c3")),
+                        thread("e5", "Old login idea", 8 * 86400), thread("price-helper", "A helper of the price list", 20, lineage=dict(relationshipToParent="subagent", rootThreadId="c3")),
                         thread("z9", "Put away", 1, archivedAt=iso(10))]
         self.visits = 0; self.old = False; self.talk, self.tokens, self.calls, self.opened, self.asked, self.protocol = {}, set(), [], [], [], "2"
         self.talk["c3"] = [("user_message", "What does the lamp cost?"), ("assistant_message", "Nine dollars."), ("reasoning", "hm")]
@@ -117,6 +117,133 @@ def says(what):
 
 
 # ---- the connection -------------------------------------------------------
+def thread_coverage():
+    """The hub must distinguish an empty app from an unknown or truncated list."""
+    from agent_connect.adapters.agy import AgyAdapter
+    from agent_connect.adapters.claude import ClaudeAdapter
+    t3, claude, agy = T.T3Adapter(str(HOME)), ClaudeAdapter(), AgyAdapter()
+    shell = {}
+    t3._shell = lambda: shell
+    rows = [dict(id="a"), dict(id="b")]
+    claude._all = lambda: rows
+    agy._agy = SimpleNamespace(conversations=lambda: rows + [dict(id="old", archived=True)])
+    hub = Hub(dict(t3=t3, claude=claude, agy=agy))
+    try:
+        for bad in ({}, dict(threads=None), dict(threads={}), dict(threads=[{}]), dict(threads=[rows[0], rows[0]])):
+            shell = bad
+            check("an incomplete T3 shell is not an empty app", not hub.list(only=["t3"])[0]["ok"])
+        shell = dict(threads=[])
+        reply = hub.list(only=["t3"])[0]
+        check("a real empty T3 list is complete", reply["ok"] and not reply["rows"] and not reply.get("partial"))
+        shell["threads"] = rows + [dict(id="old", archivedAt="then"), dict(id="helper", lineage=dict(sideChat=True))]
+        for limit in (1, 2):
+            for reply in hub.list(limit=limit):
+                check(f'{reply["app"]}: count visible threads only at limit {limit}',
+                      reply["ok"] and len(reply["rows"]) == limit and reply.get("partial", False) == (limit == 1), reply)
+        release, pending = threading.Event(), {}
+        answers = iter([dict(threads=[dict(id="stale")]), shell])
+        t3._shell = lambda: release.wait(2) and next(answers)
+        try:
+            hub.list(limit=1, wait=0, only=["t3"], pending=pending)
+        finally:
+            release.set()
+        search = hub.list(limit=500, only=["t3"])[0]
+        watch = hub.list(limit=1, only=["t3"], pending=pending)[0]
+        check("a larger search cannot widen a pending watch", len(search["rows"]) == 2 and not search.get("partial")
+              and [r["id"] for r in watch["rows"]] == ["a"] and watch.get("partial") and not pending)
+        t3._shell = lambda: shell
+        shell["threads"] = [dict(id=str(i), createdAt=1700000000 - i) for i in range(81)]
+        shell["threads"][-1]["pendingRuntimeRequest"] = dict(id="approve", blocking=True)
+        panel = hub.list(limit=80, only=["t3"])[0]
+        full = hub.list(limit=500, only=["t3"])[0]
+        check("the short T3 list discloses a cut even when a pending request changes no timestamp",
+              panel.get("partial") and len(panel["rows"]) == 80 and not any(r["state"] == NEEDS_YOU for r in panel["rows"]))
+        check("the same T3 shell includes a blocker on thread 81 in a deeper read",
+              full["ok"] and not full.get("partial") and [r["id"] for r in full["rows"] if r["state"] == NEEDS_YOU] == ["80"])
+    finally:
+        hub.close()
+
+
+def claude_registry():
+    """A live process with an unreadable record can hide a second matching title."""
+    from io import StringIO
+    from unittest.mock import patch
+    import agent_connect.adapters.claude as C
+    ad = C.ClaudeAdapter()
+    ad._records = lambda: {}
+    hub = Hub(dict(claude=ad))
+    live = {1, 2}
+    files = {"1.json": '{"sessionId":"a","name":"Other","status":"busy"}', "2.json": '{"sessionId":"b",'}
+    def read(path, **kwargs):
+        data = files[os.path.basename(path)]
+        if data is None:
+            raise PermissionError
+        return StringIO(data)
+    fake = SimpleNamespace(path=os.path, listdir=lambda folder: list(files))
+    try:
+        with patch.object(C, "os", fake), patch.object(C, "_sessions_dir", lambda: "fake"), \
+                patch.object(C, "_live_claude_pids", lambda pids: live.intersection(pids)), patch.object(C, "open", read, create=True):
+            for bad in ('{"sessionId":"b",', '[]', '{}', '{"sessionId":7}', None):
+                files["2.json"] = bad
+                reply = hub.list(limit=500)[0]
+                check("a bad live record leaves readable Claude rows visible but incomplete",
+                      reply["ok"] and reply.get("partial") and [r["id"] for r in reply["rows"]] == ["a"])
+            live.remove(2)
+            reply = hub.list(limit=500)[0]
+            check("a dead PID's file cannot block targeting", reply["ok"] and not reply.get("partial") and len(reply["rows"]) == 1)
+            live.add(2)
+            files["2.json"] = '{"sessionId":"b","name":"Fix login bug","status":"busy"}'
+            reply = hub.list(limit=500)[0]
+            check("a repaired registry is complete on the next read", reply["ok"] and not reply.get("partial")
+                  and {r["id"] for r in reply["rows"]} == {"a", "b"})
+            with patch.object(fake, "listdir", side_effect=PermissionError):
+                check("an inaccessible Claude registry is not an empty app", not hub.list()[0]["ok"])
+            with patch.object(fake, "listdir", side_effect=FileNotFoundError):
+                reply = hub.list()[0]
+                check("an absent registry still means no local sessions", reply["ok"] and not reply["rows"] and not reply.get("partial"))
+    finally:
+        hub.close()
+
+
+def codex_pages():
+    """Bounded target searches can look past the panel, only through verified pages."""
+    from agent_connect.adapters.codex import CodexAdapter
+    calls, pages = [], []
+    def call(method, params, timeout):
+        assert method == "thread/list" and params["useStateDbOnly"] and timeout > 0
+        calls.append((params["limit"], params.get("cursor")))
+        return pages.pop(0)
+    def row(i):
+        return dict(id=str(i), name="Fix login bug" if i == 81 else "Other", status=dict(type="active"))
+    ad = CodexAdapter()
+    ad._server = lambda: SimpleNamespace(call=call)
+    hub = Hub(dict(codex=ad))
+    def listed(limit, *answers):
+        calls.clear()
+        pages[:] = answers
+        return hub.list(limit=limit)[0]
+    try:
+        first = dict(data=[row(i) for i in range(1, 81)], nextCursor="more")
+        reply = listed(80, first)
+        check("the watch keeps its single page", reply.get("partial") and calls == [(80, None)])
+        reply = listed(500, first, dict(data=[row(81)], nextCursor=None))
+        check("a short first page can hide a matching working thread", reply["ok"] and not reply.get("partial")
+              and reply["rows"][-1]["title"] == "Fix login bug" and calls == [(100, None), (100, "more")])
+        for second in (dict(data=[row(81)]), dict(data=[row(81)], nextCursor="more")):
+            reply = listed(500, first, second)
+            check("a lost or repeated continuation cannot prove completeness", reply.get("partial") and len(calls) == 2)
+        for second in ({}, dict(data=[row(80)], nextCursor=None)):
+            reply = listed(500, first, second)
+            check("a malformed or overlapping page cannot establish a unique target", not reply["ok"] and len(calls) == 2)
+        reply = listed(500, *(dict(data=[row(i)], nextCursor=str(i)) for i in range(6)))
+        check("even tiny pages stop at five calls", reply.get("partial") and len(calls) == 5)
+        check("a full page without a cursor is uncertain", listed(80, dict(data=first["data"])).get("partial"))
+        reply = listed(80, dict(data=first["data"], nextCursor=None))
+        check("a full page with an explicit end is complete", reply["ok"] and not reply.get("partial"))
+    finally:
+        hub.close()
+
+
 def watch_access():
     """The agent list passes an error to the watch as words, without its exception type."""
     import queue
@@ -563,7 +690,39 @@ def by_name():
     check("and it is one word for each word", agents.spelled("\u0917\u0940\u0924\u093e \u0926\u0947\u0935\u0940") == ["\u0917\u0940\u0924\u093e", "\u0926\u0947\u0935\u0940"], agents.spelled("\u0917\u0940\u0924\u093e \u0926\u0947\u0935\u0940"))
 
 
+def whole_titles():
+    """A password in a title is not said, and all the same another chat of that name is noticed."""
+    a, h, g, *_ = made(at="c3"); apps = a.hub.apps; codex = apps["codex"]; codex.rows[0] = ("x1", "Password is broken in the price table", *codex.rows[0][2:]); a.look(); h.said = h.order = "tell the price thread to run the tests"
+    row = next(r for x in a.known if x["app"] == "t3" for r in x["rows"] if r["id"] == "c3"); two = a.addressed(row, "Run the tests.", g); codex.rows[0] = ("x1", "Something else", *codex.rows[0][2:]); a.look(); check("two of that name in two apps: he sees first which one it is for", not two and a.addressed(row, "Run the tests.", g), (two, row))
+
+
+def last_hour():
+    """"Read the last hour and give me a summary": of the thread that is open, and what he missed is everywhere."""
+    a, h, g, *_ = made(at="c3"); mind = []; h.live = True; hides = privacy.names.hides
+    h.brain = lambda kind, whose: SimpleNamespace(ask=lambda text, before: before() or mind.append(text) or dict(final="All is well."))
+    approvals = []
+    h.forget = lambda owner: None
+    h.approve = lambda what: approvals.append(what) or True
+    W.talk["c3"], W.talk["a1"] = [("user_message", "Look at the lamp price"), ("assistant_message", "The lamp costs ten now.")], [("user_message", "Fix the login"), ("assistant_message", "The login works.")]
+    def hears(text):
+        mind.clear(); approvals.clear(); h.said = text; step = quick(a, text, g); first = step and says(lambda: a.serve(step, g)); end = time.time() + 5
+        while a.summing() and time.time() < end: time.sleep(.02)
+        return step and step["to"], first, "".join(mind)
+    for text in ("Read the last hour and give me a summary", "Sum up the last two hours", "Catch me up on this thread"):
+        to, first, asked = hears(text); check(f'"{text}": the one that is open', to == ["this thread"] and "Reading Price list in T3 Code" in first and "ten now" in asked and "login works" not in asked, (to, first, asked[-300:]))
+    for text in ("What did I miss?", "What happened in the last hour?", "What did my agents do in the last hour?", "Catch me up"):
+        to, first, asked = hears(text); check(f'"{text}": all of them only by name or with approval', to == [] and bool(approvals) == ("my agents" not in text) and "ten now" in asked and "login works" in asked, (to, first, asked[-300:]))
+    to, first, asked = hears("What did Codex do in the last hour?"); check("Codex works in T3 Code as well", to == ["codex"] and "ten now" in asked and "The user: Send the report" in asked and "Fix the Firefox menu" not in asked, (to, first, asked[-600:]))
+    apps = a.hub.apps; a.hub.apps = {"t3": apps["t3"]}; to, first, asked = hears("What did Claude do in the last hour?"); check("Claude is there in T3 Code only", to == ["claude"] and "Reading one chat" in first, (to, first)); a.hub.apps = apps
+    check("and then \"go there\" is the one that was summed up", hears("Catch me up on the login page thread")[0] == ["the login page thread"] and (a.lately() or {}).get("id") == "a1", a.lately())
+    g.at = g.url = ""; g.read(); to, first, asked = hears("Read the last hour and give me a summary")
+    check("no open thread never widens to all apps", to == ["this thread"] and "cannot see" in first and not asked, (to, first))
+    g.at = "c3"; g.read()
+    try: privacy.names.hides = lambda app, title="": "it" if "lamp-shop" in str(title).lower() else ""; a.look(); to, first, asked = hears("What did I miss?"); check("the threads of a private project are left out", "ten now" not in asked and "login works" not in asked, (first, asked[-300:]))
+    finally: privacy.names.hides = hides; a.look()
+
+
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server); PORT = server.server_address[1]; threading.Thread(target=server.serve_forever, daemon=True).start(); home(PORT)
-    watch_access(); watch_requests(); watch_simultaneous(); connection(); places(); there(); stands(); sends(); meanwhile(); by_name()
+    thread_coverage(); claude_registry(); codex_pages(); watch_access(); watch_requests(); watch_simultaneous(); connection(); places(); there(); stands(); sends(); meanwhile(); by_name(); last_hour(); whole_titles()
     print("t3: " + (f"{len(BAD)} bad: {BAD}" if BAD else "all good") + f", after {time.time() - START:.0f} s"); sys.stdout.flush(); os._exit(bool(BAD))
