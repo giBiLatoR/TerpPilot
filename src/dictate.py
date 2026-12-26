@@ -138,6 +138,8 @@ def pieced(kind, left, old, middle, new, after):
         return True                                     # "9 to 5, no, 9 to 6"
     if kind != 2:
         return False
+    if re.search(r"(?<!\w)[-−] ?$|\b(?:minus|negative) $", left, re.I):
+        return True                                     # "-5, no, 2" must not become -2
     of = None if middle.split() else re.match(r" of (us|you|them|these|those)?([^,.!?;\n]*)", after, re.I)
     then = of[2].casefold().split() if of else []
     if VERBS & set(then) or then and of[1] and then[0] not in JOINS:

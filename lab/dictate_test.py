@@ -87,6 +87,7 @@ WRITTEN = {        # as the listener writes it down -> as it should stand in the
     "He plays the drum, um.": "He plays the drum.",
     "The album is out.": "The album is out.",
     # a number is put right only when it is clear which part of it he means
+    "It is -5, no, I mean 2 degrees.": "It is -5, no, I mean 2 degrees.", "It was minus five, no, two.": "It was minus five, no, two.", "Open from 9-5, no, 6.": "Open from 9-6.",
     "On 5/12/2027, no, 5/13/2027.": "On 5/12/2027, no, 5/13/2027.", "My number is 555-1234, no, 555-1235.": "My number is 555-1234, no, 555-1235.",
     "The shop is open from 9 to 5, no, 9 to 6.": "The shop is open from 9 to 5, no, 9 to 6.", "At nine thirty, no, ten.": "At nine thirty, no, ten.",
     "It costs $5 to $10, no, $6 to $10.": "It costs $5 to $10, no, $6 to $10.", "Open Monday to Friday, no, Monday to Saturday.": "Open Monday to Friday, no, Monday to Saturday.",
