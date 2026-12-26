@@ -719,6 +719,28 @@ ONSET = re.compile(r"(?i)^\W*(?:(?:um+|uh+|okay|ok|so|and|then|well|hey|hi|pleas
                     r"(?: (?:please|just|maybe|also|really|go ahead and))*\W*$")
 
 
+SHUT_IT = re.compile(r"(?i)\s*(?:(?:and|then|please|can you|could you|would you)[, ]+)*shut it down(?:,? please)?[.!?]?\s*")
+
+
+def lead_only(text):
+    """A pause before the request itself. It is too early even to start planning."""
+    return tongue.code == "en" and bool(re.fullmatch(r"(?i)(?:i (?:want|need) you(?: to)?|(?:can|could|would|will) you(?: please)?|how about)[ .?!,\u2026]*", text))
+
+
+def continued(first, second):
+    """Join two microphone phrases. A recognizer may have put a period at a breath."""
+    if lead_only(first):
+        if lead_only(second) or SHUT_IT.fullmatch(second):
+            return second
+        if re.match(r"(?i)^(?:open|launch|go to) \w", second):
+            lead = first.rstrip(" .?!,\u2026")
+            if lead.casefold() in ("i want you", "i need you"):
+                return lead + " to " + second
+            if lead.casefold() == "how about":
+                return second
+    return first + " " + second
+
+
 def trails(text, sure=False):
     """"Can you search for some...": the rest is still to come. sure: only what can hardly be anything else, for "That's what I. Stop!", where a stop must not be lost."""
     if tongue.finished(text):
