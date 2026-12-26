@@ -1017,6 +1017,9 @@ def made(host, path, what):
         system.bin_takes(mine)
         if not host.approve(f"Move {base(mine[0]) if len(mine) == 1 else f'{len(mine)} files'} to the Recycle Bin", f"{what}, in {base(os.path.dirname(mine[0]))}" + (": " + ", ".join(map(base, mine)) if len(mine) > 1 else "")):
             raise PermissionError(name)
+        mine = [p for p in mine if os.path.exists(p) and state(p) == was[p]]       # he may have saved one while the question was up
+        if not mine:
+            raise Left(f"You changed {name} since, so I left {it}.")
         system.recycle(*mine)
         known(host, {}, {os.path.dirname(p) for p in mine})
         return [f"You changed {base(p)} since, so I left it." for p in here if p not in mine]
