@@ -247,7 +247,9 @@ def table(change, step=dict(do="set", id=99, value="14"), items=("Honey", "Tea",
     finally: undo.there, undo.native = was
 one, typed = ("In stock Row 1", "17"), dict(do="type", text="14")
 def sorts(lines, draw): lines.sort(key=lambda x: x[0], reverse=True); draw()
+def corrected(lines, draw): lines[0][2] = "13"; draw()
 for name, change, want, how in (
+        ("he corrected 14 to 13 by hand", corrected, None, {}),
         ("the box is closed since", lambda lines, draw: draw(), one, {}), ("the box is open in another row by now, which says 14 as well", lambda lines, draw: draw(1), one, {}), ("the table has been sorted: the row is found by its name", sorts, ("In stock Row 3", "17"), {}),
         ("sorted, and the program says behind each cell whether it is", sorts, ("In stock Row 3, Not sorted.", "17"), dict(end=", Not sorted.")), ("two rows of that name: the one with the same shelf", sorts, ("In stock Row 2", "17"), dict(items=("Honey", "Tea", "Honey"))), ("the row is gone", lambda lines, draw: (lines.pop(0), draw()), None, {}),
         ("typed into the box, which is still open", lambda lines, draw: draw(0), one, dict(step=typed)), ("typed, and the box is open in another row that says the same", lambda lines, draw: draw(1), None, dict(step=typed))):
