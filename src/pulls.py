@@ -71,6 +71,23 @@ KINDS = {"open": "open", "green": "green", "passing": "green", "approved": "appr
 RECENT, OLD = 86400, 900                        # seconds: merged so short ago it is still news; looked at so long ago that he should know
 
 
+# A message to an agent that speaks of a pull request, "look at PR 133 and run the tests", against a second order that goes to the agent of that one: "wait, then PR 133 should run the tests".
+# There are endless ways to put the second, so only what is known to be the first counts, and the rest is shown before it goes out.
+WORK = set("do check recheck review read fix finish merge rebase close reopen open update approve test build deploy revert squash split continue resume complete summarize summarise explain describe investigate inspect compare handle address resolve "
+           "watch monitor babysit polish land ship see find keep leave verify audit debug unblock improve document prepare understand reject finalize finalise backport retarget made opened wrote merged closed reviewed fixed broke".split())
+ABOUT = set("at on in of for with from about into against behind by".split())
+OPENING = WORK | set("to if whether what whats how hows when why which who whos where that about is are did does has can look take run go know for get write post answer add push commit apply".split())
+ASKING = set("if whether that when once until because why how what which is are was were did does has s after before".split())
+ONWARD = set("merge rebase compare backport retarget".split())      # "merge PR 133 to main"
+AND = {"and", "then", "also", "plus", "but", "or", "while", "so", ",", ";", ":", ""}
+TO_ME = re.compile(r"\b(?:(?:tell|let|give|show|send|ask|remind|message) me|let us)\b(?: know)?")
+TALK = re.compile(r"\b(?:tell|ask|let|messag|remind|inform|notif|ping|nudg|alert|instruct|command|order|hand|forward|send|pass|say|speak|talk|call|whoever|whichever|whom|some(?:one|body)|any(?:one|body)|guy|bot|agent|chat|thread|session|conversation|window|instance|worker|assistant|helper|other)(?:s|e|es|ed|ing|ies|y)?\b|"
+                  r"\b(?:the|that|this) ones?\b|\bones? (?:that|who|which|with|for|on|working|handling|doing|behind|about)\b|\b(?:write|post|type|put|paste|answer|reply|respond)\b(?! (?:to )?(?:(?:it|them)\b(?! (?:in|into|to)\b)|a|an|the|its|all|any|every|some|more|new|tests?|docs?|code)\b)")
+HAS = r"(?:who|whos|whose|which|that (?:has|had|is|was|does|did|do|made|makes|works?|worked|handles|handled|opened|owns|got|wrote))\b"
+WHO = re.compile(rf"(?!to\b).*, (?:\w+ )?to\b|{HAS}(?:.* to\b|.*@ .)|.*, {HAS}.*@|to\b.*\b(?:working|busy|sitting) (?:on|with) @")      # "Claude, who has PR 133, to run the tests" is who it goes to
+PULLS = re.compile(rf"(?<!\S)(?:(?:the|that|this|these|those|my|our|your) )?(?:{PR}|{SOME}|merge requests?|#)(?!\S)(?: (?:numbers?|no|nr|hash|#)(?!\S))*(?:(?: (?:(?:and|or) )?(?:(?:{PR}|{SOME}|merge requests?|number|#) )?| , (?:# )?)(?!and\b){DIGIT}(?!\S))*")
+
+
 def spaced(text):
     """"PR133" as two words, however it was written down."""
     return re.sub(r"(?i)\b(pr|p\.r\.|request)(?=#?\d)", r"\1 ", re.sub("[\u2010\u2011]", "-", str(text).replace("\u00ad", "")))         # hyphens that hold a line together, or are not even seen
@@ -81,6 +98,36 @@ def bare(text):
     return " ".join(re.findall(r"[^\W_]+", spaced(text).lower()))
 
 
+def only_told(message, sent=False):
+    """Is every pull request in this message plainly a part of it, and nobody it could be meant for? The words come as he said them. sent: it is a thing, as in "send the summary of PR 133 to Claude"."""
+    if len(message) > 3000:
+        return False
+    text = re.sub(r"\S*/(?:pulls?|merge_requests|pull-?requests?)/(\d+)\S*", r" pr \1 ", spaced(message).lower())
+    text = " ".join(re.findall(r"[^\W_]+|[#,:;]", text))
+    text = re.sub(r"^(?:know )?that ", "whether ", re.sub(r"(?: ,)?(?: (?:please|now|thanks))+$", "", text))
+
+    def which(m):
+        n = " ".join(re.findall(rf" ({DIGIT})(?!\S)", m[0]))
+        if len(re.findall(rf"\b(?:{PR}|{SOME}|requests?)\b", m[0])) > 1 or " , " in m[0] or n and number(n) is None and re.search(r" (?:and|or) ", m[0]):
+            return "@@"                         # several of them
+        return "@" if not n or number(n) else "@ chat"           # "the PR 133 one"
+    t = PULLS.sub(which, text).split()
+    if TALK.search(TO_ME.sub(" ", " ".join(t))) or not sent and (WHO.match(" ".join(t)) or not t or t[0] not in OPENING and not (t[0] == "@" and t[1:2] in (["is"], ["was"]) and t[2:3] != ["to"])):
+        return False
+    for i, w in enumerate(t):
+        if w in ("@", "@@"):
+            before, earlier, then = t[i - 1] if i else "", t[i - 2] if i > 1 else "", t[i + 1] if i + 1 < len(t) else ""
+            if not i and not sent:              # "tell Claude PR 133 is merged"
+                continue
+            if then == ":" or then == "to" and before not in ONWARD or w == "@@" and then not in ("", "please", "now", "today", "and", "for", "in", "with"):      # "check PR 132 and PR 133 should wait"
+                return False
+            clause = t[max([k + 1 for k in range(i) if t[k] in AND] or [0]):i]
+            if not (before in WORK or before in ASKING or before in ABOUT and (earlier not in AND and earlier != "same" or i == 1 and before == "about")
+                    or before in ("a", "new", "another") or before == "to" and next((x for x in clause if x != "to"), "") in ("push", "commit", "add", "apply") or before == "get" and then in ("merged", "ready", "done", "finished", "reviewed", "approved", "green", "passing", "fixed", "closed", "landed", "rebased")):
+                return False
+    return True
+
+
 def figures(text):
     """The numbers that are spoken of in it. "One" by itself is none: "the other one"."""
     return FIGURE.findall(bare(text))
@@ -88,7 +135,7 @@ def figures(text):
 
 def number(said):
     """133 for "133", "one thirty three", "one three three", "one hundred and thirty three" and "13 42"."""
-    if re.search(r"\d{10}", str(said)):          # no pull request, and too much for int()
+    if re.search(r"\d{10}", str(said).replace(",", "")):          # no pull request, and too much for int()
         return None
     if re.search(r"\d\s*,\s*\d", re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", said)):          # "1, 2"
         return None

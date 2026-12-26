@@ -98,16 +98,13 @@ PUT = re.compile(r"(?:(?:okay|ok|hey|so|and|now|please|can you|could you|would y
 BY_PULL = re.compile(rf"\b(?:{pulls.PR}|merge request)(?: (?:numbers?|no|hash))?(?: {pulls.DIGIT})* (?:{pulls.CHAT}|agents?)\b(?! (?!and\b){pulls.DIGIT}\b)|\b(?:{pulls.CHAT}|agents?) (?:for|of|on|about|with|behind|from|that (?:has|made|opened|did|works on|is on)) (?:(?:the|that|my|this) )?(?:{pulls.PR}|merge request)\b")
 AN_APP = rf"(?:{'|'.join(CALLED.values())})"
 HASH = re.compile(rf"(?:^|\b(?:the|my|that|this|tell|ask|let|message|to|for|on|in|of|about|and|or|with|{AN_APP})\s+)#\s?\d")        # "Claude #133", but not "invoice #42"
-# "Tell Claude to check PR 133", "send the summary of PR 133 to Claude": it goes to the app, and the pull request belongs to the message
-TO_APP = re.compile(rf"(?:tell|ask|let|message|remind|answer|have|get|make) {AN_APP}(?:(?:,| and|, and| or) {AN_APP})*(?=\s*[,:]|\s+(?!(?:for|in|on|of|from|with|by|at|under|behind|code|desktop|chat|bots?|three|and|or|who|whose|numbers?|no|hash|merge|{pulls.CHAT}|agents?|{pulls.PR}|{pulls.SOME}|{pulls.DIGIT})\b)[a-z])")
-SENT_TO_APP = re.compile(rf"(?:send|write|post|pass|forward) (?!.*\bto (?:the |my |that )?(?:{pulls.PR}|{pulls.CHAT}|agents?|#|\d)).* to {AN_APP}(?:,? (?:please|now))*")
-TO_CHAT = re.compile(r"(?:tell|ask|let|message|remind) (?P<to>[^,;:.!?]+?)(?=\s+to\b|\s*[,:])")
-# ... unless a second order in the same breath goes to it: "tell Claude to run the tests and ask PR 133 to do the same"
-A_PULL = rf"(?:(?:the|that|my|this) )?(?:{pulls.PR}|{pulls.SOME}|merge requests?|#)"
-AND = r"(?:\b(?:and|then|also|plus|but|or|while)|[,:]) (?:[\w']+ ){0,3}?"
-AND_TO = re.compile(rf"\b(?:tell|ask|remind)(?:ing)?\b.*{A_PULL}|"
-                    rf"{AND}(?:let|have|get|make|message|give|(?:reply|respond|answer|write|say)(?: back)? (?:to|in)|(?:send|write|post|pass|forward|say|put|paste|type|give)\b.* (?:to|in|into)) {A_PULL}|"
-                    rf"{AND}{A_PULL}(?: (?:numbers?|no|hash))?(?: ?#?\d+| {pulls.DIGIT}\b)+(?: (?:too|also|as well|there|please|should|must|can))*(?:[,:]| (?:to|that|about|run|do|check|wait|stop|go)\b)")
+# "Tell Claude to check PR 133", "send the summary of PR 133 to Claude": it goes to the app, and the pull request belongs to the message. Nothing else may be in it: see pulls.only_told()
+SOME_APPS = rf"{AN_APP}(?:(?:,| and|, and| or) {AN_APP})*"
+KINDLY = r"(?:(?:and|then|also|now|just|please|okay|ok|hey|so|(?:can|could|would|will) you),? )*"
+IN_APP = re.compile(rf"{KINDLY}in (?P<app>{AN_APP}),? (?=(?:tell|ask|let|message|remind) (?!{AN_APP}\b))")      # "in Claude, tell the video edit chat ..."
+TO_APP = re.compile(rf"{KINDLY}(?:tell|ask|let|message|remind|have|get|make) (?P<to>{SOME_APPS})(?![\w'])[,:]? ?(?P<what>.*)", re.S)
+SENT_TO_APP = re.compile(rf"{KINDLY}(?:send|write|post|pass|forward) (?P<what>.+) to (?P<to>{SOME_APPS})(?:,? (?:please|now))*", re.S)
+TO_CHAT = re.compile(rf"{KINDLY}(?:tell|ask|let|message|remind) (?P<to>[^,;:.!?]+?)(?P<what> to\b.*)", re.S)
 NOT_NOW = re.compile(r"\b(?:if|when|once|unless|until|after|before|whether|never|not|dont)\b|n't\b")
 LOOSE = set("new old other others next first second third previous earlier current open closed waiting blocked stuck done finished ready working running busy active same whole right wrong left main top bottom long short big small "
             "this that these those both all every each it them him her claude codex gpt opus sonnet haiku gemini antigravity grok not or but".split())      # no name by itself: "the new thread" is hardly the one called "New logo"
@@ -616,35 +613,30 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         """Is, or can, a chat of another app be named by its pull request? Then he sees first which one it is. The planner makes "the 133 chat" or only "Claude" of "PR 133 in Claude", and that can be the one about issue 133, so his own words count.
         Once they speak of a pull request, it has to be plain that it belongs to the message, as in "tell Claude to check PR 133". "The invoice #42 chat" is not about one. title: what the chat is called that was found for it."""
         speaks = lambda x: bool(pulls.titled(x, True) - {"it"} or pulls.SPEAKS.search(b := pulls.bare(x)) and pulls.figures(b) or HASH.search(x) or pulls.PAGE.search(x) or BY_PULL.search(self.without(b)))
-        said = [pulls.spaced(re.sub(r"\bp\. ?r\b\.?", "pr", str(x).lower().replace("\u2019", "'"))) for x in (getattr(self.host, "order", None), self.host.said) if x]
+        said = [pulls.spaced(re.sub(r"\b(no|nr)\. ?(?=#?\d)", r"\1 ", re.sub(r"\bp\. ?r\b\.?", "pr", str(x).lower().replace("\u2019", "'")))) for x in (getattr(self.host, "order", None), self.host.said) if x]
         spoken = set().union(*(pulls.titled(x, True) for x in said)) - {"it"}
         for n in map(str, names):
             its = {pulls.number(x) for x in pulls.figures(n)}
             if speaks(n.lower()) or its and (its & spoken or spoken and None in its | spoken or pulls.titled(title) - {"it"}):
                 return True
 
-        return any(speaks(part) and not all(self.belongs(part, str(n), speaks) for n in names) for x in said for part in re.split(r"[.;!?]+(?:\s+|$)", x))
+        cut = lambda x: [part for part in re.split(r"[.;!?]+(?:\s+|$)", x) if part]
+        return any(not all(self.belongs(part, str(n), speaks) for n in names) for x in said for part in cut(x) if speaks(part) or re.match(r"\W*\d", part) and speaks(x))       # "PR. 133 in Claude" is one, whatever the dot does
 
     def belongs(self, part, name, speaks):
-        """Is it plain that the pull request in this sentence is part of the message, and that the message goes to what the planner calls name?"""
-        part, at = part.strip(" \"'"), ""
-        if m := re.match(rf"(?:(?:and|then|okay|ok|now|please|so|hey),? )*in (?P<app>{AN_APP}),? (?=(?:tell|ask|let|message|remind) (?!{AN_APP}\b))", part):        # "in Claude, tell the video edit chat ..."
+        """Is it plain that the pull request in this sentence is only part of the message, and that the message goes to what the planner calls name?"""
+        part, at = " ".join(part.strip(" \"'").split()), ""
+        if m := IN_APP.match(part):
             part, at = part[m.end():], m["app"]
-        m = next((m for m in re.finditer(r"\b(?:tell|ask|let|message|remind|answer|have|get|make|send|write|post|pass|forward)\b", part) if FIRST.fullmatch(part[:m.start()].lstrip())), None)
-        part = part[m.start():] if m else ""
         apps = lambda x: {k for k, how in CALLED.items() if re.search(rf"\b(?:{how})\b", x)}
         its = set(words(re.sub(rf"\b{AN_APP}(?:'s)?(?!\w)", " ", name.lower()))) - FILLER           # what it says besides the app: nothing for "Claude", "video edit" for "the video edit chat in Claude"
-        if BY_PULL.search(self.without(pulls.bare(part))):
-            return False
-        if m := TO_APP.match(part):
-            to, rest, right = m[0], part[m.end():], not its
-        elif SENT_TO_APP.fullmatch(part):
-            to, rest, right = part[part.rindex(" to "):], part[:part.rindex(" to ")], not its
+        if m := not at and (TO_APP.match(part) or SENT_TO_APP.fullmatch(part)):
+            to, right = m["to"], not its
         elif (m := TO_CHAT.match(part)) and not speaks(m["to"]):
-            to, rest, right = f"{m['to']} {at}", part[m.end():], bool(its) and its <= set(words(m["to"]))
+            to, right = f"{m['to']} {at}", bool(its) and its <= set(words(m["to"]))
         else:
             return False
-        return right and (apps(name.lower()) <= apps(to) or not apps(to)) and not apps(rest) and not AND_TO.search(rest)
+        return right and (apps(name.lower()) <= apps(to) or not apps(to)) and not apps(m["what"]) and pulls.only_told(m["what"], sent=m.re is SENT_TO_APP)
 
     def called(self, p, start="", ps=()):
         """133 (Login page). With the repository where there are several."""
