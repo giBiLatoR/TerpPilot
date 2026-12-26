@@ -131,6 +131,18 @@ def buttons(server):
         yes(s, "no"); t.join(2); check("the voice can still decline", got == [False])
     server.set(answer="buttons"); t, got = ask(s); s.pending.update(put=None, full=False); yes(s, "no"); t.join(2)
     check("a spoken no need not wait for the question to finish", got == [False])
+    server.set(answer="rest"); t, got = ask(s)
+    card = s.pending["card"]; original, pending = card["of"], card["dwell"]
+    server.set(answer="buttons"); s.clicked(True, pending)
+    server.set(answer="rest"); s.clicked(True, pending)
+    check("a delayed hover cannot approve after switching away and back", card["dwell"] != pending and not s.pending["done"].is_set())
+    s.clicked(True, card["dwell"]); t.join(2)
+    check("a fresh hover can approve the same card", got == [True] and card["of"] == original)
+    t, got = ask(s); card = s.pending["card"]; pending = card["dwell"]
+    server.set(pace=3); s.clicked(True, pending)
+    check("the old, shorter hover does not count at a new pace", not s.pending["done"].is_set())
+    server.set(answer="buttons"); s.clicked(True, card["of"]); t.join(2)
+    check("a physical click still counts after turning off hover", got == [True])
 
 
 def watching():

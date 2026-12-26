@@ -77,6 +77,29 @@ for first, literal in (("Go to Apple Music", False), ("Message Sam that", True))
     s = listener()
     s.alone, s.going = False, Fake(text=first, added="", ended=now - 2)
     check("voice service continuation after " + first, s.adds(last, now - 1, now) == literal and s.going.added == (last if literal else ""), s.going)
+    for fragment in ("I want you", "And shut it."):
+        s = listener()
+        s.alone, s.going = False, Fake(text=first, added="", ended=now - 2)
+        attached = s.adds(fragment, now - 1, now)
+        check(fragment + " belongs only to a message, not " + first if not literal else first + " keeps " + fragment,
+              attached == literal and s.going.added == (fragment if literal else ""), s.going)
+        s = listener()
+        s.going = Fake(begun=False, text=first, added="", ended=now - 2)
+        s.turn_here(fragment, now - 1, now)
+        s.ears.talking = False
+        s.turn_over(*s.piece, s.epoch)
+        check(first + " with a local pause on " + fragment, s.jobs.empty() and s.going.added == (fragment if literal else ""), s.going)
+
+for lead, last in (("And shut it.", "Down."), ("I want you.", "To shut it down.")):
+    s, now = listener(), time.perf_counter()
+    s.turn_here(lead, now - 4, now - 3)
+    check(lead + " has not reached the planner", s.jobs.empty() and not s.head, s.piece)
+    s.turn_here(last, now - 1, now)
+    s.ears.talking = False
+    s.turn_over(*s.piece, s.epoch)
+    job = s.jobs.get_nowait() if not s.jobs.empty() else None
+    check(lead + " " + last + " uses the verified close path once", job and words.SHUT_IT.fullmatch(job[1]) and job[3] is None and s.jobs.empty(), job)
+check("extra words do not ask for a close", not words.SHUT_IT.fullmatch(words.continued("And shut it.", "Down the street.")))
 
 
 def timed(name, once):

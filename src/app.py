@@ -1819,6 +1819,11 @@ class Session:
             with self.lane:                     # the words of the job that runs may still be on their way from the voice service, so these come behind them
                 self.handed, self.kept, self.owed, self.piece = (self.handed if self.claim else []) + words.clean(text), "", 0.0, ("", 0.0)
                 return self.spend(text, ended)
+        if not quoted and not rest and words.lead_only(earlier) and began - until < within() + 1:
+            # Rejoin a split close before "down" can be tacked onto the running job.
+            joined = words.continued(earlier, text)
+            if words.SHUT_IT.fullmatch(joined):
+                text, earlier = joined, ""
         if self.adds(text, began, ended):
             return self.spend(text, ended)
         if words.has_order(text):               # that is how loud he is, see far()
@@ -1923,8 +1928,8 @@ class Session:
         """He goes on after a pause that was long enough for his request to be passed on. It stays that one request as long as the brain is at it."""
         with self.lane:
             head = self.going
-            if head and words.SHUT_IT.fullmatch(text) and not self.quoting(began):
-                return False                    # wait for a verified opening, unless these words belong to a message
+            if head and (words.lead_only(text) or words.SHUT_IT.fullmatch(text)) and not self.quoting(began):
+                return False                    # neither an unfinished request nor a close belongs to the previous job
             if not head or self.pending or began < self.answered or self.terppilot.halted or began - head.ended > within() and not words.corrects(text) or self.far() or not words.goes_on(f"{head.text} {head.added}", text):
                 return False
             if reflex.shaped(reflex.gist(text)) and words.clean(text)[0] not in words.SMALL and not rest_of(f"{head.text} {head.added}"):
@@ -2130,7 +2135,7 @@ class Session:
                     return                      # "No, just open the folder" is a no and a new request
             else:
                 self.answer(False, "later")         # nobody of his own work waits for this one, and what he wants himself comes first
-        if earlier and began - until < (8 if words.trails(earlier) else 2.5) + words.extra():
+        if earlier and began - until < (8 if words.trails(earlier) or words.lead_only(earlier) else 2.5) + words.extra():
             if not words.trails(earlier) and not words.lacks(earlier):
                 self.breaths.append(began - until)
             text = words.continued(earlier, text)         # he only took a breath
@@ -2144,7 +2149,7 @@ class Session:
             self.piece = (text, ended)
         self.push(t="heard", text=text, final=False)
         if words.lead_only(text):
-            self.later(8 + words.extra())        # match the continuation window above, without a model request
+            self.later((.45 if self.quoting(self.onset) else 8) + words.extra())
             return True
         quick = reflex.shaped(reflex.gist(text)) or words.is_complaint(text) or words.SHUT_IT.fullmatch(text)
         if epoch != self.epoch or self.piece != (text, ended):
@@ -2260,7 +2265,7 @@ class Session:
             if epoch != self.epoch or self.state != "live" or self.pending:
                 return head and head.over(None)
             self.piece = ("", 0.0)
-        if words.lead_only(text):
+        if words.lead_only(text) and not self.quoting(self.onset):
             return head and head.over(None)     # the opening expired without a request
         text = words.ended(text, " ".join(t for who, t in self.recent[-3:] if who == "user"))
         self.push(t="heard", text=text, final=True)
@@ -2562,7 +2567,7 @@ class Session:
         if time.perf_counter() - self.lined < 8 and self.line.about(text):
             return              # "skip that one", had where the words arrived: a second time it would be the next one
         settles = words.only_answer(text) and (self.pending or time.perf_counter() - self.answered < 8)
-        if not text or settles or words.is_stop(text) or words.lead_only(text):
+        if not text or settles or words.is_stop(text) or words.lead_only(text) and not self.quoting(time.perf_counter()):
             return              # already dealt with where the words themselves arrive
         new, said, last = self.since + self.turn[self.taken:], words.clean(text), self.handed
         more = len(said) > len(last) > 0 and said[:len(last)] == last       # the last request, and then some
@@ -3055,6 +3060,8 @@ class Session:
         with self.showing:
             if access.wants["answer"] != "usual":
                 p["card"]["manual"] = True
+            if access.wants["answer"] == "rest":
+                p["card"]["dwell"] = secrets.token_hex(8)
             self.pending, tongue.asked = p, True
             if p["job"] and self.terppilot.halted:     # it was stopped just before it could ask
                 self.pending, tongue.asked = None, False
@@ -3107,9 +3114,20 @@ class Session:
         """His answer to the card, with the mouse or the keys. of: the number of the card it was given to, because another one can have come up while the click was on its way. A yes that came sooner than anybody can read it was meant for something else, or is a habit:
         what cannot be taken back is asked once more, and the second yes counts."""
         p, now = self.pending, time.perf_counter()
-        if not p or of and of != p["card"]["of"] or yes and not of and access.manual(p.get("card")):
+        if not p:
             return
-        if not (yes and not p["done"].is_set() and self.hurried(p, now)):
+        dwell = bool(yes and of and of == p["card"].get("dwell"))
+        if of and of != p["card"]["of"] and not dwell or yes and not of and access.manual(p.get("card")):
+            return
+        if yes and not p["done"].is_set() and self.hurried(p, now):
+            return
+        if dwell:
+            # A timer may have fired before a settings change reached the bar.
+            # Its permission expires even if he chooses resting the mouse again.
+            with self.showing:
+                if self.pending is p and access.wants["answer"] == "rest" and of == p["card"].get("dwell"):
+                    self.answer(True, "click", p)
+        else:
             self.answer(yes, "click", p)
 
     def hurried(self, p, now):
@@ -4166,9 +4184,16 @@ class Server:
             # Make the choice effective before saving or notifying the windows. A speaker check may still be running.
             with Session.showing:
                 was_reading = access.reads()
+                previous = access.wants["answer"], access.wants["pace"]
                 access.use(self.settings)
-                if access.wants["answer"] != "usual" and (p := getattr(self.session, "pending", None)):
-                    p.setdefault("card", {})["manual"] = True
+                if p := getattr(self.session, "pending", None):
+                    card = p.setdefault("card", {})
+                    answer = access.wants["answer"]
+                    if answer != "usual":
+                        card["manual"] = True
+                    if "rest" in (previous[0], answer) and previous != (answer, access.wants["pace"]) and card.get("of"):
+                        card["dwell"] = secrets.token_hex(8) if answer == "rest" else ""
+                        self.push(t="dwell", of=card["of"], dwell=card["dwell"])
         try:
             if self.held:                       # the others in here are not his: written now, they would take the place of all he ever chose
                 raise pc.Trouble("settings.json could not be read when I started")
