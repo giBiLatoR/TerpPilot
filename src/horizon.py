@@ -27,10 +27,14 @@ OPENING_ADVICE = re.compile(r"\b((?:plan|strategy)|(?:use|using|try|choose|emplo
 OPENING_STYLE = re.compile(r"\b(?:and|but) play (?:the |your )?opening (?:aggressively|defensively|carefully|solidly|quickly|slowly|safely|conservatively|boldly)\b(?! (?:just|only)\b)", re.I)
 PART = re.compile(r"\b(?:(?:until|till|through|for|play|do|finish|just|only) (?:just |only )?(?:an? |the |this |my )?(?:opening|first (?:part|half|phase))|take over|finish the rest|play the rest|let me (?:play(?! (?:the )?next (?:chess )?(?:game|match)\b)|continue|finish)|(?:final|last) (?:chess )?(?:move|turn))\b|(?:^|[.,;!?]\s*)(?:please )?(?:stop|pause|halt|quit)\b", re.I)
 # A handoff when the match is over still requires a verified result.
-AFTER_GAME = re.compile(r"\b(?:stop|pause|halt|quit|hand (?:it|control) back) (?:when|once|after|at|on) "
+GIVE_BACK = r"(?:(?:hand|give) (?:it|control) back|(?:hand|give|pass|turn) (?:it|the game|control)(?: back| over)? to me)"
+STOP_PLAY = r"(?:stop|pause|halt|quit|" + GIVE_BACK + r")"
+TAKE_OVER = r"(?:(?:i(?:'ll| will)|let me) take it from here|leave (?:the )?(?:rest|remainder|game|match|remaining moves?)(?: of (?:the |this )?(?:game|match))? (?:for|to) me)"
+AFTER_GAME = re.compile(r"\b(?:" + STOP_PLAY + "|" + TAKE_OVER + r") (?:when|once|after|at|on) "
                         r"(?:(?:the |this |our )?(?:chess )?(?:match|game)(?: ends| finishes|['’]s over| is over)?|it(?: ends| finishes|['’]s over| is over)|checkmate|stalemate|(?:you|we|i) (?:win|lose|draw)(?: or (?:win|lose|draw))?)"
-                        r"(?=$|[,.!?]| (?:and|but)\b)", re.I)
-WHOLE_GAME = re.compile(r"\b(?:play(?: out)?|finish|win|continue(?: playing)?|keep playing|start) (?:(?:a|the|this|my|our|current|new|whole|full|entire|online|game|match|of|on) )*(?:(?:chess|lichess)(?: (?:game|match))?|game|match)(?: for me)?[,.]? (?:and |then |and then )(?:please )?(?:stop|pause|halt|quit|hand (?:it|control) back)(?: there)?[.!]?$", re.I)
+                        # "after checkmate, but sooner if ..." still has an earlier stopping point.
+                        r"(?=[.!?]?$|,? (?:and|but|then)\b(?! [^.!?;]*\b(?:sooner|earlier|before|if|when|once|or)\b))", re.I)
+WHOLE_GAME = re.compile(r"\b(?:play(?: out)?|finish|win|continue(?: playing)?|keep playing|start) (?:(?:a|the|this|my|our|current|new|whole|full|entire|online|game|match|of|on) )*(?:(?:chess|lichess)(?: (?:game|match))?|game|match)(?: for me)?[,.]? (?:and |then |and then )(?:please )?" + STOP_PLAY + r"(?: there)?[.!]?$", re.I)
 # "On your fifth move develop a knight" gives advice within the game.
 ADVICE_AT = re.compile(r"(?:\b(?:and|but|then)|[,;]) +on " + ENDPOINT + r",? (?=(?:castle|develop|promote|capture|move|trade|sacrifice|exchange|check|play|push|use|try)\b)", re.I)
 ON_MOVE = re.compile(r"\bon (?:the |my |your )?(?:" + NUMBER + r"[- ]){1,5}move\b", re.I)
@@ -51,7 +55,10 @@ OWNER_STOP = (
 # Only erase a condition attached to a specific tactical action.
 # The same words attached to "play" or "stop" must limit the task.
 TACTIC_CONDITION = re.compile(
-    r"\b((?:castle|trade|capture|exchange|sacrifice|defend|protect|(?:keep|move|take|use|choose) (?:(?:the|a|my|your|our|their) )?(?:king|queen|rook|bishop|knight|pawns?|pieces?|[a-h][1-8]|sicilian|london|french|spanish|italian|caro-kann|ruy lopez|gambit)\b)"
+    r"\b((?:castle|trade|capture|exchange|sacrifice|defend|protect"
+    r"|(?:keep|move|take|use|choose) (?:(?:the|a|my|your|our|their) )?(?:white |black )?(?:king|queen|rook|bishop|knight|pawns?|[a-h][1-8])\b"
+    r"|(?:use|choose|try|prefer|go with|opt for) (?:the )?(?:sicilian|london|french|spanish|italian|caro-kann|ruy lopez|(?:king|queen)'s (?:gambit|indian|pawn)|gambit)\b"
+    r"|move (?:your |my |our |the )?(?:pieces|a piece) (?:towards?|to|into|away from|out of) (?:the )?(?:cent(?:er|re)|kingside|queenside|[a-h][1-8])\b)"
     r"(?: (?!(?:and|or|but|then|play|finish|continue|stop|halt|quit|end|control|over|only|until|till|unless)\b)[\w'’-]+){0,5}?)"
     r" (?:only (?:if|while)|unless|until|till|as long as|provided that) "
     r"(?=(?:white|black|(?:your|the|my|their|our) (?:king|queen|rook|bishop|knight|pawns?|opponent)"
@@ -60,13 +67,21 @@ TACTIC_CONDITION = re.compile(
 RESTRICT_MOVES = re.compile(r"\b(?:(?:don['’]t|do not|never|not to) (?:make (?:a |any )?moves?|move|play|continue)|(?:avoid|stop) (?:making moves|playing|moving)) (?:unless|until|till|if|when|while|before)\b", re.I)
 CONDITION = re.compile(
     r"\b(?:as long as(?! it takes\b)|unless"
-    r"|(?:stop|pause|quit|halt|hand (?:it|control) back) (?:if|unless|before|as soon as)|only (?:while|if)"
+    r"|" + STOP_PLAY + r" (?:if|unless|before|as soon as)|only (?:while|if)"
     r"|(?:but|and|then) only (?:(?:keep )?playing |play |continue )?(?:while|if)|provided (?:that|you)"
     r"|(?:don['’]t|do not|never|not to|without) (?:finish(?:ing)?|complet(?:e|ing)|keep (?:on )?playing"
     r"|(?:play|continue|go)(?: all the way)? (?:through|until|till|to|past|beyond)))\b", re.I)
 EARLY_END = re.compile(r"\b(?:until|till) (?!(?:" + OWNER_STOP + "|" + GAME_END + "))", re.I)
+EARLIER = re.compile(r"\b(?:before then|(?:earlier|sooner) (?:if|when|once|than)|or (?:after|before|by|if|when|once|until|till|as soon as|whenever)|whichever (?:comes |happens |is )?(?:first|earlier|sooner))\b", re.I)
+# Timing attached to a specific tactic does not shorten play. A second
+# instruction to stop earlier must still be visible.
+TACTIC_TIMING = re.compile(r"\b(?:castle|(?:develop|move|trade|exchange|sacrifice|advance|push|promote|capture) "
+                           r"(?:(?:the|my|your|our|their|a) )?(?:white |black )?(?:pieces?|knights?|bishops?|pawns?|queens?|rooks?|king)) "
+                           r"(?:earlier|sooner) (?:if|when|once)\b", re.I)
 PHASE_LIMIT = re.compile(r"\b(?:(?:through|as far as|(?:stop|halt|pause|quit|end) (?:at|before|after)) (?:(?:(?:you|we|i|it) )?(?:reach|get to|come to|are at|arrive at) )?|to )(?:the |this )?(?:very )?(?:(?:start|beginning|middle) of\b|end of\b(?! (?:the |this |my |our )?(?:chess )?(?:game|match)(?=$|[.!?,;:]| (?:and|but|then|please|for me|as|against|with|on|in)\b)))", re.I)
-HAND_BACK = re.compile(r"\b(?:and|then|but) (?:please |just )?(?:stop|pause|halt|quit)\b|\b(?:i(?:['’]ll| will) (?:then )?(?:take over|play|finish|continue)(?! (?:the )?next (?:chess )?(?:game|match)\b)|hand (?:it|control) back)\b", re.I)
+HAND_BACK = re.compile(r"\b(?:and|then|but) (?:please |just )?(?:stop|pause|halt|quit)\b|\b(?:stop|pause|halt|quit) (?:when|once|after|at|on)\b|"
+                       r"\b(?:opening only|" + TAKE_OVER + r")\b|"
+                       r"\b(?:i(?:['’]ll| will) (?:then )?(?:take over|play|finish|continue)(?! (?:the )?next (?:chess )?(?:game|match)\b)|" + GIVE_BACK + r")\b", re.I)
 TACTIC = re.compile(r"\b(?:castle|promote|capture|develop|sacrifice|exchange|trade|(?:pawn|knight|bishop|rook|queen|king)s?|[a-h][1-8])(?: (?!(?:and|then|but|stop|pause|until|only)\b)[\w-]+){0,4} only (?:on|at|before|after) " + ENDPOINT, re.I)
 CARRY_OUT = re.compile(r"\b(?:and|then) (?:play(?! it safe\b)|make|do) (?:it|that|those|them)\b", re.I)
 NOT_A_LIMIT = re.compile(r"\b(?:don't|do not|never) stop (?:after|on|at) (?:just |only )?" + ENDPOINT, re.I)
@@ -76,8 +91,10 @@ ONE = re.compile(r"\b" + MOVE_COUNT + r"|"
                  r"\b(?:seconds?|minutes?|hours?|puzzles?|lessons?|"
                  r"how|why|help|teach|explain|type|write|say|tell me|what|could i|can i|should i|search|find)\b", re.I)
 WIN = re.compile(r"\b(?:(?:you|white|black|i) (?:have |has )?(?:won|wins?)|victory|checkmate|(?:your )?opponent resign(?:ed|s))\b|(?<![\d-])(?:1-0|0-1)(?![\d-])", re.I)
-OVER = re.compile(r"\b(?:you (?:lost|lose)|defeat|stalemate|game over|game drawn|drawn? by (?:stalemate|(?:threefold |fivefold )?repetition|"
-                  r"insufficient material|agreement|(?:the )?(?:50|75|fifty|seventy[- ]five)[- ]moves?(?: rule)?)|it(?:'s| is) a draw|1/2-1/2)\b", re.I)
+DRAW_REASON = (r"(?:stalemate|(?:threefold |fivefold )?repetition|insufficient material|agreement|"
+               r"(?:the )?(?:50|75|fifty|seventy[- ]five)[- ]moves?(?: rule)?)")
+OVER = re.compile(r"\b(?:you (?:lost|lose)|defeat|stalemate|game over|game drawn|drawn? by " + DRAW_REASON +
+                  r"|it(?:'s| is) a draw|1/2-1/2)\b", re.I)
 PREDICTION = re.compile(r"\b(?:if|unless|not|no|never|nearly|almost|can|may|might|would|could|possible|avoid|threat|"
                         r"previous|last game|puzzle|practice|learn|find|forecast|chances?|statistics|analysis|how to)\b|"
                         r"\b(?:checkmate|wins?|victory|mate) in (?:\d+|one|two|three|four|five)\b|[?%]", re.I)
@@ -431,12 +448,9 @@ class Watch:
 def chess(goal, window, talk):
     """A whole game, including 'win the game' after the owner named chess."""
     # "Say" in the owner's stop condition is not a request to dictate.
-    command = UNTIL.sub(" ", order(goal))
-    request = MATCH.search(command)
-    if not request and (request := WIN_OR_DRAW.match(command)):
-        if not re.fullmatch(r"(?: (?:this |the |a |our |my )?(?:(?:chess |lichess )?(?:game|match)|chess|lichess))?[.!]?", command[request.end():].rstrip(), re.I):
-            return False
-    if not request or LITERAL.search(command, 0, request.end()):
+    command = UNTIL.sub(" ", game_request(goal))
+    request = MATCH.search(command) or WIN_OR_DRAW.fullmatch(command)
+    if not request or LITERAL.search(command, 0, request.end()) or COACHING.search(command):
         return False
     # “Don't stop after three moves” is not a three-move limit. Keep any
     # other bounds in that request, including a later explicit stopping point.
@@ -450,7 +464,7 @@ def chess(goal, window, talk):
     # Keep an explicit handoff even if the same sentence contains advice.
     limit = handoff if execute else STRATEGY.sub(" ", handoff)
     limits = TACTIC_CONDITION.sub(r"\1 ", command)
-    if RESTRICT_MOVES.search(command) or CONDITION.search(limits) or EARLY_END.search(limits):
+    if RESTRICT_MOVES.search(command) or EARLIER.search(TACTIC_TIMING.sub(" ", command)) or CONDITION.search(limits) or EARLY_END.search(limits):
         return False
     if PHASE_LIMIT.search(handoff) or HAND_BACK.search(handoff) or PART.search(OPENING_STYLE.sub(" ", OPENING_ADVICE.sub(r"\1", limit))):
         return False
@@ -466,12 +480,17 @@ def chess(goal, window, talk):
 
 
 SQUARE = re.compile(r"\b[a-h][1-8]\b", re.I)
-SIDE = re.compile(r"\b(?:you(?:['’]re| are| play)(?: playing)?(?: as)?|(?:chess|lichess|game|match|play|win)(?: for me)?(?: playing)? as) (white|black)\b", re.I)
+DRAW_CHOICE = r"(?:win or (?:draw|tie)(?: by (?P<reason>" + DRAW_REASON + r"))?|(?:draw|tie) or win)"
+SIDE = re.compile(r"\b(?:you(?:['’]re| are| play)(?: playing)?(?: as)?|(?:chess|lichess|game|match|play|win|" +
+                  DRAW_CHOICE + r")(?: for me)?(?: playing)? as) (?P<side>white|black)\b", re.I)
 SPEAKER = re.compile(r"(?:\bi(?:['’]m| am| play)(?: playing)?(?: as)?|(?:^|[,;] )playing as) (white|black)\b", re.I)
-OPPOSING = re.compile(r"\b(?:against|versus|vs\.?) (?:me|us)\b", re.I)
+OPPOSING = re.compile(r"\b(?:against|versus|vs\.?|(?:play|playing|chess|lichess|game|match|as white|as black) with) (?:me|us)\b", re.I)
+ASSIGNED = re.compile(r"\bi(?:'m| am) (white|black),? (?:and )?you(?:'re| are) (?!\1\b)(?:white|black)\b", re.I)
 WIN_OR_DRAW = re.compile(r"^(?:(?:please|now|can you|could you|would you|will you|i want you to) )*"
-                         r"(?:(?:play|finish|continue|keep playing) (?:(?!(?:no|not|never|don['’]t|win|draw|let)\b)[\w'’-]+ ){0,18}"
-                         r"(?:and |to |until (?:we |you |i )?))?(?:win or (?:draw|tie)|(?:draw|tie) or win)\b", re.I)
+                         r"(?:(?:play|finish|continue|keep playing) (?:(?!(?:no|not|never|don['’]t|win|draw|let)\b)[\w'’-]+,? ){0,18}"
+                         r"(?:and |to |(?:until|till) (?:we |you |i )?))?" + DRAW_CHOICE +
+                         r"(?: (?:this |the |a |our |my )?(?:(?:chess |lichess )?(?:game|match)|chess|lichess))?"
+                         r"(?: (?:playing )?as (?:white|black))?[.!?]?", re.I)
 
 
 def playing_side(goal, talk):
@@ -481,8 +500,8 @@ def playing_side(goal, talk):
         line = order(text).lower()
         if re.search(r"\b(?:white|black) or (?:as )?(?:white|black)\b", line):
             return None
-        sides = set(SIDE.findall(line))
-        against = OPPOSING.search(line)
+        sides = {match["side"] for match in SIDE.finditer(line)}
+        against = OPPOSING.search(line) or ASSIGNED.search(line)
         if not against:
             sides.update(SPEAKER.findall(line))
         if sides or against:
@@ -550,6 +569,8 @@ def outcome(text):
     match = OVER.search(text)
     if not match or match.group().casefold() == "game over":
         match = WIN.search(text) or match
+    if match and match.group().casefold() == "checkmate" and FINISH.fullmatch(text):
+        match = WIN.search(text, match.end()) or match         # "Checkmate. Black won" names the winner too.
     if match and match.group().casefold() in ("it is a draw", "it's a draw", "game drawn", "game over"):
         match = OVER.search(text, match.start() + 1) or match
     return match.group() if match else ""
@@ -610,6 +631,33 @@ def result(ending, window=None, earlier=frozenset()):
 
 # Use the recorded move number, not a clock or a move suggested in prose.
 SAN = r"(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?[!?]{0,2}"
+# Only a trailing recap and a separate opening choice are advice. Never
+# shorten the goal sent to the planner or strip a limit attached to either.
+FOLLOW_UP = r"(?:[.!?;,] (?:and then |then |and )?| (?:and then |then |and ))"
+COACHING = re.compile(r"\b(?:as (?:my |our |a |the )?(?:chess )?(?:coach|teacher|tutor|mentor)|(?:coach|tutor|mentor) (?:me|us)|show me (?:the |a |your |our )?best moves?)\b", re.I)
+NO_COACHING = re.compile(r"\b(?:don't|do not|never) (?:coach|tutor|mentor) (?:me|us)\b", re.I)
+RECAP = re.compile(FOLLOW_UP + r"(?:explain|show me|describe) (?:the |your |our )?(?:best|winning|last|final) moves?[.!?]?$", re.I)
+REPORT = re.compile(FOLLOW_UP + r"(?:please )?(?:(?:tell|show) me who (?:has )?won|(?:(?:tell|show) me|report) (?:the )?(?:final )?(?:result|winner|score))[.!?]?$", re.I)
+# Only two terminal outcomes may share this suffix. Never absorb another
+# deadline, handoff or a request to start a second game.
+RESULT_ORDER = re.compile(r"\b((?:until|till|when|once|after) (?:i|we|you) (?:win|lose|draw) or (?:win|lose|draw)),? "
+                          r"whichever (?:comes |happens |is )?(?:first|earlier|sooner)(?=[.!?]?$)", re.I)
+OPEN_WITH = re.compile(FOLLOW_UP + rf"(?:please )?(?:open|start|begin)(?: the game)? with (?:{SAN}|[a-h][1-8][- ]?[a-h][1-8])[.!?]?$", re.I)
+
+
+def game_request(goal):
+    line = NO_COACHING.sub(" ", order(goal))
+    # "The next one" could be a move unless this is explicitly a full game.
+    if re.search(r"\b(?:full|whole|entire) (?:chess )?(?:game|match)\b", line, re.I) and not re.search(r"\b(?:moves?|turns?)\b", line, re.I):
+        line = re.sub(r"\bi(?:'ll| will) play the next one\b", "I will play the next game", line, flags=re.I)
+    request = RECAP.sub("", REPORT.sub("", line))
+    # "Show me the best move" can ask for coaching right now. Only treat
+    # it as a recap when the owner also named a whole game or its outcome.
+    if COACHING.search(line) and not re.search(r"\b(?:full|whole|entire|finish|win|draw|checkmate|stalemate|ends|over)\b", request, re.I):
+        return line
+    return RESULT_ORDER.sub(r"\1", OPEN_WITH.sub("", request))
+
+
 PAIR = re.compile(rf"(\d{{1,4}})\.(\.\.)? *{SAN}(?: +({SAN}))?")
 HISTORY = re.compile(rf"{PAIR.pattern}(?: +{PAIR.pattern})*")
 SQUARE_CUE = re.compile(r"(?:next|selected|target|destination|from|to)(?: square)?[: ]+([a-h][1-8])[.!]?", re.I)
@@ -666,10 +714,44 @@ def table_ply(window):
     return best
 
 
+def match(goal, window, talk):
+    if chess(goal, window, talk):
+        line = order(goal)
+        return Match(window, bool(RECAP.search(line) or REPORT.search(line)))
+    return None
+
+
+def positioned_lines(window):
+    """Only visible text controls can tie a line to the live board."""
+    from proof import signs
+    for row in getattr(window, "body", None) or ():
+        if row.get("is_password") or row.get("role") not in ("Text", "StatusBar", "ProgressBar") or not row.get("at"):
+            continue
+        left, top, right, bottom = row["at"]
+        if right <= left or bottom <= top:
+            continue
+        for field in ("label", "value"):
+            for text in str(row.get(field) or "").splitlines():
+                yield " ".join(signs(text).split()), ((left + right) / 2, (top + bottom) / 2)
+
+
+def nearby(a, b):
+    return abs(a[0] - b[0]) <= 150 and abs(a[1] - b[1]) <= 75
+
+
+def board_positions(window):
+    lines = list(positioned_lines(window))
+    turns = {at for line, at in lines if OUR_TURN.search(line) or OPPONENT.fullmatch(line)}
+    return turns or {at for line, at in lines if MOVE_NUMBER.match(line) or MOVE_LIST.fullmatch(line) or ply(line)}
+
+
 class Match:
     """Only evidence from this board can renew chess beyond normal patience."""
-    def __init__(self, window):
+    def __init__(self, window, recap=False):
         self.where, self.played = target(window), False
+        self.recap = recap
+        self.mate = ""
+        self.positions = board_positions(window) if recap else None
         lines = board_text(window)
         self.earlier = decisions(lines)
         self.high, self.ply, self.ours, self.theirs, self.cues = self.status(lines)
@@ -695,12 +777,63 @@ class Match:
             return ""
         return result(ending, window, self.earlier)
 
+    def terminal(self, window, acted):
+        """For a recap, stop locally at a new full result line. None means
+        still playing. An ambiguous result stops play without a claim."""
+        if not window or self.where != target(window):
+            return None
+        self.played |= acted
+        lines = board_text(window)
+        visible = decisions(lines)
+        fresh = visible - self.earlier
+        if not self.played or any(OUR_TURN.search(line) or OPPONENT.fullmatch(line) for line in lines):
+            self.earlier.update(visible)
+            return None
+        if not fresh:
+            return None
+        if len(fresh) > 1:
+            fresh.discard("game over")
+        if not self.bound or conflicting(visible) or len(fresh) != 1:
+            return ""
+        score = next(line for line in lines if line.casefold().rstrip(".!") in fresh)
+        if self.positions and not any(nearby(at, prev) for line, at in positioned_lines(window)
+                                      if line == score for prev in self.positions):
+            return ""
+        return score
+
+    def mating_move(self, window, score):
+        """Only quote a new, adjacent, numbered checkmate on the same board.
+        A second move list, a picture or an old sidebar cannot supply it."""
+        if not self.ply or getattr(window, "partial", False):
+            return None
+        n = self.ply + 1
+        color, points = ("white", "1-0") if n % 2 else ("black", "0-1")
+        if not re.fullmatch(rf"(?:checkmate|{points}|{color} (?:has )?(?:won|wins?)(?: by checkmate)?)[.!]?", score, re.I):
+            return None
+        if sum(ply(line) >= n for line in board_text(window)) != 1 or table_ply(window) >= n:
+            return None
+        marks, moves = [], []
+        for text, at in positioned_lines(window):
+            if text == score:
+                marks.append(at)
+            if text.endswith("#") and text.count("#") == 1 and ply(text) == n:
+                pair = PAIR.fullmatch(text)
+                if pair and not (pair[2] and pair[3]):
+                    moves.append((text.rsplit(".", 1)[-1].split()[-1], at))
+        if len(marks) == len(moves) == 1:
+            move, at = moves[0]
+            if nearby(marks[0], at):
+                return f"{(n + 1) // 2}{'.' if n % 2 else '...'}{move}", at
+        return None
+
     def advance(self, window, acted, changed):
         if self.where != target(window):
             if not self.bound:        # the owner can ask to open the game first
-                self.__init__(window)
+                self.__init__(window, self.recap)
             return False
         self.played |= acted
+        if self.recap and not self.positions:
+            self.positions = board_positions(window)
         number, count, ours, theirs, cues = self.status(board_text(window))
         count = max(count, table_ply(window))
         handoff = self.ours and not self.theirs and theirs and not ours
@@ -717,24 +850,44 @@ class Match:
         return advanced
 
 
-def ending(outcome, goal, talk):
+def ending(outcome, goal, talk, mate=""):
+    status, saw = score_result(outcome, goal, talk)
+    if status == "done" and RECAP.search(order(goal)):
+        if mate:
+            saw += f" The board marks {mate} as checkmate. The king was in check with no legal escape. I can't rank my moves from that alone."
+        else:
+            if "stalemate" in outcome.casefold():
+                saw += " The player to move had no legal move and wasn't in check."
+            saw += " I couldn't verify the final move or rank my moves from the result alone."
+    return status, saw
+
+
+def score_result(outcome, goal, talk):
     """A final score shows who won. Only call it a requested win when
     the winner is known to be the owner's side."""
     if not outcome:
         return "unverified", "I can't see how that game ended."
     saw = "The board shows " + outcome.rstrip(".") + "."
+    if REPORT.search(order(goal)):
+        if outcome.casefold() in ("game over", "checkmate"):
+            return "unverified", saw + " I can't tell who won."
+        if outcome in ("1-0", "0-1"):
+            saw = ("White" if outcome == "1-0" else "Black") + " won " + outcome + "."
     if "stalemate" in outcome.casefold():
         saw = "The game ended in a draw by stalemate."
     elif re.match(r"(?i)drawn? by ", outcome):
         saw = "The game ended in a draw by " + outcome.split(" ", 2)[-1] + "."
-    request = order(goal)
-    either = WIN_OR_DRAW.match(request)
+    request = game_request(goal)
+    either = WIN_OR_DRAW.fullmatch(request)
     if not either and not re.search(r"\bwin\b(?! or lose\b)", request, re.I):
         return "done", saw
     if OVER.search(outcome):
         if outcome.lower() == "game over":
             return "unverified", saw
         drawn = "draw" in outcome.lower() or outcome.lower() in ("stalemate", "1/2-1/2")
+        if drawn and either and either["reason"]:
+            reason = re.sub(r"^drawn? by ", "", outcome.lower())
+            drawn = reason == either["reason"].lower()
         return ("done" if drawn and either else "fail"), saw
     winner = outcome.lower().split()[0]
     if winner in ("you", "i", "victory", "opponent", "your"):

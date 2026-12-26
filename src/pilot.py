@@ -2784,7 +2784,7 @@ class TerpPilot:
         progress = horizon.Progress(self.window) if local else None
         if turns is LOCAL_TURNS:
             turns = horizon.PATIENCE
-        game = horizon.Match(self.window) if progress and horizon.chess(goal, self.window, talk) else None
+        game = horizon.match(goal, self.window, talk) if progress else None
         done_already = lambda: (f"\nThis part of it was done just now, do only the rest: {json.dumps(already, ensure_ascii=False)}" if already else "") + (
             begun.news(near, odd) if near or odd else "") + (
             f"\nThis was just pressed for it or filled in, because that worked last time, but it did not get there: {json.dumps(self.ahead, ensure_ascii=False)}. Go on from what the window shows now." if self.ahead else "") + (
@@ -2869,7 +2869,7 @@ class TerpPilot:
                 status, say = "stopped", ""
                 extra.pop("proof", None)
             elif game and status == "done":
-                status, say = horizon.ending(game.result(extra, self.window), goal, talk)
+                status, say = horizon.ending(game.result(extra, self.window), goal, talk, game.mate)
             if status == "stopped":
                 self.drop()
             self.open = status == "ask"
@@ -2891,6 +2891,31 @@ class TerpPilot:
                 status, say = ("ask" if back.endswith("?") else "answer") if status == "done" and not ok else status, back if all(s["do"] == "undo" for s in self.steps) else f"{back} {say}"
             return dict(status=status, say=say, steps=self.steps, calls=calls, repairs=repairs,
                         first_action_ms=self.first, total_ms=round(1000 * total), focus_ms=round(self.focus_ms), **extra)
+
+        def board_ending(queued=False):
+            # A recap needs no further action or call. Recheck a result on
+            # this board even if another click was already in the answer.
+            if not self.window or left_target():
+                return finish("stopped", "")
+            try:
+                if queued:
+                    self.check()
+                    self.window.read()
+                score = game.terminal(self.window, len(self.steps) > had)
+                if score is None:
+                    return None
+                mate = game.mating_move(self.window, score) if score else None
+                self.check()
+                self.window.read()
+                if not score or game.terminal(self.window, False) != score:
+                    return finish("unverified", "I couldn't confirm a single result on this board.")
+                if mate and game.mating_move(self.window, score) == mate:
+                    game.mate = mate[0]
+                return finish("done", "", proof=[dict(shows=score)])
+            except Halt:
+                return finish("stopped", "")
+            except Stop:
+                return finish("unverified", "I couldn't read the final position.")
 
         ran = lambda: progress.history(self.steps, self.written) if progress else "\n".join(self.written({k: v for k, v in s.items() if k != "ms"}) for s in self.steps)
 
@@ -3003,6 +3028,11 @@ class TerpPilot:
                     continue
                 try:
                     step = proper(item)
+                    if game and game.recap and len(self.steps) > had and step.get("do") != "look":
+                        if final := board_ending(queued=True):
+                            if final["status"] != "stopped":
+                                self.drop()
+                            return final
                     if game and step.get("do") == "think":
                         # A handoff to the answer model would end the job as
                         # commentary. Re-read the board before the next move.
@@ -3157,7 +3187,7 @@ class TerpPilot:
                 now = points() + "\n" + now
                 prompt = ("Now he said it. Goal: " if new else "The goal was misheard, and nothing was done for it yet. The goal is really: ") + f"{json.dumps(goal, ensure_ascii=False)}{advice()}{done_already()}{said if new else ''}{now}"
                 if progress:
-                    game = horizon.Match(self.window) if horizon.chess(goal, self.window, talk) else None
+                    game = horizon.match(goal, self.window, talk)
                     prompt += progress.remind(goal, game, deeds=self.deeds) if mode or game else ""
                 continue
             if broke:                       # a new brain knows nothing of this goal: it is told all of it, and what is done already
@@ -3184,7 +3214,7 @@ class TerpPilot:
                 mode = watch_mode(goal)
                 if mode == "sessions":
                     self.window = None
-                game = horizon.Match(self.window) if progress and horizon.chess(goal, self.window, talk) else None
+                game = horizon.match(goal, self.window, talk) if progress else None
                 tries.clear()               # those were about the first half of it
                 self.spoken, self.goal = "" if self.guest else spoken, goal
                 manual += "" if self.guest or not desktop else ahead()
@@ -3417,6 +3447,8 @@ class TerpPilot:
                         return finish("stopped", "")
                 else:
                     view = look()
+                if game and game.recap and (final := board_ending()):
+                    return final
             except Stop as e:
                 if not desktop:
                     raise
