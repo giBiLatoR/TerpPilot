@@ -740,7 +740,7 @@ def wrote(me, window, row, id, was, ours, way="set"):
     def value(at, now):                 # a drop-down, a slider, a number: it may have rounded what it was given
         have, new, old = (flat(x).casefold() for x in (full(window, now), getattr(deed.ours, "text", deed.ours), before))
         try:
-            mine = abs(float(have) - float(new)) <= abs(float(have) - float(old)) / 4
+            mine = have == new if now["role"] == "DataItem" else abs(float(have) - float(new)) <= abs(float(have) - float(old)) / 4
         except ValueError:
             mine = have == new
         if have == old:
