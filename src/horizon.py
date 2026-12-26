@@ -198,12 +198,15 @@ class SessionRead(dict):
     """Keep the exact observation alongside this call, even on a worker
     thread. No titles, messages or private data in the step or its receipt."""
     seen = None
+    incomplete = partial = frozenset()
 
     def observe(self, got):
-        self.seen = {a["app"]: session_rows(a) for a in got if a.get("ok")}
+        self.partial = frozenset(a["app"] for a in got if a.get("partial"))
+        self.incomplete = self.partial.union(a["app"] for a in got if not a.get("ok"))
+        self.seen = {a["app"]: session_rows(a) for a in got if a.get("ok") and not a.get("partial")}
 
 
-def sessions(part, previous=None, live=None, pending=None, *, force_poll=False):
+def sessions(part, previous=None, live=None, pending=None, *, incomplete=None, force_poll=False):
     """Ignore heartbeats, ordering, typing and elapsed times. A new request
     waiting for him in the same conversation is a new event. An unavailable
     app has no news. Never treat its cached replies as new work."""
@@ -211,7 +214,7 @@ def sessions(part, previous=None, live=None, pending=None, *, force_poll=False):
     if known and hasattr(part, "session_cache"):
         known = part.session_cache()
     reachable = {a["app"] for a in known if a.get("ok")}
-    if reachable and (not pending or reachable.issuperset(pending)):
+    if reachable and not any(a.get("partial") for a in known) and (not pending or reachable.issuperset(pending)):
         # A newer list can supersede a late read, but an unrelated app
         # answering successfully must not hide the one we're waiting for.
         if pending:
@@ -221,6 +224,10 @@ def sessions(part, previous=None, live=None, pending=None, *, force_poll=False):
         got = part.poll_sessions(pending, wait=2)
     else:
         got = part.look(wait=2)
+    partial = {a["app"] for a in got if a.get("ok") and a.get("partial")}
+    if incomplete is not None:
+        incomplete.clear()
+        incomplete.update(partial)
     seen, missing = {}, set()
     for a in got:
         name = a["app"]
@@ -228,13 +235,19 @@ def sessions(part, previous=None, live=None, pending=None, *, force_poll=False):
             if previous and name in previous:
                 raise LookupError("an agent app became private")
             continue
-        if a.get("ok"):
+        if name in partial:
+            # A later panel refresh may have superseded a deeper poll.
+            # Keep the last complete baseline. Losing a row this way and
+            # seeing it again later is not a new approval request.
+            if previous and name in previous:
+                missing.add(name)
+        elif a.get("ok"):
             seen[name] = session_rows(a)
         elif previous and name in previous:
             if re.search(r"(?i)\b(?:sign in|log in|permission denied|unauthorized|forbidden|credentials|disabled)\b", a.get("why") or ""):
                 raise LookupError("an agent app needs attention")
             missing.add(name)
-    if not seen:
+    if not seen and not partial:
         if missing or pending:
             raise ConnectionError("no reply from the agent apps yet")
         raise LookupError("no agent apps are reachable")
@@ -305,6 +318,8 @@ class Watch:
             raise LookupError("the watched target changed")
         self.candidate = None
         self.live, self.due, self.retry = set(), set(), set()
+        self.partial = set(getattr(s.terppilot, "session_partial", ())) if self.agents else set()
+        self.incomplete = set(getattr(s.terppilot, "session_incomplete", ())) if self.agents else set()
         self.pending_reads = previous.pending_reads.copy() if previous and self.agents else {}
         first = getattr(s.terppilot, "first_sessions", None)
         if not previous and not first:
@@ -365,15 +380,19 @@ class Watch:
             return "Watching your sessions while I wait for the planner"
         need = sum(state == "needs_you" for name in self.live for _, state, _ in self.last.get(name, ()))
         waiting = f". {need} waiting for you" if need else ""
-        missing = ". Waiting for an app to reconnect" if self.last.keys() - self.live or self.pending_reads else ""
-        return "Watching your sessions" + waiting + missing
+        missing = ". Waiting for an app to reconnect" if (self.last.keys() | self.incomplete) - self.live - self.partial or self.pending_reads else ""
+        coverage = ". I could only check some sessions" if self.partial else ""
+        return "Watching your sessions" + waiting + coverage + missing
 
     def seen(self, s, first=False, *, force_poll=False):
         if self.agents:
             if s.host.addons.get("agents") is not self.agents:
                 raise LookupError("the agent connection changed")
             self.live.clear()
-            return sessions(self.agents, None if first else self.last, self.live, self.pending_reads, force_poll=force_poll)
+            rows = sessions(self.agents, None if first else self.last, self.live, self.pending_reads,
+                            incomplete=self.partial, force_poll=force_poll)
+            self.incomplete = self.partial | (rows.keys() - self.live)
+            return rows
         if not first:
             window = s.desktop.known(self.where[0])
             if window is None or window.at.get("pid") != self.where[1]:

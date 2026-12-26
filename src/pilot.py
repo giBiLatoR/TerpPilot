@@ -2364,6 +2364,7 @@ class TerpPilot:
                 read = horizon.SessionRead(step)
                 back = call(read, window)
                 if read.seen is not None:
+                    self.session_incomplete, self.session_partial = read.incomplete, read.partial
                     self.session_live = set(read.seen)
                     if self.session_reads is None:
                         self.session_reads = set()
@@ -2616,6 +2617,8 @@ class TerpPilot:
         local = turns is LOCAL_TURNS and not self.guest
         self.first_sessions = self.session_reads = self.session_report = self.session_live = None
         self.session_action = False
+        self.session_incomplete = getattr(returning, "incomplete", frozenset())
+        self.session_partial = getattr(returning, "partial", frozenset())
 
         def watch_mode(text):
             # The final words can turn an empty look-ahead or a partial
@@ -3057,6 +3060,9 @@ class TerpPilot:
                         continue
                     if mode and (reason := horizon.remit(mode, goal, step)):
                         raise Hint(reason)
+                    if (mode == "sessions" and self.session_incomplete and step.get("do") == "agent"
+                            and step.get("act") in ("send", "ask", "check")):
+                        raise Hint("Some sessions could not be checked. Read status again before choosing a target, or keep watching.")
                     barred = self.guest and step.get("do") not in ("look", "done", "ask", "fail", "answer", "more") and self.guest.barred(step)
                     if barred:
                         trouble = barred

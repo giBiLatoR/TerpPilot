@@ -151,6 +151,56 @@ def thread_coverage():
         watch = hub.list(limit=1, only=["t3"], pending=pending)[0]
         check("a larger search cannot widen a pending watch", len(search["rows"]) == 2 and not search.get("partial")
               and [r["id"] for r in watch["rows"]] == ["a"] and watch.get("partial") and not pending)
+        t3._shell = lambda: shell
+        shell["threads"] = [dict(id=str(i), createdAt=1700000000 - i) for i in range(81)]
+        shell["threads"][-1]["pendingRuntimeRequest"] = dict(id="approve", blocking=True)
+        panel = hub.list(limit=80, only=["t3"])[0]
+        full = hub.list(limit=500, only=["t3"])[0]
+        check("the short T3 list discloses a cut even when a pending request changes no timestamp",
+              panel.get("partial") and len(panel["rows"]) == 80 and not any(r["state"] == NEEDS_YOU for r in panel["rows"]))
+        check("the same T3 shell includes a blocker on thread 81 in a deeper read",
+              full["ok"] and not full.get("partial") and [r["id"] for r in full["rows"] if r["state"] == NEEDS_YOU] == ["80"])
+    finally:
+        hub.close()
+
+
+def claude_registry():
+    """A live process with an unreadable record can hide a second matching title."""
+    from io import StringIO
+    from unittest.mock import patch
+    import agent_connect.adapters.claude as C
+    ad = C.ClaudeAdapter()
+    ad._records = lambda: {}
+    hub = Hub(dict(claude=ad))
+    live = {1, 2}
+    files = {"1.json": '{"sessionId":"a","name":"Other","status":"busy"}', "2.json": '{"sessionId":"b",'}
+    def read(path, **kwargs):
+        data = files[os.path.basename(path)]
+        if data is None:
+            raise PermissionError
+        return StringIO(data)
+    fake = SimpleNamespace(path=os.path, listdir=lambda folder: list(files))
+    try:
+        with patch.object(C, "os", fake), patch.object(C, "_sessions_dir", lambda: "fake"), \
+                patch.object(C, "_live_claude_pids", lambda pids: live.intersection(pids)), patch.object(C, "open", read, create=True):
+            for bad in ('{"sessionId":"b",', '[]', '{}', '{"sessionId":7}', None):
+                files["2.json"] = bad
+                reply = hub.list(limit=500)[0]
+                check("a bad live record leaves readable Claude rows visible but incomplete",
+                      reply["ok"] and reply.get("partial") and [r["id"] for r in reply["rows"]] == ["a"])
+            live.remove(2)
+            reply = hub.list(limit=500)[0]
+            check("a dead PID's file cannot block targeting", reply["ok"] and not reply.get("partial") and len(reply["rows"]) == 1)
+            live.add(2)
+            files["2.json"] = '{"sessionId":"b","name":"Fix login bug","status":"busy"}'
+            reply = hub.list(limit=500)[0]
+            check("a repaired registry is complete on the next read", reply["ok"] and not reply.get("partial")
+                  and {r["id"] for r in reply["rows"]} == {"a", "b"})
+            with patch.object(fake, "listdir", side_effect=PermissionError):
+                check("an inaccessible Claude registry is not an empty app", not hub.list()[0]["ok"])
+            with patch.object(fake, "listdir", side_effect=FileNotFoundError):
+                reply = hub.list()[0]
+                check("an absent registry still means no local sessions", reply["ok"] and not reply["rows"] and not reply.get("partial"))
     finally:
         hub.close()
 
@@ -674,5 +724,5 @@ def last_hour():
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server); PORT = server.server_address[1]; threading.Thread(target=server.serve_forever, daemon=True).start(); home(PORT)
-    thread_coverage(); codex_pages(); watch_access(); watch_requests(); watch_simultaneous(); connection(); places(); there(); stands(); sends(); meanwhile(); by_name(); last_hour(); whole_titles()
+    thread_coverage(); claude_registry(); codex_pages(); watch_access(); watch_requests(); watch_simultaneous(); connection(); places(); there(); stands(); sends(); meanwhile(); by_name(); last_hour(); whole_titles()
     print("t3: " + (f"{len(BAD)} bad: {BAD}" if BAD else "all good") + f", after {time.time() - START:.0f} s"); sys.stdout.flush(); os._exit(bool(BAD))
