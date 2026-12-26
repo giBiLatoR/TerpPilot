@@ -64,7 +64,7 @@ THREAD = re.compile(rf"(?:(?:the|that|my) )?(?:(?:{CHAT}|agent) (?:for|of|on|wit
 SPEAKS = re.compile(rf"\b(?:{PR}|{SOME}|merge requests?)\b")
 PAGE = re.compile(r"(?i)/(?:pulls?|merge_requests|pull-?requests?)/\d")           # its address
 COUNT = r"(?:\d+|hundred|thousand|" + "|".join(w for w in words.DIGITS if w != "one") + ")"
-FIGURE = re.compile(rf"\b(?:(?:number|no|hash) one|one (?:one|oh|o)|(?:(?:one|oh|o) )*{COUNT})(?: (?:{COUNT}|(?<!\d )one|oh|o|and(?= {COUNT})))*\b")         # "the menu 2 one" is no 21
+FIGURE = re.compile(rf"\b(?:(?:number|no|hash) one|one (?:one|oh|o)|(?<!\bone )(?<!\boh )(?<!\bo )(?:(?:one|oh|o) )*{COUNT})(?: (?:{COUNT}|(?<!\d )one|oh|o|and(?= {COUNT})))*\b")         # "the menu 2 one" is no 21
 THEM = re.compile(rf"\b(?:{PR}|{SOME})\b(?: (?:numbers?|hash|no))?(?P<of>(?: (?:also|{DIGIT})\b)+)")         # with their numbers, in what listed() gives
 KNOWN = ("how", "merged", "checks", "over", "red", "clash", "review", "approved", "ready", "which", "wait", "thread", "open")
 KINDS = {"open": "open", "green": "green", "passing": "green", "approved": "approved", "running": "running", "pending": "running", "merged": "merged", "landed": "merged"}
@@ -83,7 +83,7 @@ AND = {"and", "then", "also", "plus", "but", "or", "while", "so", "next", "now",
 # Behind the first "and" or comma something new can begin, so there every word up to the pull request has to be one of these: "and fix the failing tests in PR 133", but not "then have the AI that opened PR 133 ..."
 LATER = (WORK | ABOUT | ASKING | set("comment comments test tests checks build summary reviews description title branch conflict conflicts changes change note notes commit commits code diff files docs status error errors bug bugs problem problems question questions "
          "failing failed broken new short quick last latest left rest same all any every each its my the a an some it them up out again please just still really me sure make look take run add post write push get to there not ci pipeline pipelines workflow linter types coverage changelog readme fixes updates dependencies version feedback suggestions base main everything".split())) - {"that", "which", "opened", "made", "wrote", "has"}
-TO_ME = re.compile(r"\b(?:(?:tell|let|give|show|send|ask|remind|message|notify|inform|ping|alert) me|let us)\b(?: know)?|\ba new (?:tab|window)\b")
+TO_ME = re.compile(r"\b(?:(?:tell|let|give|show|send|ask|remind|message|notify|inform|ping|alert) me|let us)\b(?: know)?|\b(?:send|give|show|read|forward|hand|pass|mail|email) (?:it|them|that|this|the \w+(?: \w+)?)(?: back)? to me\b|\ba new (?:tab|window)\b")
 TALK = re.compile(r"\b(?:tell|ask(?! for\b)|let|messag|remind|inform|notif|ping|nudg|alert|instruct|command|hand|forward|send|say(?! (?:what|how|if|whether|why|when|where)\b)|speak|talk|typ|past|whoever|whichever|whom|some(?:one|body)|guy|bot|agent|chat|thread|session|conversation|window|instance|worker|assistant|helper|other(?= (?:one )?(?:working|busy|for|with|on|handling|that|who|which|@))|tab|ai|model|person|people)(?:s|e|es|ed|ing|ies|y)?\b|"
                   r"\b(?:the|that|this) ones?\b|\bones? (?:that|who|which|with|for|on|working|handling|doing|behind|about)\b|\b(?:write|post|put|answer|reply|respond)\b(?! (?:to )?(?:(?:it|them)\b(?! (?:in|into|to)\b)|a|an|the|its|all|any|every|some|more|new|tests?|docs?|code|feedback|reviews?|comments?|results?|notes?)\b)|"
                   r"\b(?:call|order|pass) (?:(?:it|this|that|a|my)\b|on (?:to|the)\b)|(?!^)\bhave (?:the|my|that|your|@)")
@@ -110,7 +110,7 @@ def only_told(message, sent=False):
     """Is every pull request in this message plainly a part of it, and nobody it could be meant for? The words come as he said them. sent: it is a thing, as in "send the summary of PR 133 to Claude"."""
     if len(message) > 3000:
         return False
-    text = re.sub(r"\S*/(?:pulls?|merge_requests|pull-?requests?)/(\d+)\S*", r" pr \1 ", spaced(message).lower())
+    text = re.sub(r"\S*/(?:pulls?|merge_requests|pull-?requests?)/(\d+)\S*", r" pr \1 ", spaced(A_NEW.sub(r"\1 something", message)).lower())
     text = re.sub(r"\b(check|clean|pick|follow|wrap|set|bring)(ing|ed)? (?:out|up)\b|\bso (?=long|much|many|far|often|slow)", r"\1", " ".join(re.findall(r"[^\W_]+|[#,:;]", text)))
     text = re.sub(rf"^(?:know )?that (?!{DOES})", "whether ", re.sub(r"(?: ,)?(?: (?:please|now|thanks))+$", "", text))
 
@@ -120,6 +120,8 @@ def only_told(message, sent=False):
             return "@@"                         # several of them
         return "@" if not n or number(n) else "@ chat"           # "the PR 133 one"
     t = PULLS.sub(which, text).split()
+    if t and t[0] in OPENING and not {"@", "@@"} & set(t) and not WHO.match(" ".join(t)):
+        return True                             # only a new one is left out of it
     if TALK.search(TO_ME.sub(" ", " ".join(t))) or not sent and (WHO.match(" ".join(t)) or not t or t[0] not in OPENING and not (t[0] == "@" and t[1:2] and t[1] in ("is", "was", "looks", "has", "needs", "failed", "passed", "still", "can", "will", "should", "must", "isnt", "got") and t[1:3] != ["is", "to"])):
         return False
     for i, w in enumerate(t):
