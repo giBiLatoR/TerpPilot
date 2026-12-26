@@ -88,6 +88,8 @@ TELL = re.compile(r"\b(?:tell|ask|let|message|remind|answer|(?:reply|respond|wri
 FIRST = re.compile(r"(?:.*\band(?: then)? )?(?:(?:also|now|just|please|(?:can|could|would|will) you|okay|ok|hey|so),?\s+)*")          # what may stand in front of it: "open that one and please"
 PUT = re.compile(r"(?:(?:okay|ok|hey|so|and|now|please|can you|could you|would you) )*(?:send|write|post|put|paste|type|pass|forward) (?P<what>.+) (?:to|in|into) (?P<to>.+?)(?:,? (?:please|now))*[.!]?")
 NOT_NOW = re.compile(r"\b(?:if|when|once|unless|until|after|before|whether|never|not|dont)\b|n't\b")
+STOP_TASK = re.compile(r"the (?:one|agent|session|thread) (?:(?:who|that) is )?(?P<work>(?:fixing|working on) (?:the )?(?P<topic>[\w-]+(?: [\w-]+){0,11}))")
+STOP_MESSAGE = re.compile(r"(?:please )?(?:tell|ask) (?P<to>" + STOP_TASK.pattern + r") to (?:please )?stop(?: now| please)?")
 LOOSE = set("new old other others next first second third previous earlier current open closed waiting blocked stuck done finished ready working running busy active same whole right wrong left main top bottom long short big small "
             "this that these those both all every each it them him her claude codex gpt opus sonnet haiku gemini antigravity grok not or but".split())      # no name by itself: "the new thread" is hardly the one called "New logo"
 # "Start a new Opus thread in the lamp shop project with ... to ..."
@@ -663,6 +665,57 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         return out
 
     # ---- the steps --------------------------------------------------------
+    def working_on(self, topic):
+        """One live session by its title. Neither a near spelling nor recency settles a request to stop work."""
+        def terms(text):
+            return spelled(re.sub(r"(?i)\blog[ -]in\b", "login", text))
+
+        want = terms(topic)
+        if not set(want) - FILLER - LOOSE - SMALL:
+            raise pc.Trouble("Which task do you mean? Say the session title and the app.")
+        fits, working = [], False
+        for a in self.look():
+            if not a["ok"] and a["why"] != f"{APPS[a['app']]} is not open" and not self.private(a["app"]):
+                raise pc.Trouble(f"I could not check {APPS[a['app']]}. Say which app and session you mean.")
+            for row in a["rows"]:
+                title = terms(row["title"])
+                if row["status"] != "closed" and set(want) <= set(title) and title_numbers(want, title):
+                    fits.append(row)
+                    if row["state"] == WORKING and row.get("id") and any(title[i:i + len(want)] == want for i in range(len(title))):
+                        working = True
+        # Codex only checks the state of recent threads. An idle label on
+        # another matching title is not enough to disambiguate a stop.
+        if not working:
+            raise pc.Trouble("I could not match that to a working session. Say the session title and the app.")
+        if len(fits) != 1:
+            raise self.unclear(fits)
+        return fits[0]
+
+    def request_stop(self, task):
+        """Both apps accept messages. Neither confirms an interruption."""
+        turn, hub, said = self.turn, self.hub, agentlog.wish(self.host)
+        text = f"Stop {task['work']}."       # still scoped to that task if the app queues it
+
+        def target():
+            row = self.working_on(task["topic"])
+            if (self.hub is not hub or self.veiled(row) or self.off.is_set() or self.turn != turn
+                    or getattr(getattr(self.host, "terppilot", None), "halted", False)):
+                raise pc.Trouble("The session changed or you stopped me. Nothing was sent.")
+            return row
+
+        conv = target()
+        self.about_these([conv])
+        with agentlog.asking() as asked:
+            self.allow(text, conv["title"], conv["app"], his=False)
+        now = target()
+        if any(now.get(k) != conv.get(k) for k in ("app", "id", "title", "place", "extra", "_project", "by", "_pid")):
+            raise pc.Trouble("The session changed. Nothing was sent.")
+        try:
+            got = self.deliver(now, text, False, said=said, asked=asked, keep_closed=False)
+        except ConnectError as e:
+            raise pc.Trouble(f"I could not confirm delivery of the stop request: {plain(e)}") from e
+        return f"I sent a stop request. {self.name(now)} {got}. I cannot confirm the work stopped."
+
     def serve(self, step, window=None):
         act = step.get("act")
         if act == "status":
@@ -716,6 +769,10 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         text = str(step.get("text") or "").strip()
         if act == "compare" and not text:
             return self.compare(names)
+        if act == "send" and len(names) == 1 and not step.get("from") and not step.get("pack"):
+            task = STOP_TASK.fullmatch(str(names[0]).lower())
+            if task and text.lower().rstrip(".") in ("stop", "stop " + task["work"]):
+                return self.request_stop(task)
         quoted = str(step.get("pack") or "") or (self.quote(step["from"]) if step.get("from") else "")
         text = "\n\n".join(x for x in (text, quoted) if x)
         if not text:
@@ -962,12 +1019,14 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             return self.host.approve(f"Send this to {place}", many=rows)
         return self.host.approve(f'Send "{text}" to {place}', title)
 
-    def deliver(self, conv, text, answer, wait=2.5, team=None, said="", asked=(), windows=None):
+    def deliver(self, conv, text, answer, wait=2.5, team=None, said="", asked=(), windows=None, keep_closed=True):
         """Hand it over, then look in the app whether it is there. If that chat is closed, the message is kept for it. said, asked: his words and answers that led to it, for agentlog.py."""
         ad, start = self.hub[conv["app"]], time.time()
         try:
             receipt = ad.send(conv, text, sender=ME, note=ASKED if answer else NOTE, wait=False)
         except NotOpen as e:
+            if not keep_closed:
+                raise
             self.keep(conv["app"], self.name(conv), conv, text, answer)
             raise NotOpen(f"{plain(e).split('. ')[0]}. {LATER}")
         with self.lock:                         # said again to another chat of that app: then nothing is left to hand over
@@ -1946,6 +2005,8 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
 
     def quick(self, text, window=None):
         text = text.replace("'", "")
+        if (m := STOP_MESSAGE.fullmatch(text)) and not NOT_NOW.search(text) and not re.search(r"\b(?:and|or|but|then|to|except)\b", m["topic"]):
+            return dict(do="agent", act="send", to=m["to"], text=f"Stop {m['work']}.")
         if step := self.leads(text, window):
             return dict(step, do="agent")
         if SHOW.fullmatch(text):
