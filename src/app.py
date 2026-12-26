@@ -936,6 +936,8 @@ class Session:
             return
         self.state, self.desktop.eager, self.goes_on = "idle", False, kept
         self.fell = time.time()
+        if self.wake:
+            self.wake.hang_up()
         if count := getattr(self.host, "count", None):          # also when he dictates in the middle of it
             count.stop()
         p = self.pending
