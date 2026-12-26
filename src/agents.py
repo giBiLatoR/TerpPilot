@@ -411,6 +411,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     turn = 0                                    # goes up when he lets go of everything
     eyes = []                                   # pull requests he wants to hear about
     pull_turn, retry_eyes = 0, False            # a cancelled lookup cannot create another watch
+    AGAIN = .5                                  # seconds after his no in which he may already have said what should be different
     LOOKS, AWAY = 8, 20                         # seconds between two looks for a closed chat; how many misses until he is told
     WATCHES, READS, HOLDS = 30, 12, 30          # seconds between two looks who waits for him; how long he has a question to himself that is in front of him; how long one waits for him to finish
 
@@ -1585,7 +1586,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 self.sent_off(draft)
                 self.host.say(f"{done}.")
             except pc.Declined:
-                time.sleep(.5)                  # "no, shorter": he has said it already, and it is being done
+                time.sleep(self.AGAIN)          # "no, shorter": he has said it already, and it is being done
                 if mine in self.composing and not self.host.engaged:
                     self.host.say("It did not go out. Say what should be different, and I change it.")
             except (pc.Trouble, ConnectError) as e:
