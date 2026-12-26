@@ -12,6 +12,7 @@ import errno
 import heapq
 import html
 import io
+import itertools
 import json
 import os
 import re
@@ -850,6 +851,27 @@ class Files:
         self.fresh()
         with self.lock:
             return list(self.dirs.items()), bool(late or self.rest)
+
+    def filenames(self, query):
+        """A bounded look at names already in memory. No index query, disk refresh or content fallback."""
+        terms = tidy.wanted(query)
+        with self.lock:
+            folders = list(itertools.islice(self.dirs.items(), 10_000))
+            partial = len(folders) < len(self.dirs) or bool(self.dirty or self.rest) or any(not e.is_set() for e in self.ready.values())
+        hits, left, end = [], 50_000, time.perf_counter() + .25
+        for folder, rows in folders:
+            for name, ext, *_ in rows:
+                if self.stopped or self.halt:
+                    raise Trouble("Stopped looking for files.")
+                if not left or len(hits) == 5 or time.perf_counter() >= end:
+                    return hits, True
+                left -= 1
+                if ext == "folder" or name.startswith(".") or name == "Thumbs.db":
+                    continue
+                low = name.casefold()
+                if terms and all(t in low for t in terms) and words.same_numbers(query, name):
+                    hits.append(f"{name} in {os.path.basename(folder)}")
+        return hits, partial
 
     def find(self, words="", kind="", where=None, when=None, deep=False, *, names_only=False):
         """The best matches first, [(path, bytes, time)], how many there are, and the folders that were still being looked through.
@@ -2120,6 +2142,27 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
         rows = [f"{i}. {os.path.basename(p)}, {'' if os.path.isdir(p) else size(b) + ', '}{ago(t)}, in {os.path.basename(os.path.dirname(p))}" for i, (p, b, t) in enumerate(hits[:5], 1)]
         return (f"Found it: {rows[0][3:]}." if n == 1 else f"Found {n}. " + ". ".join(rows) + ".") + (f" ({how[0].upper() + how[1:]}.)" if how else "") + late
 
+    def do_filenames(self, step, window):
+        """Only the user's current request supplies the terms. The list is informational, never a file selection."""
+        job = self.host.terppilot
+        goal = getattr(job, "goal", "").strip()
+        local = reflex.local_files(goal)
+        if not local or (self.host.said or "").partition(" user:")[0].strip() != goal:
+            raise Trouble("Ask to search your computer for a filename.")
+        self.found, self.every, self.files.stopped = [], [], False
+        if getattr(job, "halted", False):
+            raise Trouble("Stopped looking for files.")
+        query, web = local
+        if web:
+            return "I kept that off the web. Ask for a local filename or make a separate web search."
+        if not tidy.wanted(query) or len(query) > 160 or len(query.split()) > 12 or len(reflex.parts(goal)) != 1:
+            return 'Give a short filename, like "search my computer for invoice 42".'
+        hits, partial = self.files.filenames(query)
+        more = " This list is incomplete." if partial else ""
+        if hits:
+            return "The file list for your usual folders shows " + ", ".join(hits) + "." + more
+        return "No matching filename in the list for your usual folders." + more + " Try fewer words or search This PC in File Explorer."
+
     def whole(self):
         """All that was found, as long as nothing else took its place."""
         return self.every if self.found and self.every[:len(self.found)] == self.found else self.found
@@ -3066,6 +3109,10 @@ More: screenshots, one app's sound, lock or restart the PC, tidy a folder, move,
 
     def quick(self, text, window):
         t = " ".join(text.split())
+        if t.startswith(("search ", "look ")):
+            raw = getattr(self.host, "hummed", "")
+            if reflex.local_files(raw if raw and reflex.plain(raw) == t else t):
+                return dict(do="sys", act="filenames")
         if not t or len(t) > 110:
             return None
         if done := self.kept["done"]:
