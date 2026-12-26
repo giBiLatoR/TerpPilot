@@ -1085,7 +1085,8 @@ def hunt(text, page, look, tabs, recent, desktop):
         return None                                 # he wants an answer, not a page of results
     if not site and tongue.code != "en" and (web := re.fullmatch(r"(?:en|por|em|na|no|sur|dans|su|in) (?:la |le |l'|el )?(?:internet|web|red|rede|rete) (.+)", what)):
         site, what = "google", web[1]               # "busca en internet un fontanero"
-    if not site and (PRIVATE.fullmatch(what) or tongue.code != "en" and THEIRS.search(what) or said.startswith("look for my ") or (at := re.match(r"(\w+(?: \w+)?) for \w", what)) and desktop is not None and desktop.has(at[1])):
+    if not site and (PRIVATE.fullmatch(what) or tongue.code != "en" and THEIRS.search(what) or said.startswith("look for my ") or desktop is not None and (
+            (at := re.match(r"(\w+(?: \w+)?) for \w", what)) and desktop.has(at[1]) or (at := re.match(r"(?:in|on|through) (\w+(?: \w+)?) for \w", what)) and desktop.has(at[1]))):
         return None                                 # that is for who can look there: "search my files for the lease", "search Discord for the address"
     if not exact and (not site and ELSE_SITE.fullmatch(what) or (not site or m[8]) and ADDRESSED.search(text)):
         return None
