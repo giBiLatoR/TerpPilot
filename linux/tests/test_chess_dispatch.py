@@ -237,3 +237,48 @@ def test_last_independent_read_must_confirm_the_report(ending):
         assert result.status == "done" and "White won" in result.on_return
     else:
         assert result.status == "unproven" and not result.on_return and "White won" not in result.say
+
+
+@pytest.mark.parametrize("change", [
+    "renumbered", "deferred", "notation", "replaced", "reused number", "missing", "different line", "duplicate",
+])
+def test_mating_move_must_survive_the_independent_reader(change):
+    cached, fresh = reader(90), reader(42)
+    cached.twin = lambda: fresh
+    for s, first in ((cached, 90), (fresh, 42)):
+        s.swap(first, label="Square f7", value="Black pawn")
+        s.swap(first + 2, label="Move 4")
+        s.swap(first + 3, label="1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6")
+
+    def finish(s, _):
+        s.swap(91, label="White won")
+        fresh.swap(43, label="White won")
+        s.swap(93, label="4. Qxf7#")
+        fresh.swap(45, label="4.Qxf7#")
+        if change == "notation":
+            fresh.swap(45, label="4. Bxf7#")
+        elif change == "replaced":
+            fresh.identities[45] = ("bus", "other moves")
+        elif change == "reused number":
+            fresh.rows[-1] = s.row(93)
+            fresh.identities[93] = ("bus", "other moves")
+        elif change == "missing":
+            del fresh.identities[45]
+        elif change == "different line":
+            fresh.swap(45, frame=Rect(80, 90, 120, 25))
+        elif change == "duplicate":
+            fresh.rows.append(row(46, "text", "4. Qxf7#", frame=fresh.row(45).frame))
+            fresh.identities[46] = ("bus", "duplicate")
+
+    cached.on_press = finish
+    p, b = pilot(cached, dict(do="click", id=90))
+    goal = "Play chess as White until checkmate. Explain your best move"
+    result = p.run(goal + (" when I return." if change == "deferred" else "."))
+    assert cached.pressed == [90] and len(b.asked) == 1 and not fresh.did and not p.wrong
+    if change in ("renumbered", "deferred"):
+        assert result.status == "done"
+        assert "4.Qxf7#" in (result.on_return if change == "deferred" else result.say)
+        if change == "deferred":
+            assert "Qxf7" not in result.say
+    else:
+        assert result.status == "unproven" and not result.on_return and "xf7" not in result.say

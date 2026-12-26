@@ -610,6 +610,12 @@ class Board:
         for r in screen.rows:
             if r.kind == "text" and not r.secret:
                 self.line(r.label or r.value, spot(r.id, r.frame))
+        # Only a single native mate can be corroborated by a picture. The
+        # independent AT-SPI reader numbers the same accessible differently.
+        self.mate_source = None
+        if len(self.mates) == 1:
+            row = self.mates[0][2].row
+            self.mate_source = screen.row_identity(row) if hasattr(screen, "row_identity") else row
         if picture:
             for item in picture.lines:
                 self.line(item[0], spot(None, item[1]))
@@ -693,7 +699,7 @@ class Match:
         self.on_return = ""
         self.aloud = True
         self._prior_ply = 0
-        self._mate: tuple[int, str, Spot] | None = None
+        self._mate: tuple[int, str, Rect | None, object] | None = None
 
     def pin(self, s: Screen) -> None:
         if self.target is None:
@@ -768,10 +774,10 @@ class Match:
         return self._turn(board) in ("theirs", "unknown") or any(
             self.local(at) and line not in self.initial for line, at in board.results)
 
-    def _finish_move(self, board: Board, result: str) -> tuple[int, str, Spot] | None:
+    def _finish_move(self, board: Board, result: str) -> tuple[int, str, Rect | None, object] | None:
         """The board can identify a mating move. It can't rank our moves or say who pressed a square."""
         mates = board.mates
-        if board.partial or len(mates) not in (1, 2):
+        if board.partial or board.mate_source is None or len(mates) not in (1, 2):
             return None
         ply, line, spot = mates[0]                 # native rows are read first. Never quote OCR alone.
         if spot.row is None or not self.local(spot) or ply <= self._prior_ply or (ply + 1) // 2 < self.number:
@@ -782,13 +788,13 @@ class Match:
             return None
         color, score = ("white", "1-0") if ply % 2 else ("black", "0-1")
         if result in ("checkmate", score) or re.fullmatch(color + r" (?:has )?(?:won|wins?)(?: by checkmate)?", result):
-            return ply, line, spot
+            return ply, line, spot.at, board.mate_source
         return None
 
     def _recap(self) -> str:
         if not self._mate:
             return "I couldn't verify which of my moves was best from this board."
-        ply, line, _ = self._mate
+        ply, line, _, _ = self._mate
         move = line.rsplit(".", 1)[-1].split()[-1]
         notation = f"{(ply + 1) // 2}{'.' if ply % 2 else '...'}{move}"
         return (f"The score marks {notation} as checkmate. The king was in check with no legal escape."
