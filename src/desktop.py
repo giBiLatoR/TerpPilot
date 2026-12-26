@@ -578,7 +578,7 @@ class Desktop:
             return min(near, key=lambda k: (len(more(k)), sum(map(len, more(k))), [-int(x) for x in k.split() if x.isdecimal()]))
         if own := next((k for k in fair if want not in SHARED and want == plain(program_of(apps[k]))), None):        # a window layout only knows the program: devenv, idea64
             return own
-        return next(iter(difflib.get_close_matches(want, [k for k in fair if k[0] == want[0]], 1, .8)), None)         # Steam is not a misheard Teams
+        return next(iter(difflib.get_close_matches(want, [k for k in fair if k[0] == want[0] and words.same_numbers(want, k)], 1, .8)), None)         # Steam is not a misheard Teams
 
     @staticmethod
     def starts(name, app, apps):

@@ -722,14 +722,14 @@ class Timers:
         with self.lock:
             rows = self.all
             text = str(what).casefold().strip()
-            hit = [t for t in rows if text == t["what"].casefold() and text not in ANY_TIMER] or [t for t in rows if re.search(rf"(?<!\w){re.escape(text)}", t["what"].casefold())] or [t for t in rows if when.called(t, " ".join(words.clean(text)))]
+            hit = [t for t in rows if text == t["what"].casefold() and text not in ANY_TIMER] or [t for t in rows if re.search(rf"(?<!\w){re.escape(text)}", t["what"].casefold()) and words.same_numbers(text, t["what"])] or [t for t in rows if when.called(t, " ".join(words.clean(text)))]
             named = set() if hit else set(words.clean(text)) - ANY_TIMER
-            hit = hit or [t for t in rows if text in t["what"].casefold()] or (rows if len(rows) == 1 and ("alarm" not in str(what).casefold() or rows[0].get("kind") == "alarm") else [])
+            hit = hit or [t for t in rows if text in t["what"].casefold() and words.same_numbers(text, t["what"])] or (rows if len(rows) == 1 and ("alarm" not in str(what).casefold() or rows[0].get("kind") == "alarm") else [])
             if len(hit) != 1 and len(long := [t for t in self.set_for(text) if t.get("kind") != "alarm" or "timer" not in text]) == 1:
                 hit, named = long, set()
             if len(hit) != 1:
                 raise Trouble("I could not tell which timer you mean" if rows else "no timer is running")
-        other = named and not named & set(words.clean(hit[0]["what"])) and not (hit[0]["what"] in ("Timer", "Reminder") and A_LENGTH.search(str(what)))
+        other = named and (not named & set(words.clean(hit[0]["what"])) or not words.same_numbers(" ".join(words.numbers(str(what))), " ".join(words.numbers(hit[0]["what"])))) and not (hit[0]["what"] in ("Timer", "Reminder") and A_LENGTH.search(str(what)))
         if (when.often(hit[0]) or other) and not sure(hit[0]):
             raise Trouble("he wants to keep it")
         if not self.drop(hit[0]):
