@@ -94,6 +94,8 @@ TELL = re.compile(r"\b(?:tell|ask|let|message|remind|answer|(?:reply|respond|wri
                   r"(?=\s+(?:to|that|about|what|how|if|whether|why|when|where|which|who|whose|for|know|is|are|does|did|do|has|have|can|could|should|will|would|it|its|not|please|now)\b|\s*[,;:.!?]|\s+'|\s*$)")
 FIRST = re.compile(r"(?:.*\band(?: then)? )?(?:(?:also|now|just|please|(?:can|could|would|will) you|okay|ok|hey|so),?\s+)*")          # what may stand in front of it: "open that one and please"
 PUT = re.compile(r"(?:(?:okay|ok|hey|so|and|now|please|can you|could you|would you) )*(?:send|write|post|put|paste|type|pass|forward) (?P<what>.+) (?:to|in|into) (?P<to>.+?)(?:,? (?:please|now))*[.!]?")
+# "The PR 133 chat", "the chat for PR 133": where something goes is named by its pull request
+BY_PULL = re.compile(rf"\b(?:{pulls.PR}|merge request)(?: (?:numbers?|no|hash))?(?: {pulls.DIGIT})* (?:{pulls.CHAT}|agents?)\b|\b(?:{pulls.CHAT}|agents?) (?:for|of|on|about|with|behind|from|that (?:has|made|opened|did|works on|is on)) (?:(?:the|that|my|this) )?(?:{pulls.PR}|merge request)\b")
 NOT_NOW = re.compile(r"\b(?:if|when|once|unless|until|after|before|whether|never|not|dont)\b|n't\b")
 LOOSE = set("new old other others next first second third previous earlier current open closed waiting blocked stuck done finished ready working running busy active same whole right wrong left main top bottom long short big small "
             "this that these those both all every each it them him her claude codex gpt opus sonnet haiku gemini antigravity grok not or but".split())      # no name by itself: "the new thread" is hardly the one called "New logo"
@@ -598,6 +600,14 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         linked = {n for r in (rows if rows is not None else [r for a in self.known for r in a["rows"]]) for n in r.get("linked") or ()}
         return "#" in str(said) or bool(pulls.PAGE.search(str(said))) or bool(pulls.SPEAKS.search(pulls.bare(said))) or bool(linked) and any(" " in x or pulls.number(x) in (None, *linked) for x in pulls.figures(said))
 
+    def by_pull(self, names, title=""):
+        """Is a chat of another app named by its pull request? By his own words first: a planner makes "the 133 chat" of "the PR 133 chat", and then it can be the one about issue 133.
+        "Tell Claude to check PR 133" and "the invoice #42 chat" are not. title: what the chat is called that was found for it."""
+        is_one = lambda x: bool(re.match(r"\s*(?:(?:the|my|that) )?#\s?\d", x.lower()) or pulls.PAGE.search(x) or pulls.titled(x, True) - {"it"} or pulls.SPEAKS.search(pulls.bare(x)) and pulls.figures(x) or BY_PULL.search(self.without(pulls.bare(x))))
+        said = f"{getattr(self.host, 'order', None) or self.host.said or ''}".lower().replace("\u2019", "'")
+        to = [m["to"] for m in TELL.finditer(said)] + [m["to"] for m in [PUT.fullmatch(said)] if m]
+        return any(map(is_one, [*map(str, names), *to])) or bool(BY_PULL.search(self.without(pulls.bare(said)))) or bool(pulls.titled(title) - {"it"}) and any(pulls.figures(n) for n in names)
+
     def called(self, p, start="", ps=()):
         """133 (Login page). With the repository where there are several."""
         tail = lambda x: x["repo"].casefold().split("/")[-1]
@@ -1051,13 +1061,12 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             raise pc.Trouble(" And: ".join(unclear))
         if act == "compare" and len(found) + len(shut) < 2:
             raise pc.Trouble("comparing takes two agents; who is the other one?")
-        by_number = any(map(self.numbered, names))      # "the thread for PR 133", in whatever app one is called that
-        asks, said, his = {}, agentlog.wish(self.host), {k: False if by_number else self.addressed(c, text, window) if c["app"] == "t3" else None for k, c in found.items()}
+        asks, said, his = {}, agentlog.wish(self.host), {k: not any(map(self.numbered, names)) and self.addressed(c, text, window) if c["app"] == "t3" else False if self.by_pull(names, c["title"]) else None for k, c in found.items()}
         self.about_these(list(found.values()))  # also if he says no: "that one" is the one he was asked about
         for k, c in found.items():
             with agentlog.asking() as asks[k]:
                 self.allow(text, c["title"], c["app"], bool(quoted), his[k])
-        asked = {n: self.allow(text, n, e.app, bool(quoted), None if e.app != "t3" and not by_number else False) for n, e in shut.items()}
+        asked = {n: self.allow(text, n, e.app, bool(quoted), False if e.app == "t3" or self.by_pull([n]) else None) for n, e in shut.items()}
         had = self.partly[1] if self.partly and self.partly[0] == text and time.time() - self.partly[2] < 60 else set()
         self.partly = None
         names = {k: self.name(c) for k, c in found.items() if k not in had}
@@ -2042,7 +2051,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                         conv = got["ok"] and (next((r for r in got["rows"] if r["id"] == k["id"]), None) if k["id"] else self.find(k["name"], reach=True))
                         if not conv or conv["status"] == "closed" or not waiting() or self.veiled(conv):
                             continue
-                        ask = k.get("ask") or time.time() - k["at"] > FRESH      # hours later he may not want it any more
+                        ask = k.get("ask") or time.time() - k["at"] > FRESH or not k["id"] and conv["app"] != "t3" and bool(pulls.titled(conv["title"]) - {"it"}) and bool(pulls.figures(k["name"]))      # hours later he may not want it any more, and "the 133 one" can be the one for PR 133
                         if ask and not getattr(self.host, "live", True) and not (silent.on and native.untouched() < 60):
                             continue            # nobody there to say yes: it waits for the next call, or where there are none until he is at the PC
                         if ask:
