@@ -989,6 +989,7 @@ class Session:
         self.saying = ""                                        # what the voice is saying, or said last
         self.lastly, self.rest = "", None
         self.claim, self.owed, self.piece, self.playing = None, 0.0, ("", 0.0), 0.0     # see here()
+        self.delivering = None                  # a local turn between its timer and the job queue
         self.his = time.time()
         self.stilled = self.cut = self.near = 0.0               # when it stopped talking, by itself or because he cut in; how loud he is
         self.going, self.onset = None, 0.0                      # what the brain is thinking about or at work on, as long as he may go on with it; when his latest words began
@@ -1595,7 +1596,12 @@ class Session:
 
     def waiting(self):
         """Is there a request of his that nothing is done for yet, only because he may go on with it? A stop ends that as well."""
-        return bool(words.extra() and self.state == "live" and (self.put_by and self.put_by["epoch"] == self.epoch or self.piece[0] and time.perf_counter() - self.piece[1] < 4 + words.extra()))
+        if self.state != "live":
+            return False
+        if self.alone:
+            # The timer owns the phrase until turn_over, including a pause at the usual pace.
+            return bool(self.piece[0] or self.delivering)
+        return bool(words.extra() and (self.put_by and self.put_by["epoch"] == self.epoch or self.piece[0] and time.perf_counter() - self.piece[1] < 4 + words.extra()))
 
     def cut_short(self, cut):
         """He cut in. What was not said aloud he does not know, and neither the brain nor the next call may think he does. "Go on" says it."""
@@ -2305,16 +2311,26 @@ class Session:
         while self.ears.talking and self.piece == (text, ended) and not self.far():
             time.sleep(.01)                     # the ears hand over his words before they call him quiet, so once he is, nothing is still on its way
         with self.lane:
-            if self.piece != (text, ended) or cut != self.speech_cut:
+            if self.piece != (text, ended) or cut != self.speech_cut or epoch != self.epoch:
                 return
-            if self.pending and epoch == self.epoch and self.state == "live" and time.perf_counter() - ended < 60 and not words.only_answer(text):
+            if self.pending and self.state == "live" and time.perf_counter() - ended < 60 and not words.only_answer(text):
                 if self.wants_else(text):
                     self.answer(False, "later")     # nobody of his own work waits for that question, as in takes_turn()
                 return self.later(.3)           # a question of the job before it came up while he was talking. That goes first, and his words are not lost
             head, self.head = self.head, None
-            if epoch != self.epoch or self.state != "live" or self.pending:
+            if self.state != "live" or self.pending:
+                self.piece = ("", 0.0)
                 return head and head.over(None)
+            self.delivering = token = object()
             self.piece = ("", 0.0)
+        try:
+            return self.deliver_turn(text, ended, epoch, cut, head)
+        finally:
+            with self.lane:
+                if self.delivering is token:
+                    self.delivering = None
+
+    def deliver_turn(self, text, ended, epoch, cut, head):
         if words.lead_only(text) and not self.quoting(self.onset):
             return head and head.over(None)     # the opening expired without a request
         text = words.ended(text, " ".join(t for who, t in self.recent[-3:] if who == "user"))
@@ -2964,7 +2980,7 @@ class Session:
         if self.standing or self.active or self.pending or self.part() or beside or self.his_part() or self.waiting() or not self.jobs.empty():        # what only stood in line as well: the slower listener writes the same stop down a second later, and by then the next request may be running
             self.over = time.perf_counter()
             self.off = self.over, self.active or self.part() or self.his_part() or self.off[1]
-        job = self.active or self.pending or self.part() or self.his_part() or self.trying or not self.jobs.empty()
+        job = self.active or self.pending or self.part() or self.his_part() or self.trying or not self.jobs.empty() or self.alone and self.waiting()
         if not (job or quiet) and (v := self.followed()):
             v.halt = True
         spare = [a for a in beside if a is not self.terppilot.serving] if job and not (quiet or everybody) else []
@@ -2978,6 +2994,7 @@ class Session:
                 self.chess_report = ""
             if self.alone:
                 self.piece = ("", 0.0)          # what he says after Stop is not the rest of that sentence
+                self.delivering = None
             self.terppilot.halted = True
             watch, self.standing = self.standing, None
         if not quiet:
@@ -3383,15 +3400,20 @@ class Session:
         if spoken and not spoken():
             return
         self.moved = self.his = time.time()
-        live, at_work = self.state == "live", words.is_stop(text) and (self.at_work() or self.chess_report)       # asked before its voice is quiet: that counts as well
+        live, stopping = self.state == "live", words.is_stop(text)
+        if stopping:
+            self.voice_app = None               # even when nothing else is running, a later close needs a new opening
+        at_work = stopping and (self.at_work() or self.chess_report)       # asked before its voice is quiet: that counts as well
         if self.alone:
             door.ask(self.host, *self.taker("hush")) if self.mode == "count" else self.voice.hush()         # he is doing something else now, so it does not go on talking
         if self.rung(text):
             return
         if self.ends(text):
             return self.enough(text)
-        if words.is_stop(text):
+        if stopping:
             if not (at_work or words.stops_all(text)):
+                if live and self.alone and not self.mode:
+                    self.drop_speech()          # the ears may still be reading the first phrase
                 return door.ask(self.host, "captions", "off") if door.ask(self.host, "captions", "on") else self.push(t="note", text="Nothing is running")
             self.stop(everybody=words.stops_all(text))
             return self.terppilot.clear.set()
