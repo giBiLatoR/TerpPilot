@@ -1036,6 +1036,8 @@ class Session:
             return
         self.state, self.desktop.eager, self.goes_on = "idle", False, kept
         self.fell = time.time()
+        if self.wake:
+            self.wake.hang_up()
         for one in ("count", "formfill"):         # also when he dictates in the middle of it
             door.ask(self.host, one, "stop")
         p = self.pending
@@ -1050,7 +1052,7 @@ class Session:
                 one.shut, one = True, one.after
         held.let_go()                           # nobody hears his "stop" any more
         glide.let_go()
-        self.ears.feed(bytes(12 * 1024))        # the microphone went in the middle of his sentence, and no quiet comes after it. Its first half would wait there and stand in front of the first words of the next call
+        self.ears.feed(None)                    # drop the unfinished sentence, also when its words come back in the next call
         self.voice.hang_up()
         spare_voice.over(self)
         self.mode = ""
@@ -2815,6 +2817,7 @@ class Session:
             v.halt = True
         spare = [a for a in beside if a is not self.terppilot.serving] if job and not (quiet or everybody) else []
         if self.alone:
+            self.piece = ("", 0.0)              # what he says after Stop is not the rest of that sentence
             self.voice.hush()
         with self.lane:
             with self.jobs.mutex:                   # his requests that have not begun. Not what is only read ahead, another program's, or what started by itself
