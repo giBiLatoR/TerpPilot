@@ -2269,6 +2269,8 @@ class TerpPilot:
             self.open = status == "ask"
             if (status == "done" or status == "answer" and saves.KEPT.search(say)) and (kept := self.unsaved(extra.get("proof"))):
                 status, say = "unproven", kept.say()        # whatever the brain says: "saved" needs something that shows it
+            if status == "done" and not self.guest and (press := self.pressed) and press.pending and not press.answered:
+                status, say = "unproven", f"I {press.did} {press.name}, and nothing shows whether it worked."       # ten seconds up is no receipt
             total = time.perf_counter() - start - self.waited
             self.lap("proof")
             undo.finished(self)

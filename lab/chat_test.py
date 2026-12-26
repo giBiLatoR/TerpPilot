@@ -77,7 +77,7 @@ CASES = [
     ("e-fail", "/chat/1?e", DUP, "click <Send>", f'shows "{DUP}"', False, 8.0, "Could not send duplicate"),
     ("e-silent", "/chat/1?e2", DUP, "click <Send>", f'shows "{DUP}"', False, 8.0, "already held"),
     # as it always was: what says that it is busy gets its ten seconds
-    *((f"{x}-waits", f"/chat/1?{x}", MSG, f"click <{'Upload' if x == 'up' else 'Send'}>", f'shows "{MSG}"', None, 9.0, None) for x in ("off", "queue", "hold", "bare", "form", "up", "old", "side", "gone")),
+    *((f"{x}-waits", f"/chat/1?{x}", MSG, f"click <{'Upload' if x == 'up' else 'Send'}>", f'shows "{MSG}"', None, 9.0, None) for x in ("off", "queue", "queued", "uploading", "hold", "bare", "form", "up", "old", "side", "gone")),
     ("two-waits", "/chat/1?two", MSG, 'set <Subject> "Weekly agenda"\nclick <Send>', '<Message> = ""', None, 9.0, None),
     ("ready-waits", "/chat/1?ready", MSG, "click <Send>", 'shows "Results ready"', "ready", 5.5, None),
     # "Sent" is said early, so it is looked on, and what the chat takes back later is told
@@ -133,7 +133,7 @@ def main():
                 once = s["presses"] == 1 and len(asked) == ("Send" in send_step or "enter" in send_step)         # to upload something, nobody is asked here
                 print(f"      {name:11} status={r['status']:10} press->done={took:5.2f}s total={r['total_ms']/1000:5.2f}s calls={r['calls']} asked={len(asked)} sent={len(s['sent'])} failed={s['failed']} | {r['say'][:90]}", flush=True)
                 if want_done is None:
-                    check(f"{name}: no hurry, it may not have arrived ({took:.2f}s)", took > max_s and once and not s["sent"], (r["status"], round(took, 2), asked, s))
+                    check(f"{name}: no hurry, it may not have arrived ({took:.2f}s)", took > max_s and once and not s["sent"] and r["status"] != "done", (r["status"], round(took, 2), asked, s))
                 elif want_done == "ready":
                     check(f"{name}: what is to come with the answer is waited for ({took:.2f}s)", r["status"] == "done" and took > max_s and r["calls"] == 1 and once, (r["status"], round(took, 2), r["calls"], s))
                 elif want_done == "late":
