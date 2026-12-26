@@ -960,6 +960,7 @@ class Turns(unittest.TestCase):
 
     def test_only_terminal_alternatives_can_take_a_final_report(self):
         for goal in ("Play chess until we win or lose, whichever happens first. Then report the final score.",
+                     "Play chess until we win, or until we lose",
                      "Play chess until we win or until we lose",
                      "Play chess until we win or until we lose, whichever comes first. Tell me the result.",
                      "Play chess and tell me who won when I get back",
@@ -967,6 +968,16 @@ class Turns(unittest.TestCase):
                      "Play chess and give control back after checkmate. Tell me who won."):
             self.assertTrue(horizon.chess(goal, None, []), goal)
         for goal in ("Play chess until we win or lose or I come back, whichever comes first. Tell me who won.",
+                     "Play chess when I get back and tell me who won.",
+                     "Play chess when we're back. Tell me who won.",
+                     "Play chess while I'm away and tell me who won when I get back.",
+                     "Play chess when I leave and finish by the time I get back.",
+                     "Play chess until we win or until we lose, or I come back.",
+                     "Play chess till you win or till you draw, or upon my return.",
+                     "Play chess until we win, or until we lose a rook.",
+                     "Play chess. Don't coach me. Report the score and start a rematch.",
+                     "Play chess. Don't coach me. Try not to play the game. Tell me who won.",
+                     "Play chess and explain your best move, but stop if I return. Don’t coach me.",
                      "Play chess until we win or until I get back.",
                      "Play chess until we win or until we lose, or after move five.",
                      "Play chess until we win or until you lose.",
@@ -979,6 +990,7 @@ class Turns(unittest.TestCase):
                      "Play chess until we win or lose, whichever comes first. But earlier if my queen falls."):
             self.assertFalse(horizon.chess(goal, None, []), goal)
         for goal in ("Play chess until you win or draw whichever comes first.",
+                     "Play chess. Win or draw. Don't coach me.",
                      "Play chess until we win or until we draw.",
                      "Play chess and win or draw. Don’t coach me.",
                      "Play chess and win or draw. Tell me who won. Don't coach me.",
@@ -997,6 +1009,12 @@ class Turns(unittest.TestCase):
                 (goal, "1-0", "done", "White won"), (goal, "Game over", "unverified", "can't tell who won"),
                 (goal, "Checkmate", "unverified", "can't tell who won"),
                 ("Play chess. Tell me the final score", "Game over", "unverified", "can't confirm the final score"),
+                ("Play chess until we win or until we draw and tell me the final score", "½-½", "done", "½-½"),
+                ("Play chess until we win or until we draw and tell me the final score", "Game drawn", "unverified", "final score"),
+                ("Play chess. Report the final score upon my return.", "White won\nScore: 1-0", "done", "White won 1-0"),
+                ("Play chess. Tell me who won as soon as we're back.", "Game over", "unverified", "can't tell who won"),
+                ("Play chess and tell me who won, and the final score when I get back. Don’t coach me.", "White won", "unverified", "final score"),
+                ("Play chess. Tell me the final score. Tell me who won.", "Stalemate\n1/2-1/2", "done", "1/2-1/2"),
                 ("Play chess and tell me who won when I get back", "Game over: Checkmate\nWhite won.", "done", "White won")):
             w = Stage(True)
             w.mark("Your turn")
@@ -1014,6 +1032,40 @@ class Turns(unittest.TestCase):
             self.assertNotIn("rank", r["say"])
         self.assertEqual(horizon.ending("You lost", goal, [])[0], "done")
         self.assertEqual(horizon.ending("Game over", goal, [])[0], "unverified")
+
+    def test_a_numeric_score_cannot_override_a_loss(self):
+        goal = "Win this chess game as White and tell me the final score"
+        for label, score in (("You lost", "1-0"), ("You resigned", "1-0"), ("Your opponent won", "1-0"),
+                             ("White resigned", "1-0"), ("You won", "0-1"), ("Black won", "1-0"),
+                             ("Checkmate", "½-½"), ("Game over: Checkmate", "White won by timeout")):
+            w = Stage(True)
+            w.mark("Your turn")
+            game = horizon.match(goal, w, [])
+            w.mark(label + "\n" + score)
+            self.assertEqual(game.terminal(w, True), "", label)
+            self.assertFalse(game.result(dict(proof=[dict(shows=score)]), w), label)
+        for label, score, expected in (("You won", "1-0", "done"), ("You lost", "0-1", "fail")):
+            w = Stage(True)
+            w.mark("Your turn")
+            game = horizon.match(goal, w, [])
+            w.mark(label + "\n" + score)
+            self.assertEqual(game.terminal(w, True), score)
+            proof = game.result(dict(proof=[dict(shows=score)]), w)
+            self.assertEqual(horizon.ending(proof, goal, [])[0], expected)
+        w.mark("Your turn\nScore: ½-½")
+        game = horizon.match(goal, w, [])
+        w.mark("1/2-1/2")
+        self.assertIsNone(game.terminal(w, True))
+        self.assertFalse(game.result(dict(proof=[dict(shows="1/2-1/2")]), w))
+
+    def test_a_postgame_explanation_is_not_a_coaching_session(self):
+        for goal in ("Play chess. Tell me who won. Explain your best move.",
+                     "Play chess and explain your best move. Don’t coach me.",
+                     "Play chess but try not to play the game too aggressively. Explain your best move. Don't coach us."):
+            self.assertTrue(horizon.match(goal, Stage(True), []).recap, goal)
+            status, say = horizon.ending("Black won", goal, [])
+            self.assertEqual(status, "done")
+            self.assertIn("couldn't verify the final move", say)
 
     def test_checkmate_heading_cannot_prove_a_stale_distant_or_contradictory_winner(self):
         for mode in ("same", "old", "elsewhere", "conflict", "draw"):
