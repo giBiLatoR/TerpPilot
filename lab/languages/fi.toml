@@ -30,6 +30,7 @@ ordinary = ["Maksutavat", "Maksuhistoria", "Maksut", "Uusi maksu", "Erääntyvä
 
 # what he says: the English commands for it, one after the other. An empty list: nothing for here, the brain gets every word as it was said
 [said]
+"Näytä agenttini" = ["show my agents"]
 "Voisitko avata YouTuben, kiitos?" = ["open YouTube"]
 "Avaa YouTube, kiitos paljon!" = ["open YouTube"]
 "Mene Spotifyyn" = ["go to Spotify"]

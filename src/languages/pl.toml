@@ -366,6 +366,7 @@ paste = ["wklej [to|tutaj|to tutaj]"]
 "go forward" = ["(idź|przejdź) (dalej|do przodu|naprzód)", "do przodu"]
 "refresh" = ["(odśwież|odświeżyć|przeładuj|przeładować) [stronę|tę stronę|kartę|to]", "(załaduj|wczytaj) stronę (ponownie|jeszcze raz|od nowa)"]
 "show numbers" = ["(pokaż|pokazać|wyświetl|włącz) [mi ](numery|numerki|cyferki)"]
+"show my agents" = ["(pokaż|pokaż mi|wyświetl|otwórz) [wszystkich ](moich|swoich) agentów"]
 "hide numbers" = ["(ukryj|ukryć|schowaj|wyłącz) (numery|numerki|cyferki)"]
 "grid" = ["(pokaż|włącz|wyświetl) siatkę", "siatka"]
 "scroll down" = ["(przewiń|przewinąć|zjedź|zjechać|scrolluj|przesuń|zescrolluj) [trochę |jeszcze |jeszcze trochę |troszkę |kawałek ](w dół|niżej)", "(zjedź|przewiń) (trochę|kawałek)",

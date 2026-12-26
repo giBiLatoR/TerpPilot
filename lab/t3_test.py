@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path[:0] = [ROOT, LAB]
-import agents, agents_test, horizon, privacy, reflex, words                     # noqa: E402
+import agents, agents_test, horizon, privacy, reflex, tongue, words                     # noqa: E402
 import agent_connect.adapters.t3 as T                                           # noqa: E402
 from agent_connect.core import DONE, IDLE, NEEDS_YOU, WORKING, ConnectError, NotOpen      # noqa: E402
 from agent_connect.hub import Hub                                               # noqa: E402
@@ -361,6 +361,24 @@ def there():
     check("agents are agents", quick(a, "which agents are done", other))
 
 
+def abroad():
+    """In German, where a thread is found by its whole name: it is that very one that opens, as long as it is still there and still called that."""
+    a, h, g, opened, shown = made(at="c3"); other, titles = SimpleNamespace(app="Code.exe", url="", text=""), [t["title"] for t in W.threads]; step = lambda text, window=g: (setattr(h, "hummed", text), setattr(h, "said", text), quick(a, text, window))[2]
+    def goes(text, to, window=g): shown.clear(); t = time.perf_counter(); s = step(text, window); ms = 1000 * (time.perf_counter() - t); said = s and says(lambda: a.serve(s, window)); check(f'"{text}"', shown == [to] and said is None and ms < 150, (s, said, shown, round(ms)))
+    tongue.use("de"); step("wie sp\u00e4t ist es")          # the first look at those sentences makes them ready
+    try:
+        W.threads[0]["title"], W.threads[4]["title"] = "Mein Konto", "Konto"; a.look()
+        goes("\u00d6ffne den Thread Mein Konto.", "a1"); goes("geh zum Konto Thread", "e5"); goes("zur\u00fcck zum anderen Thread", "a1"); goes("\u00f6ffne den Konto Thread in T3 Code", "e5", other); goes("geh zu dem Thread, der auf mich wartet", "mcp:d4"); goes("zur\u00fcck zum anderen Thread in T3 Code", "e5", other)
+        for text, window in (("\u00f6ffne den Konto Thread", other), ("zur\u00fcck zum anderen Thread", other), ("\u00f6ffne den Bananen Thread", g), ("\u00f6ffne den Thread", g), ("geh nicht zum Konto Thread", g)): check(f'"{text}" in {window.app} is for the model', step(text, window) is None, step(text, window))
+        s = step("\u00f6ffne den Thread Mein Konto"); hides = privacy.names.hides
+        for what, now, back in (("has another name", lambda: W.threads[0].update(title="Archiv"), lambda: W.threads[0].update(title="Mein Konto")), ("is private", lambda: setattr(privacy.names, "hides", lambda app, title="", url="": "Konto" if title == "Mein Konto" else ""), lambda: setattr(privacy.names, "hides", hides))):
+            now(); shown.clear(); a.hub["t3"]._last = 0.0, None; got = says(lambda: a.serve(dict(s), g)); back(); check(f"it {what} by then: he hears that, and none with nearly that name opens", not shown and "do not see that thread" in str(got), (got, shown))
+    finally:
+        tongue.use("en")
+        for t, title in zip(W.threads, titles): t["title"] = title
+        a.look()
+
+
 def stands():
     W.talk["mcp:d4"] = [("user_message", "Send the report"), ("approval_request", None)]; a, h, g, *_ = made(); s = lambda text: a.serve(quick(a, text, g), g)
     check("which threads are working, in T3 Code", s("which threads in t3 code are working") == "One is working in T3 Code: Fix Firefox menu.", s("which threads in t3 code are working"))
@@ -597,5 +615,5 @@ def last_hour():
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server); PORT = server.server_address[1]; threading.Thread(target=server.serve_forever, daemon=True).start(); home(PORT)
-    watch_access(); watch_requests(); watch_simultaneous(); connection(); places(); there(); stands(); sends(); meanwhile(); by_name(); last_hour(); whole_titles()
+    watch_access(); watch_requests(); watch_simultaneous(); connection(); places(); there(); abroad(); stands(); sends(); meanwhile(); by_name(); last_hour(); whole_titles()
     print("t3: " + (f"{len(BAD)} bad: {BAD}" if BAD else "all good") + f", after {time.time() - START:.0f} s"); sys.stdout.flush(); os._exit(bool(BAD))

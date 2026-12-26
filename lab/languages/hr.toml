@@ -16,6 +16,7 @@ quiet = ["Hvala.", "Hvala na gledanju!", "Hvala što ste gledali.", "Hvala što 
 spoken = ["Titlovi na hrvatskom", "Uključi titlove", "Titlovi, molim", "Hvala Ani na poklonu", "Pretplati me na ovaj kanal", "Vidimo se u petak"]
 
 [said]
+"Pokaži mi moje agente" = ["show my agents"]
 "Ej, otvori mi Spotify pa pojačaj" = ["open Spotify", "volume up"]
 "Zatvori Discord molim te" = ["close Discord"]
 "Slušaj, moram ići" = []

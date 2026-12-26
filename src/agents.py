@@ -29,6 +29,7 @@ import pc
 import privacy
 import reflex
 import silent
+import tongue
 import undo
 import waits
 
@@ -356,7 +357,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     {"do":"agent","act":"changed","to":"the login one"}  "what did it change": files and lines, from git
     "proper":true with ask, send or new: "write Codex a proper prompt for ...", "turn that into a good brief for Claude". A whole message is worked out from his words then and shown to him. text: only what he wants done, all of it, nothing added. Never without his asking for a proper, good or detailed prompt or message.
     {"do":"agent","act":"read","to":"Research"}  you get what was said there lately
-    {"do":"agent","act":"catchup","to":["Research"],"since":"the last hour"}  what went on there in that time, summed up and read to him. since: his words, also "since lunch", "today". Without to: all of them. "this thread": the one that is open in T3 Code.
+    {"do":"agent","act":"catchup","to":["Research"],"since":"the last hour"}  what went on there in that time, summed up and read to him. since: in English, also "since lunch", "today". Without to: all of them. "this thread": the one that is open in T3 Code.
     {"do":"agent","act":"status"}  who is working, finished or waiting for him, in all apps. "show" opens that list on his screen.
     {"do":"agent","act":"go","to":"the login thread"}  brings that thread up in T3 Code, for "go to", "open", "back to". It makes sure that it is there: end without a check.
     {"do":"agent","act":"watch","to":"the game one in Claude"}  tells him when it is done. {"do":"agent","act":"drop"} stops waiting for answers.
@@ -712,7 +713,12 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 raise pc.Trouble(f"I can open a chat by its name in T3 Code only, not in {APPS[other]}")
             if not to.strip():
                 raise pc.Trouble("which thread do you mean?")
-            conv = self.find(to, only=["t3"] if "t3" in self.hub.apps else None, window=window, first=True)
+            if step.get("id"):                  # called() has found it by its whole name. If that is gone by now, none with nearly that name is taken for it
+                conv = next((r for r in self.look(only=["t3"])[0]["rows"] if (r["id"], r["title"]) == (step["id"], step.get("title"))), None)
+                if not conv:
+                    raise pc.Trouble("I do not see that thread any more")
+            else:
+                conv = self.find(to, only=["t3"] if "t3" in self.hub.apps else None, window=window, first=True)
         step["to"], app, ad = self.name(conv), conv["app"], self.hub[conv["app"]]       # so that he hears which one it was
         if not hasattr(ad, "show"):
             raise pc.Trouble(f"I can open a chat by its name in T3 Code only, not in {APPS[app]}")
@@ -2536,6 +2542,13 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     def leads(self, text, window):
         """"Go to the login thread": only for a thread that is there, and only when it can be nothing else. A page or a mail can be called a thread too."""
         rows, raw = [r for a in self.known if a["app"] == "t3" for r in a["rows"]], reflex.smooth(str(getattr(self.host, "asked", "") or text)).lower()
+        if rows and tongue.code != "en":
+            his = [getattr(self.host, "hummed", "") or text, getattr(self.host, "said", "") or ""]
+            left = [re.sub(rf"(?i)(?: (?:in|en|em|no|na|dans|sur|su|nel))? ?\b(?:{CALLED['t3']})\b", "", x) for x in his]
+            if own := tongue.thread(*left):
+                text = raw = own[0].lower() + " in t3 code" * (left != his)
+                if x := re.match(r"go to the (.+) thread(?: in t3 code)?$", text):
+                    return self.called(own[1], x[1], rows) if left != his or self.t3s(window) else None
         if not rows or reflex.ONLINE.search(raw):               # "open the login page in Chrome" gets here without its end
             return None
         if self.t3s(window) and LAST.fullmatch(text):
@@ -2562,6 +2575,17 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             if not fits or not re.search(rf"\b{CHAT}\b", name) and (not named and len(want) < 2 or all(want != [w for w in spelled(r["title"]) if w not in FILLER] for r in fits)):
                 return None
         return dict(act="go", to=to if named else f"{to} in T3 Code")
+
+    @staticmethod
+    def called(said, name, rows):
+        """The one thread whose whole name stands in what he said in another language. The longest: "Mein Konto" is not "Konto". Anything less sure is for the model."""
+        if re.search(r"[^\w\s.,;:!?\u00a1\u00bf\u2026'\u2019-]", said):         # "C++" could be "C#" as well, once it is only words
+            return None
+        within = lambda a, b: f" {' '.join(spelled(a))} " in f" {' '.join(spelled(b))} "
+        fits = [r for r in rows if spelled(name) and within(name, r["title"]) and within(r["title"], said)]
+        longest = max((len(spelled(r["title"])) for r in fits), default=0)
+        fits = [r for r in fits if len(spelled(r["title"])) == longest]
+        return dict(act="go", to=f"the {fits[0]['title']} thread in T3 Code", id=fits[0]["id"], title=fits[0]["title"]) if len(fits) == 1 else None
 
     def quick(self, text, window=None):
         text = text.replace("'", "")

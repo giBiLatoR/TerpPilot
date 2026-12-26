@@ -17,6 +17,7 @@ quiet = ["Terima kasih telah menonton!", "Terima kasih sudah menonton video ini.
 spoken = ["Terima kasih sudah bantu saya kemarin", "Jangan lupa beli susu", "Sampai jumpa di kantor", "Subtitle bahasa Indonesia", "Nyalakan subtitle"]
 
 [said]          # an empty list: the brain gets every word as it was said
+"Tampilkan agen saya" = ["show my agents"]
 "Bisa tolong buka YouTube?" = ["open YouTube"]
 "Tolong bukain YouTube dong." = ["open YouTube"]
 "Coba buka aplikasi Discord" = ["open Discord"]

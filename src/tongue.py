@@ -4,6 +4,7 @@ A short command becomes the English one: "abre YouTube" is "open YouTube", and f
 not in the file stays as it was said, and the brain understands it anyway. Stop, yes and no are never translated and never guessed:
 only the words in the file count. While the language is English every function here is over at once.
 """
+import copy
 import functools
 import re
 import time
@@ -256,17 +257,30 @@ class Words:
         self.refers = re.compile(rf"(?:{either(alone)})$|(?:.* )?(?:{either(within)})(?: |(?<=')|$)")
         self.here = re.compile(rf"(?:{either(d.get('here', []))})(?: |$)")
         self.brings = {name: re.compile(r"\b(?:" + "|".join(".*".join(re.escape(plain(b)) + r"\w*" * b.endswith("*") for b in x.split("...")) for x in d["brings"][name]) + r")\b") for name in d.get("brings", ())}
-        self.fixed, self.open = {}, []          # whole sentences, and those with something in them to fill in
-        for english, patterns in sorted(d["do"].items(), key=lambda x: self.own and not x[0].endswith(" scene")):         # "go to the scene {x}" before "go to {x}"
+        self.fixed, self.open = self.ready(d["do"], slots, self.own)
+        self.later = d.get("threads", {}), slots
+
+    @functools.cached_property
+    def threads(self):
+        """The same with the sentences about his threads in T3 Code. They take a tenth of a second to get ready, so only whoever has threads waits for that, once."""
+        own = copy.copy(self)
+        own.fixed, own.open = self.ready(*self.later)
+        return own
+
+    @staticmethod
+    def ready(table, slots, own=False):
+        fixed, gaps = {}, []                    # whole sentences, and those with something in them to fill in
+        for english, patterns in sorted(table.items(), key=lambda x: own and not x[0].endswith(" scene")):         # "go to the scene {x}" before "go to {x}"
             ways = {}                           # what stands from the first gap on: all the ways to begin before it. One rule for them together, or five languages take eight seconds to get ready
             for p in sorted((p for pattern in patterns for p in spread(tidy(pattern))), key=len, reverse=True):         # "press the button {x}" before "press {x}"
                 bits = re.split(r"(\{\w+\})", " ".join(p.split()))
                 bits = [slots[b[1:-1]] if b[:1] == "{" else literal(b, i == 0, i == len(bits) - 1) for i, b in enumerate(bits)]
                 if len(bits) == 1:
-                    self.fixed.setdefault(plain(p), english)
+                    fixed.setdefault(plain(p), english)
                 else:
                     ways.setdefault("".join(bits[1:]), []).append(bits[0])
-            self.open += [(Late(f"(?:{'|'.join(fronts)}){rest}"), english) for rest, fronts in (sorted(ways.items(), key=lambda x: -len(x[0])) if self.own else ways.items())]         # what stands behind a gap first, or the gap takes it
+            gaps += [(Late(f"(?:{'|'.join(fronts)}){rest}"), english) for rest, fronts in (sorted(ways.items(), key=lambda x: -len(x[0])) if own else ways.items())]         # what stands behind a gap first, or the gap takes it
+        return fixed, gaps
 
     def peel(self, said):
         """Without the politeness around it, and how much of that was in front."""
@@ -559,6 +573,15 @@ def en(text):
         return text
     got = turned(code, text)
     return " and ".join(p for p, _ in got) if got and all(ok for _, ok in got) else text
+
+
+def thread(piece, whole):
+    """(the English command, his own words) if this is about going to one of his threads in T3 Code, or nothing. "Abre el hilo invisible" can be a film as well, so it is asked only where a thread can be meant. piece: what is asked about, which may be half in English already; whole: all that he said."""
+    if code != "en" and known(code).later[0]:
+        for said in dict.fromkeys((piece, whole)):
+            if (said == piece or en(said) == piece) and (done := known(code).threads.command(said)):
+                return done, said
+    return None
 
 
 def finished(text):

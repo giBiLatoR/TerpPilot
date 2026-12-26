@@ -64,7 +64,7 @@ when.asked = lambda said, now=None: really(said, now or time.mktime((2026, 12, 2
 def does(command):
     """The same with the add-ons, and with what may be going on: something rings, a request waits for him, OBS is open."""
     tongue.use("en")
-    try: return known(command) or any(None not in own.asked(EVERY, command, going) for going in ("", "ringing", "waiting", "obs"))
+    try: return known(command) or any(None not in own.asked(EVERY, command, going) for going in ("", "ringing", "waiting", "obs", "threads"))
     finally: tongue.use(c)
 ONLY = set(sys.argv[1:])
 if unknown := ONLY - tongue.ALL.keys(): sys.exit(f"Unknown languages: {sorted(unknown)}")
