@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import re
 import threading
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, NamedTuple
 
@@ -32,9 +33,12 @@ class Sight:
         """`picture`: from Pillow, in colour. `keep`: it may go to a brain."""
         self.frame, self.keep, self.most = frame, keep, most
         self.why = ""                   # why no words could be read
+        self.partial: bool | None = None  # None until a reader has been asked
         self._picture, self._reader, self._lock = picture if keep else None, reader, threading.Lock()
         self.gray = np.asarray(picture.convert("L"))
         self._lines: list[Line] | None = None
+        self._loose_lines: list[str] | None = None
+        self._loose_text: str | None = None
         self._image: bytes | None = None
 
     @property
@@ -50,9 +54,12 @@ class Sight:
         with self._lock:
             if self._lines is None:
                 self._lines = []
-                if self._reader:
+                if self._reader is not None:
+                    self.partial = True
                     try:
-                        self._lines = self._placed(self._reader.read(self.gray))
+                        found = self._reader.read(self.gray)
+                        self.partial = getattr(self._reader, "partial", False)
+                        self._lines = self._placed(found)
                     except Missing as e:
                         self.why = str(e)
             return self._lines
@@ -110,21 +117,32 @@ class Sight:
         x, y = x - f.x + self.frame.x, y - f.y + self.frame.y
         return [l.text for l in self.lines if Rect(l.at.x - 8, l.at.y - 6, l.at.w + 16, l.at.h + 12).holds(x, y)]
 
+    def _loose(self) -> list[str]:
+        if self._loose_lines is None:
+            self._loose_lines = [loose(line.text) for line in self.lines]
+        return self._loose_lines
+
     def find(self, words: str) -> list[Line]:
         """Where that is written. O and 0, l and 1, rn and m look alike, so they count as the same here."""
         want = loose(words)
+        if not want:
+            return []
         out = []
-        for l in self.lines if want else ():
-            if loose(l.text) == want:
+        for l, lt in zip(self.lines, self._loose(), strict=True):
+            if lt == want:
                 out.insert(0, l)
-            elif want in loose(l.text):
+            elif want in lt:
                 hit = _part(l, want)
                 out.append(Line(" ".join(w.text for w in hit), _around(hit), tuple(hit)) if hit else l)
         return out
 
     def shows(self, words: str) -> bool:
         w = loose(words)
-        return bool(w) and w in loose(self.text)
+        if not w:
+            return False
+        if self._loose_text is None:
+            self._loose_text = loose(self.text)
+        return w in self._loose_text
 
     def told(self, most: int = 140) -> str:
         """For a brain: each line with the place of its middle."""
@@ -148,11 +166,12 @@ def _around(ws) -> Rect:
 
 def _part(l: Line, want: str) -> list[Word]:
     """The words of the line that make up what is wanted."""
+    lw = [loose(w.text) for w in l.words]
     best: list[Word] = []
-    for i in range(len(l.words)):
+    for i in range(len(lw)):
         t = ""
-        for k in range(i, len(l.words)):
-            t += loose(l.words[k].text)
+        for k in range(i, len(lw)):
+            t += lw[k]
             if want in t:
                 if not best or k + 1 - i < len(best):
                     best = list(l.words[i:k + 1])
@@ -192,10 +211,11 @@ def compare(before: Sight, after: Sight, words: bool = False, block: int = 16) -
     if a.shape != b.shape:
         c = Change([after.frame], 1.0)
     else:
-        diff = np.abs(a.astype(np.int16) - b) > 24
+        delta = np.subtract(a, b, dtype=np.int16)
+        diff = np.abs(delta, out=delta) > 24
         rows, cols = np.flatnonzero(diff.any(1)), np.flatnonzero(diff.any(0))
         thin = cols.size and cols[-1] - cols[0] < 3 * max(1, round(after.scale[0])) and rows[-1] - rows[0] < 60 * after.scale[1]          # the text cursor
-        if not rows.size or thin or diff.sum() < 6:
+        if not rows.size or thin or np.count_nonzero(diff) < 6:
             c = Change()
         else:
             h, w = a.shape
@@ -209,8 +229,10 @@ def compare(before: Sight, after: Sight, words: bool = False, block: int = 16) -
                 found.append(after.real(Rect(int(x0 * block + xs[0]), int(y0 * block + ys[0]), int(xs[-1] - xs[0] + 1), int(ys[-1] - ys[0] + 1))))
             c = Change(found, float(max(n.mean(), 1e-6)))
     if words and c:
-        had, has = {loose(l.text) for l in before.lines}, {loose(l.text) for l in after.lines}
-        c.new, c.gone = [l.text for l in after.lines if loose(l.text) not in had], [l.text for l in before.lines if loose(l.text) not in has]
+        b_loose, a_loose = before._loose(), after._loose()
+        had, has = set(b_loose), set(a_loose)
+        c.new = [l.text for l, lt in zip(after.lines, a_loose, strict=True) if lt not in had]
+        c.gone = [l.text for l, lt in zip(before.lines, b_loose, strict=True) if lt not in has]
     return c
 
 
@@ -241,7 +263,8 @@ class Eyes:
             data, frame = self.desktop.picture(screen)
             picture = Image.open(io.BytesIO(data))
             picture.load()
-            picture = picture.convert("RGB")
+            if picture.mode != "RGB":
+                picture = picture.convert("RGB")
             frame = Rect(*frame)
             if frame.w < 1 or frame.h < 1 or min(picture.size) < 2:
                 raise Trouble("there is no picture of that window")
@@ -338,19 +361,28 @@ def plain(red: float, green: float, blue: float) -> bytes:
 def rows_from_picture(sight: Sight, before: list[Row] | None = None) -> list[Row]:
     """What is written in a window that tells nothing about itself, as rows with the hint "seen". Words with a box around them are taken for a button, the rest is text: a guess.
     `before`: what this gave the last time, so that what stayed keeps its number."""
+    lines = sight.lines
+    if not lines:
+        return []
     lie, stand = edges(sight.gray)
-    left = list(before or ())
-    top = max((r.id for r in left), default=_FIRST - 1)
+    prev = before or []
+    left_by: dict[str, list[Row]] = {}
+    for r in prev:
+        left_by.setdefault(loose(r.label), []).append(r)
+    line_loose = sight._loose()
+    line_counts = Counter(line_loose)
+    top = max((r.id for r in prev), default=_FIRST - 1)
     out = []
-    for l in sight.lines:
+    for l, key in zip(lines, line_loose, strict=True):
         box = _box(lie, stand, sight.inside(l.at))
         at = sight.real(Rect(box[0], box[1], box[2] - box[0], box[3] - box[1])) if box else l.at
         kind, (x, y) = "button" if box else "text", at.middle
-        old = next((r for r in left if loose(r.label) == loose(l.text) and r.frame and abs(r.frame.middle[0] - x) < 14 and abs(r.frame.middle[1] - y) < 14), None)
-        if old is None and sum(loose(r.label) == loose(l.text) for r in left) == 1 == sum(loose(o.text) == loose(l.text) for o in sight.lines):
-            old = next(r for r in left if loose(r.label) == loose(l.text))           # the only one of that name has moved
+        candidates = left_by.get(key, [])
+        old = next((r for r in candidates if r.frame and abs(r.frame.middle[0] - x) < 14 and abs(r.frame.middle[1] - y) < 14), None)
+        if old is None and len(candidates) == line_counts[key] == 1:
+            old = candidates[0]              # the only one of that name has moved
         if old:
-            left.remove(old)
+            candidates.remove(old)
         else:
             top += 1
         out.append(Row(old.id if old else top, kind, l.text, hint=SEEN, frame=at))
@@ -368,14 +400,24 @@ def _box(lie: np.ndarray, stand: np.ndarray, b: tuple[int, int, int, int]) -> tu
     if h < 5 or w < 3:
         return None
     far = round(2.2 * h) + 4
-    up = next((y for y in range(y0 - 2, max(0, y0 - far), -1) if lie[y, x0:x1].mean() > .92), None)
-    down = next((y for y in range(y1 + 1, min(H, y1 + far)) if lie[y, x0:x1].mean() > .92), None)
+
+    def first(lines, places, threshold):
+        if not places:
+            return None
+        band = lines[places.start:places.stop:places.step]
+        hits = np.flatnonzero(band.mean(1) > threshold)
+        return places[int(hits[0])] if hits.size else None
+
+    rows = lie[:, x0:x1]
+    up = first(rows, range(y0 - 2, max(0, y0 - far), -1), .92)
+    down = first(rows, range(y1 + 1, min(H, y1 + far)), .92)
     if up is None or down is None:
         return None
     a, c = up + max(2, (y0 - up) // 2), down - max(2, (down - y1) // 2)          # round corners do not reach the middle
     side = max(8 * h, 120)
-    left = next((x for x in range(x0 - 2, max(0, x0 - side), -1) if stand[a:c, x].mean() > .85), None)
-    right = next((x for x in range(x1 + 1, min(W, x1 + side)) if stand[a:c, x].mean() > .85), None)
+    cols = stand[a:c].T
+    left = first(cols, range(x0 - 2, max(0, x0 - side), -1), .85)
+    right = first(cols, range(x1 + 1, min(W, x1 + side)), .85)
     if left is None or right is None:
         return None
     l, r = x0 - left, right - x1
@@ -388,9 +430,10 @@ _SECRET = re.compile(r"(?i)pass ?(?:word|code|phrase|wort)|kennwort|mot de passe
 class Painted:
     """A window with what is only drawn in it as rows as well. Everything else goes to the window itself."""
 
-    def __init__(self, screen: Screen, eyes: Any, covered: Callable[[], list[Rect]] = list):
+    def __init__(self, screen: Screen, eyes: Any, covered: Callable[[], list[Rect]] = list, *, expect_picture: bool = False):
         """`eyes`: whatever gives sight(screen), as Eyes does. `covered`: where TerpPilot's own windows are, whose words are not those of this window."""
         self._screen, self._eyes, self._covered, self._drawn, self._lost, self._held, self.sight = screen, eyes, covered, [], [], [], None
+        self._ocr_partial: bool | None = True if expect_picture or getattr(eyes, "reader", None) is not None else None
 
     @property
     def bare(self) -> Screen:
@@ -420,12 +463,16 @@ class Painted:
 
     def _look(self) -> None:
         """Without a picture it is a window that tells nothing, as before."""
+        # A hold or a lost picture isn't a successful retry. Some windows never use OCR.
+        if self._ocr_partial is not None:
+            self._ocr_partial = True
         s = self._eyes.sight(self._screen)
         if s is None:
             self.sight = None
             self._keep([])
             return
-        if self.sight is None or self.sight.frame != s.frame or compare(self.sight, s):
+        # A retry can finish reading the same picture.
+        if self.sight is None or self.sight.frame != s.frame or self.sight.lines != s.lines or compare(self.sight, s):
             over, known = [*self._covered(), *self._held], self._drawn + self._lost
             name = loose(self._screen.title)            # the bar on top of the window looks another way while something else has the keyboard, and the title is known anyway
             now = [r for r in rows_from_picture(s, known) if not any(_meet(r.frame, o) for o in over) and not (r.frame.y < s.frame.y + 40 and loose(r.label) == name)]
@@ -433,6 +480,8 @@ class Painted:
                 have = {r.id for r in now}
                 now += [replace(r, enabled=False) for r in self._drawn if r.id not in have and any(_meet(r.frame, o) for o in over) and not re.search(r"[\d@:]", r.label)]
             self._keep(now)
+        if getattr(s, "partial", None) is not None:
+            self._ocr_partial = s.partial
         self.sight = s
 
     @property
@@ -470,6 +519,8 @@ class Painted:
     def type(self, text: str) -> None:
         """Nobody tells where the cursor is, so words about a password are enough to leave the typing to the user. In a terminal those in the last line."""
         from .gate import HIS, is_shell
+        if self._ocr_partial:
+            raise Trouble("I couldn't read all of this window to check for a password. Please try again")
         seen = [r.label for r in self._drawn]
         if any(_SECRET.search(t) for t in (seen[-1:] if is_shell(self._screen) else seen)):
             raise Trouble(HIS)

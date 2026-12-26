@@ -147,7 +147,7 @@ class Narrate:
                 raise RuntimeError("the setting could not be written")
             return "Okay, I say every step." if step["on"] else "Okay, I only tell you what came of it."
         if act == "clock":
-            return time.strftime("It is %A, %B ") + f"{time.localtime().tm_mday}." if step.get("day") else f"It is {when.clock(time.time())}."
+            return time.strftime("It is %A, %B ") + f"{time.localtime().tm_mday}." if step.get("day") else f"It's {when.clock(time.time())}."
         if act == "asked":                      # the logs have it once. What he hears of it is not written down a second time
             text = receipts.told(s.logs, step.get("answers"), step.get("span"))
             self.host.private()
@@ -210,7 +210,7 @@ class Narrate:
             return "Nothing in this window has the keyboard."
         kind, name = KINDS.get(r["role"], "part"), short(r.get("label") or r.get("hint") or "", 50)
         has = f"The keyboard is in the {name} {kind}." if name else f"The keyboard is in a {kind} without a name."
-        if r.get("is_password") or privacy.BOX.search(name):
+        if r.get("is_password") or any(privacy.BOX.search(words.shown(r.get(k))) for k in ("label", "hint")):       # a long name may say what it is only at the end
             return has + " What is in it I do not read out."
         value = short(r.get("value") or "", 100) if r["role"] in ("Edit", "ComboBox") else ""
         return has + (f" It says: {stop(value)}" if value else " It is empty." if r["role"] == "Edit" else "")

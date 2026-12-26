@@ -125,10 +125,19 @@ def plain():
         I = lambda w: quiz.Item(w, "x " + quiz.GAP)
         for a, b in (("mitosis", "meiosis"), ("cathode", "anode"), ("nephron", "neuron"), ("hypertension", "hypotension"), ("endothermic", "exothermic"), ("1914", "1918"), ("afferent", "efferent"), ("immigration", "emigration"), ("macrophage", "microphage"), ("sulfate", "sulfite"), ("glucose", "glycose")): check(f"{b} is never taken for {a} by its sound", lambda: quiz.same(I(a), b) is not True)
 
+        for a, b in (("3.5", "thirty five"), ("35", "three point five"), ("12", "twelve point five")): check(f"a decimal is not a whole number: {a} and {b}", lambda: quiz.same(I(a), b) is not True)
+        for a, b in (("3.05", "three point five"), ("3.5", "3.05"), ("12.34", "1234"), ("1234", "twelve point thirty four")):
+            check(f"the point and the zeros matter: {a} and {b}", lambda: quiz.same(I(a), b) is not True)
+        for a, b in (("3.05", "three point zero five"), ("12.34", "twelve point thirty four"), ("3.005", "three point zero zero five"), ("1.200.000", "1200000"), ("3,05", "3.05")):
+            check(f"{a} is {b}", lambda: quiz.same(I(a), b) is True or (quiz.bare(a), quiz.bare(b)))
         for a, b in (("200,000", "200 thousand"), ("1914", "nineteen fourteen"), ("1914", "nineteen hundred and fourteen"), ("2001", "two thousand and one"), ("a hundred", "one hundred"), ("3.5", "three point five"), ("25%", "twenty five"), ("Bismarck", "bis mark")): check(f"{a} is {b}", lambda: quiz.same(I(a), b) is True or (quiz.bare(a), quiz.bare(b)))
 
         # ---- what he says while a question is open, and what becomes of it in the real call
         z = quiz.Quiz(h := Host(tmp)); t = z.test = quiz.Test(None, True, False); t.items = some; t.now, t.put = by["carbon dioxide"], time.monotonic(); on = lambda said: z.quick(reflex.plain(reflex.gist(said)), None) or {}
+        t.now, h.asked = I("12.34"), "12.34"
+        check("the answer reaches the test with the decimal point", lambda: on(h.asked).get("said") == "12.34")
+        check("no point borrowed from a previous answer", lambda: on("1234").get("said") != "12.34")
+        t.now, h.asked = by["carbon dioxide"], ""
         check("half of the answer: he may go on. All of it, or something else: at once", lambda: on("carbon")["more"] and not on("carbon dioxide").get("more") and not on("It's nitrogen.")["more"])
         check("only the way to an answer is none", lambda: [on(x).get("act") for x in ("um", "I think it's", "It's the", "maybe")] == ["wait"] * 4 or [on(x) for x in ("um", "I think it's", "It's the", "maybe")])
         check("a stop, a yes and a request are no answers", lambda: [x for x in ("okay", "yes", "yes please", "no", "send it", "delete it", "close this tab", "open Discord", "scroll down") if on(x).get("act") == "say"] == [])
@@ -162,6 +171,12 @@ def plain():
         tongue.use("de"); check("Nochmal, Noch mal, Warte: they reach the test through the end of a turn", lambda: [call(x) for x in ("Nochmal", "Noch mal", "N\u00e4chste Frage", "Warte", "Beende den Test")] == [1] * 5); tongue.use("en"); h.asked = ""
         z.test = None
 
+        def covered(front):
+            z = quiz.Quiz(Host(tmp)); t = z.test = quiz.Test(types.SimpleNamespace(at=dict(window_id=1)), False); t.items = [quiz.Item("starch", "A ____ B")]
+            z.begin = lambda w, asks: (w.at["window_id"], asks)
+            return z.serve(dict(do="quiz"), types.SimpleNamespace(at=dict(window_id=front))) or t.asks
+        check("quiz me on this page uses the covers here, never those in another window", lambda: (covered(1), covered(2)) == (True, (2, True)))
+
         # ---- what comes back, and when
         day = [datetime.date(2026, 12, 23)]; quiz.today = lambda: day[0]; h = Host(tmp); z = quiz.Quiz(h); t = quiz.Test(None, True, False); it = quiz.Item("starch", "It stores it as ____.", [], "a tip"); f = Path(tmp) / "tests.json"
         t.items = [it]; z.test = t; z.ask(t)
@@ -179,6 +194,12 @@ def plain():
         check("'that's what I said' takes the miss back", lambda: f.read_text("utf-8") == was and h.said[-1] == "Okay, that counts.")
         z.test = t; t.items = [quiz.Item("sun", "It lives on ____ alone.")]; t.last = None; z.ask(t); h.mind.text = '{"right":false}'; z.answer(t, "son of a"); check("also after the last word, when the result is said already", lambda: z.test is None and z.past[1] and z.quick("that's what i said", None) == dict(do="quiz", act="counts") and (z.serve(dict(do="quiz", act="counts"), None), h.said[-1], z.past[1], f.read_text("utf-8") == was)[1:] == ("Okay, that counts.", [], True) or (h.said, z.past))
         t.quiet = True; z.keep(t, quiz.Item("secret", "a ____ b"), False); check("nothing from a private window", lambda: "secret" not in f.read_text("utf-8")); t.quiet = False
+        def shared(quiet, stop):
+            t = z.test = quiz.Test(None, True, False); t.quiet = quiet; t.items = [quiz.Item("starch", "A ____ B"), quiz.Item("xylem", "C ____ D")]
+            z.ask(t); before = z.around(); z.shown(t, t.now); z.stop() if stop else z.end(t)
+            return "starch" in before, "starch" in z.around()
+        check("no words from a private quiz go to the next request, even after stop", lambda: all(shared(True, stop) == (False, False) for stop in (False, True)))
+        check("an ordinary quiz can still be talked about", lambda: shared(False, False) == (True, True))
         with open(f, "rb") as held: check("the file is held open: he is told, nothing breaks", lambda: (z.keep(t, quiz.Item("nucleus", "a ____ b"), False), any("not kept" in m.get("text", "") for m in h.notes))[1] or z.load())
         for name, broken in dict(broken='[{"word":', other='{"a":1}', odd='[{"word":1},7]', empty="").items(): f.write_text(broken, "utf-8"); check(f"a file with {name} text in it", lambda: z.load() == [])
         good_ = dict(word="w", gap="a ____ b", also=[], tip="", due="2026-01-01", step=0, at=1); f.write_text(json.dumps([good_, 7, dict(good_, step=None)]), "utf-8"); check("one bad row does not take the others with it", lambda: z.load() == [good_])

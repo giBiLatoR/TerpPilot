@@ -28,7 +28,7 @@ KNOWN = [(re.compile(r"(?is)" + rule), said) for rule, said in {
     r"cursor is in no box": "the cursor is in no box",
     r"nothing in the picture changed": "nothing changed there",
     r"no window in front": "no window is open in front",
-    r"^do not open a drop-down|^in a terminal, write|^you have no picture of|^it has no words, so|lies there and can be read": "I did not get that step right",
+    r"^the step needs .+, and that was left out$|^do not open a drop-down|^in a terminal, write|^you have no picture of|^it has no words, so|lies there and can be read": "I did not get that step right",
     r"\b(?:pid|hwnd|uia|(?<!\.)json|hresult|errno|traceback|element_token|com ?error)\b|background delivery|0x[0-9a-f]{4}|\bids?\b \d|[{}]|\w+(?:Error|Exception)\b": "the program did not take it"}.items()]
 YOURS = [(re.compile(rule), said) for rule, said in {
     r"\bwhile (?:the user|he) was asked\b": "while I was asking you", r"\b(?:the user's|his)\b": "your", r"\b(?:the user|he)('s| is)\b": "you are", r"\b(?:the user|he) was\b": "you were", r"\b(?:the user|he) has\b": "you have",
@@ -92,9 +92,10 @@ def declined(what, before=0, filled=(), other=0):
     """He said no to one step. before: how many had changed something already, because then "nothing was changed" is not true.
     filled: what was put into which field by then, so he knows; None instead of a password. other: whether anything else was done."""
     short = lambda text: json.dumps(" ".join(str(text).split())[:60], ensure_ascii=False)
-    said = [name or "a password" if text is None else f"{name}: {short(text)}" if name else short(text) for name, text in filled if text != ""][:5]
+    said = [name or tongue.say("a password") if text is None else f"{name}: {short(text)}" if name else short(text) for name, text in filled if text != ""][:5]
     if before and said:
-        return f"I did not do it: {tongue.card(str(what).split(': ')[0])}. " + ("What I had done before that stays, and so does" if other else "Nothing was sent, but it still has") + f" what I filled in: {', '.join(said)}."
+        stays = ("What I had done before that stays, and so does" if other else "Nothing was sent, but it still has") + f" what I filled in: {', '.join(said)}."
+        return tongue.say(f"I did not do it: {tongue.card(str(what).split(': ')[0])}.") + " " + tongue.say(stays)
     return f"I did not do it: {tongue.card(str(what).split(': ')[0])}. " + ("What I had done before that stays." if before else "Nothing was sent or changed.")
 
 
@@ -119,7 +120,12 @@ def lacks(check, row=None):
         return "I cannot see that it changed anything"
     name = short(row.get("label") or "", 60)
     if x.get("shows"):
-        return f"I do not see {q(x['shows'])} anywhere"
+        flat = lambda t: " ".join(str(t).split()).casefold()
+        if row and "selected" in x and flat(x["shows"]) in flat(f"{row.get('label') or ''} {row.get('value') or ''}"):       # the words were there, see Window.holds
+            if not name or row.get("selected") is None:
+                return "I cannot see that it changed anything"
+        else:
+            return f"I do not see {q(x['shows'])} anywhere"
     if x.get("gone"):
         return f"{q(x['gone'])} is still there"
     if "address" in x:
