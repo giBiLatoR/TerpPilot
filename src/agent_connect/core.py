@@ -137,6 +137,8 @@ class Adapter:
         tail = squash(receipt["text"])[-60:]
         for i in range(len(msgs) - 1, -1, -1):
             m = msgs[i]
+            if m.get("client") and receipt.get("id"):     # different ids, even if he said the very same thing
+                continue
             if m["role"] in ("user", "inbox") and (not when(m.get("at")) or when(m["at"]) > receipt["at"] - 10) \
                     and squash(m.get("text") or "").endswith(tail):
                 return i, msgs

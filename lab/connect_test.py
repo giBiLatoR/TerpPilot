@@ -28,6 +28,7 @@ def chat():
         check(f"an answer with the line break U+{ord(c):04X} in it is found", a["done"] and "Two for eighteen" in a["text"], a)
     r = receipt_for("test it all", id="m1", size=file.stat().st_size); mine = dict(origin=dict(kind="peer", msg_id="m1", body=r["text"])); put("user", r["text"], **mine)
     check("the message is there", ad.landed(conv, r) == "landed")
+    check("saying the same thing twice: the first message does not count for the second", not ad.landed(conv, dict(r, id="m2")))
     for _ in range(4): put("user", "", toolUseResult="x" * 500_000)          # pictures and long outputs of its tools
     put("assistant", "All 212 passed."); a = ad.answer(conv, r)
     check("an answer after two megabytes of work is found", a["done"] and a["text"] == "All 212 passed.", a)
