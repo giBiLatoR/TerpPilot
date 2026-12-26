@@ -52,6 +52,31 @@ def play(w):
 
 
 class Turns(unittest.TestCase):
+    def test_incomplete_session_status_cannot_authorize_management(self):
+        for partial in (True, False):
+            with self.subTest(partial=partial):
+                actions = []
+                def serve(step, window):
+                    actions.append(step["act"])
+                    if step["act"] == "status":
+                        step.observe([dict(app="t3", ok=True, partial=partial, rows=[
+                            dict(id="81", state="needs_you", _request=(17,))])])
+                        return "I could only check some sessions" if partial else "One waiting for you."
+                    return "Accepted"
+                part = Fake(DO={"agent"}, serve=serve)
+                steps = iter([dict(do="agent", act="status"), dict(do="agent", act="send", to="Job 81", text="Continue")])
+                def plan(text):
+                    step = next(steps, None)
+                    return [step, dict(do="look")] if step else "look wait\n"
+                w = Stage()
+                p, desktop = planner(w, plan)
+                p.host = Fake(addons={"agents": part}, owner=lambda do: part if do == "agent" else None)
+                result = p.run(SESSIONS, None, pilot.LOCAL_TURNS, desktop)
+                self.assertEqual(result["status"], "waiting", result)
+                self.assertEqual(actions, ["status"] if partial else ["status", "send"])
+                self.assertEqual(p.session_action, not partial)
+                self.assertFalse(w.did)
+
     def test_session_changes_during_a_returning_planner_pass(self):
         from unittest.mock import Mock
         def rows(a, b):
@@ -1902,6 +1927,108 @@ class SlowSessions(unittest.TestCase):
         self.assertIn("Reconnecting", watch.line)
         self.release()
         self.assertEqual(watch.seen(self.s), {"codex": {("shared", "needs_you", 2)}})
+
+
+class SessionCoverage(unittest.TestCase):
+    """A short panel snapshot cannot answer a question about every session."""
+    def setUp(self):
+        import agents
+        from agent_connect.core import ConnectError, ThreadList
+        from agent_connect.hub import Hub
+
+        self.rows, self.limits, self.failed = [], [], False
+        def listing(limit):
+            self.limits.append(limit)
+            if self.failed and limit > 80:
+                raise ConnectError("t3: temporary read failure")
+            return ThreadList([dict(r) for r in self.rows], limit)
+
+        self.adapter = Fake(list=listing, read=Mock(return_value=[]), send=Mock(), close=lambda: None)
+        host = Fake(addons={}, push=Mock(), approve=Mock(return_value=False), said=SESSIONS)
+        with patch.object(agents.parts, "stays", return_value=True):
+            self.part = agents.Agents(host, Hub(dict(t3=self.adapter)))
+        self.addCleanup(self.part.close)
+        self.part.private = lambda *args: False
+        self.part.session_rules = lambda: ()
+        host.addons["agents"] = self.part
+        self.s = Fake(host=host, epoch=1, terppilot=Fake(steps=[], written=[]), pending=False,
+                      dictation=Fake(on=False), push=host.push)
+
+    def start(self, count):
+        rows = [dict(app="t3", id=str(i), title=f"Job {i}", state="idle", status="completed",
+                     updated=1700000000 - i, extra="") for i in range(1, count + 1)]
+        self.rows = rows[:81]  # the first observation can be complete even if the next exceeds the limit
+        self.s.standing = horizon.Watch(1, SESSIONS, "sessions", self.s)
+        self.rows = rows
+        self.rows[-1].update(state="needs_you", _request=(17,))  # no timestamp or order change
+        panel = self.part.look()[0]
+        self.assertTrue(panel.get("partial"))
+        self.assertEqual(len(panel["rows"]), 80)
+        self.assertFalse(any(r["state"] == "needs_you" for r in panel["rows"]))
+        self.limits.clear()
+
+    def poll(self):
+        self.s.jobs = Fake(get=Mock(side_effect=[queue.Empty, None]), empty=lambda: True)
+        return self.s.standing.next_job(self.s)
+
+    def test_a_fresh_partial_panel_cannot_hide_an_approval_on_thread_81(self):
+        self.start(81)
+        watch = self.s.standing
+        self.assertEqual(self.poll(), (1, SESSIONS, [], watch))
+        self.assertTrue(any(limit > 80 for limit in self.limits))
+        self.assertEqual(watch.due, {"t3"})
+        self.assertIn(("81", "needs_you", (17,)), watch.last["t3"])
+        self.adapter.read.assert_not_called()
+        for act in ("waiting", "status"):
+            read = horizon.SessionRead(do="agent", act=act)
+            self.assertIn("Job 81", self.part.serve(read))
+            self.assertFalse(read.incomplete)
+            self.assertEqual(read.seen["t3"], watch.last["t3"])
+        self.assertIsNone(self.poll())  # no second wake for that request
+        self.adapter.send.assert_not_called()
+        self.s.host.approve.assert_not_called()
+
+    def incomplete(self, count, failed):
+        self.start(count)
+        self.failed = failed
+        self.poll()
+        self.assertTrue(any(limit > 80 for limit in self.limits))
+        self.assertFalse(self.s.standing.due)
+        for act in ("waiting", "status"):
+            read = horizon.SessionRead(do="agent", act=act)
+            answer = self.part.serve(read)
+            self.assertIn("t3", read.incomplete)
+            self.assertTrue(answer)
+            self.assertNotIn("none of your agents", answer.lower())
+        self.adapter.read.assert_not_called()
+        self.adapter.send.assert_not_called()
+        self.s.host.approve.assert_not_called()
+
+    def test_a_deeper_read_after_a_partial_one_does_not_replay_the_same_request(self):
+        self.start(81)
+        self.assertIsNotNone(self.poll())
+        watch = self.s.standing
+        watch.due.clear()
+        before = watch.last
+        self.rows.extend(dict(self.rows[0], id=str(i)) for i in range(82, 502))
+        self.assertIsNone(self.poll())
+        self.assertEqual(watch.last, before)
+        self.assertIn("t3", watch.incomplete)
+        self.assertIn("some sessions", watch.line)
+        self.rows = self.rows[:81]
+        self.assertIsNone(self.poll())
+        self.assertFalse(watch.incomplete)
+        self.rows[-1]["_request"] = (18,)
+        self.assertIsNotNone(self.poll())
+        self.assertEqual(watch.due, {"t3"})
+        self.adapter.send.assert_not_called()
+        self.s.host.approve.assert_not_called()
+
+    def test_a_blocker_past_the_deep_limit_is_not_an_all_clear(self):
+        self.incomplete(501, False)
+
+    def test_a_failed_deep_read_is_not_an_all_clear(self):
+        self.incomplete(81, True)
 
 
 class ManagementRecovery(unittest.TestCase):

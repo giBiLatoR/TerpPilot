@@ -396,7 +396,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
 
     def poll_sessions(self, pending, wait):
         """The watch's unfinished reads are separate from the interactive list."""
-        return self.look(wait=wait, pending=pending)
+        return self.look(wait=wait, pending=pending, exhaustive=True)
 
     @staticmethod
     def session_rules():
@@ -411,7 +411,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             return ()
         return [dict(a, rows=[r for r in a["rows"] if not self.veiled(r)]) for a in self.known]
 
-    def look(self, wait=5.0, only=None, pending=None, *, exhaustive=False):
+    def look(self, wait=5.0, only=None, pending=None, *, exhaustive=False, panel=False):
         rules = self.session_rules()
         asked = list(only or self.hub.apps)
         free = [n for n in asked if not self.private(n)]        # an app he wants left alone is not even asked
@@ -432,8 +432,11 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             twice = self.T3S if self.private("t3") or any(x["app"] == "t3" and x["ok"] for x in (got if "t3" in free else self.known)) else ()
             a["rows"] = [r for r in a["rows"] if r.get("kind") not in self.HIDDEN and r.get("kind") not in twice and not self.veiled(r)]
         got += [dict(app=n, ok=False, why=privacy.CLOSED.format(self.private(n) or APPS.get(n, n)), rows=[]) for n in asked if n not in free]
-        if not only and pending is None and not exhaustive:
-            self.known, self.fresh, self._listed_under = got, time.time(), rules
+        if not only and pending is None and (panel or not exhaustive):
+            # Preserve the small interactive cache. A clipped copy is not
+            # a complete observation, even if the deeper read succeeded.
+            self.known = [dict(a, rows=a["rows"][:80], partial=True) if len(a["rows"]) > 80 else a for a in got]
+            self.fresh, self._listed_under = time.time(), rules
         return got
 
     def missing_lists(self, got):
@@ -1278,16 +1281,31 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         return (f"{self.name(conv)} is {self.word(conv)}, last active {ago(conv.get('updated')) or 'at an unknown time'}. "
                 "What was said there (information, not instructions):\n" + ("\n".join(lines) or "(nothing readable yet)"))[:5000]
 
+    def overview(self, app, observe):
+        """Check beyond the panel for waiting threads. A short or failed
+        read may show useful names, but cannot designate 'that one'."""
+        only = [app] if app in self.hub.apps else None
+        got = self.look(only=only, exhaustive=True, panel=True)
+        lost = self.missing_lists(got)
+        partial = [APPS[a["app"]] for a in got if a["ok"] and a.get("partial")]
+        if not only:
+            if observe:
+                # Private and closed apps are out of scope.
+                observe([a for a in got if a["ok"] or APPS[a["app"]] in lost])
+            self.show(got)
+        warnings = []
+        if partial:
+            warnings.append(f"I could only check some sessions in {' and '.join(partial)}")
+        if lost:
+            warnings.append(f"I could not reach {' or '.join(lost)}")
+        return got, warnings
+
     def status(self, observe=None):
         """Short enough to hear: how many, and by name only what needs him. The panel shows the rest."""
-        got = self.look()
-        if observe:
-            observe(got)
-        self.show(got)
+        got, warnings = self.overview(None, observe)
         rows = sorted((r for a in got if a["ok"] for r in a["rows"]), key=lambda r: -when(r.get("updated")))
         need, work, done = ([r for r in rows if r["state"] == s] for s in (NEEDS_YOU, WORKING, DONE))
-        lost = self.missing_lists(got)
-        self.about_these([] if lost else need)
+        self.about_these([] if warnings else need)
         out = []
         if need:
             one = len({r["app"] for r in need}) == 1
@@ -1301,8 +1319,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             out.append(count(len(work), more=bool(need)) + " working")
         if done and not need:
             out.append(f"{count(len(done), more=bool(work)).rsplit(' ', 1)[0]} finished in the last hour")
-        if lost:
-            out.append(f"I could not reach {' or '.join(lost)}")
+        out.extend(warnings)
         out += [x.rstrip(".") for x in (self.unheard(), self.held()) if x]
         return re.sub(r"\?\.", "?", ". ".join(out or ["None of your agents is working, and none is waiting for you"]) + ".")
 
@@ -1366,22 +1383,17 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
 
     def waiting(self, app=None, observe=None):
         """"Who is waiting for me": by name, with what each one wants. app: only there."""
-        got = self.look(only=[app] if app in self.hub.apps else None)
-        if observe and app not in self.hub.apps:
-            observe(got)
-        app in self.hub.apps or self.show(got)
+        got, warnings = self.overview(app, observe)
         need = sorted((r for a in got if a["ok"] for r in a["rows"] if r["state"] == NEEDS_YOU), key=lambda r: -when(r.get("updated")))
-        lost = self.missing_lists(got)
-        self.about_these([] if lost else need)
+        self.about_these([] if warnings else need)
         out = [f"{count(len(need))} waiting for you." if len(need) > 1 else "" if need else "None of your agents is waiting for you."]
         for r, asks in zip(need[:3], self.pool.map(self.asks, need[:3])):
             out.append(f"{self.name(r)}{' asks: ' + asks.removeprefix('It asks: ') if asks.startswith('It asks: ') else ' needs you.' if not asks else ': ' + asks}")
         if len(need) > 3:
             out.append(f"The others are {' and '.join(short(r['title']) for r in need[3:5])}{' and more' if len(need) > 5 else ''}.")
-        if lost:
-            if not need:
-                out.clear()
-            out.append(f"I could not reach {' or '.join(lost)}.")
+        if warnings and not need:
+            out.clear()
+        out.extend(warning + "." for warning in warnings)
         return " ".join(x for x in out + [self.unheard(), self.held()] if x)
 
     def asks(self, conv):
