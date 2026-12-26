@@ -2462,11 +2462,15 @@ class Session:
 
     def at_work(self):
         """Is there anything that a typed stop, or Escape twice, could end?"""
-        return bool(self.active or self.pending or self.trying or self.his_part() or not self.jobs.empty() or self.alone and self.speaking or self.dictation.on or self.terppilot.roll.on or self.ringing or self.host.busy())
+        return bool(self.active or self.pending or self.trying or self.his_part() or not self.jobs.empty() or self.alone and self.speaking or self.dictation.on or self.terppilot.roll.on or self.ringing or self.host.busy() or self.summing())
 
     def running(self, text):
         """Is there anything that these words could end? A teammate that an add-on has at work beside the PC, and a video he follows, count only for a plain stop, and only when there is no job. So does a PC about to shut down."""
-        return bool(self.active or self.pending or self.his_part() or (words.is_stop(text) or words.stops_all(text)) and self.routine() or not self.terppilot.roll.on and (words.is_stop(text) or words.stops_all(text)) and (extras.those(self.host, "busy") or self.followed() or "system" in self.host.addons and self.host.system.busy()))
+        return bool(self.active or self.pending or self.his_part() or (words.is_stop(text) or words.stops_all(text)) and (self.routine() or self.summing()) or not self.terppilot.roll.on and (words.is_stop(text) or words.stops_all(text)) and (extras.those(self.host, "busy") or self.followed() or "system" in self.host.addons and self.host.system.busy()))
+
+    def summing(self):
+        """What went on in his chats is being read, and he has not heard it yet."""
+        return bool(door.ask(self.host, "agents", "summing"))
 
     def routine(self):
         """A routine is going on, perhaps in a step that only waits: then nothing else shows that there is something to stop."""
@@ -2486,6 +2490,8 @@ class Session:
             self.piece = ("", 0.0)              # what he says after Stop is not the rest of that sentence
             self.voice.hush()
         self.epoch += 1             # drops anything still waiting or thinking. First, so that what is just beginning sees it too
+        if not quiet:
+            door.ask(self.host, "agents", "letgo")      # what is only being put together for him to hear. Before the rest, which can take a moment
         self.terppilot.halted = True
         self.unasked()
         self.terppilot.roll.stop()
@@ -2534,10 +2540,11 @@ class Session:
             return f"Should I {what[0].lower() + what[1:]}?"
         return f"{what}{': ' + below(item) if item else ''}. Should I?"
 
-    def approve(self, what, chosen="", who="", many=()):
+    def approve(self, what, chosen="", who="", many=(), still=None):
         """Blocks the job until the user says or clicks yes. Anything unclear, late or missing is a no.
         Work in the background may ask as well, so one question waits for the one before it. who: the other program that wants it.
-        many: a list this one yes is for. All of it is on the card, the first few are said."""
+        many: a list this one yes is for. All of it is on the card, the first few are said.
+        still: may he see it yet? Asked when it is its turn, because the question before it can take a while."""
         while not self.asking.acquire(timeout=.2):
             if door.left():
                 return False
@@ -2545,7 +2552,7 @@ class Session:
             if p and p.get("lent"):                 # that one can wait, and is open somewhere else as well
                 self.answer(False, "later", p)
         try:
-            return not door.left() and self.ask_him(what, chosen, who or getattr(extras.ASKING, "who", ""), many, own=who.startswith("The add-on ")) and not door.left()       # a step that nobody waits for any more gets no yes
+            return not door.left() and (not still or still()) and self.ask_him(what, chosen, who or getattr(extras.ASKING, "who", ""), many, own=who.startswith("The add-on ")) and not door.left()       # a step that nobody waits for any more gets no yes
         finally:
             self.asking.release()
 

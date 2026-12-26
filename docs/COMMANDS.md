@@ -148,9 +148,12 @@ More: [Agents: yours, and its own](TEAM.md).
 - "Have an agent compare these three laptops while I keep working."
 - "How are the agents doing?" "Tell the laptop one to leave out anything over two thousand."
 - "Ask Codex what broke the build." It writes to the Claude, Codex, Antigravity or T3 Code app you have open and reads you the answer.
+- "Write Codex a proper prompt to make the login page quicker." You say it in a few words, it writes the whole message, and you see it before it goes out.
 - "Go to the login thread." "Back to the other one." "Open the thread that is waiting for me." In [T3 Code](TEAM.md#t3-code), without a model.
+- "How are my PRs doing?" "Tell me when PR 133 is merged." "Go to the thread for PR 133." For the pull requests of your [threads in T3 Code](TEAM.md#t3-code), without a model.
 - "Ask Claude and Codex what we should charge, and tell me where they disagree."
 - "Give Codex what Claude just said." "Who is waiting for me?" "Read me the rest."
+- "Read the last hour of my agents' chats and give me a summary." "Catch me up on Codex." Two or three sentences out loud, and a line for each chat on the screen.
 - "What did you tell Codex?" "What did the agents do today?" In the panel, under Agents, every agent has a History: what you asked, exactly what was sent to it, what came back, and what it asked you.
 
 ## It remembers
@@ -225,7 +228,7 @@ More: [Windows, files and clips](PC.md).
 | "What can you do?" | names a few things that fit the window in front. "Skip the tips" ends the first hints |
 | "Goodbye." | hangs up |
 
-**Other languages.** Settings, Language: English, Spanish, German, French, Portuguese, Italian, or Detect. Then "Abre YouTube y baja un poco", "Weck mich morgen um halb acht" and "Mets du lait sur la liste de courses" work at once too, and what it asks you a yes for is in your language. Some PCs need another speech model for it, and Settings says so. No native speaker has checked it yet. The settings page and most other words on the bar stay English. Dictation writes in the language you chose, but corrections such as "no, make that Thursday" work only in English.
+**Other languages.** Settings, Language: English, Spanish, German, French, Portuguese, Italian, or Detect. Then "Abre YouTube y baja un poco", "Weck mich morgen um halb acht" and "Mets du lait sur la liste de courses" work at once too, and so does going from one T3 Code thread to another. What it asks you a yes for is in your language. Some PCs need another speech model for it, and Settings says so. No native speaker has checked it yet. The settings page and most other words on the bar stay English. Dictation writes in the language you chose, but corrections such as "no, make that Thursday" work only in English.
 
 ## What it may know
 

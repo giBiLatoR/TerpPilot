@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path[:0] = [ROOT, LAB]
-import agents, agents_test, privacy, reflex, words                              # noqa: E402
+import agents, agents_test, privacy, reflex, tongue, words                              # noqa: E402
 import agent_connect.adapters.t3 as T                                           # noqa: E402
 from agent_connect.core import DONE, IDLE, NEEDS_YOU, WORKING, ConnectError, NotOpen      # noqa: E402
 from agent_connect.hub import Hub                                               # noqa: E402
@@ -45,8 +45,8 @@ class World:
     def command(self, args, text):
         self.calls.append((args, text))
         if args[:3] == ["auth", "session", "issue"]:
-            self.tokens = {f"secret{len(self.calls)}"}
-            return dict(sessionId="sess1", token=f"secret{len(self.calls)}")
+            self.tokens.add(new := f"secret{len(self.calls)}")          # the others stay good, as in the real one: two that ask at the same time do not lock each other out
+            return dict(sessionId="sess1", token=new)
         if args[:2] == ["thread", "send"]:
             if args[2] not in {t["id"] for t in self.threads}:
                 return "Error: The thread was not found. (404)\n    at somewhere"
@@ -360,7 +360,8 @@ def meanwhile():
 def by_name():
     """The one rule for T3 Code: it goes out without a question only when he says the name of the thread, or "this thread", right where the message gets its address."""
     sent, starts = (lambda: [c for c in W.calls if c[0][:2] == ["thread", "send"]]), (lambda: [c for c in W.calls if c[0][:2] == ["thread", "start"]]); a, h, g, *_ = made(at="c3"); W.threads[2]["title"] = "Price list"; hides = privacy.names.hides
-    def tell(said, to, text="Run the tests", order=None): h.said, h.order = said, order; h.asked.clear(); n = len(sent()); r = says(lambda: a.serve(dict(act="send", to=to, text=text), g)); return "asked" if h.asked and len(sent()) == n else sent()[-1][0][2] if len(sent()) > n else r
+    # .02: the clock of Windows goes in steps of 16 ms, and the same words to the same thread at the same moment are one message
+    def tell(said, to, text="Run the tests", order=None): time.sleep(.02); h.said, h.order = said, order; h.asked.clear(); n = len(sent()); r = says(lambda: a.serve(dict(act="send", to=to, text=text), g)); return "asked" if h.asked and len(sent()) == n else sent()[-1][0][2] if len(sent()) > n else r
     for said, to, id in (("tell the login page thread to run the tests", "Login page", "a1"), ("okay, tell the login page thread in t3 code to run the tests", "Login page", "a1"), ("in t3 code, tell the login page thread to run the tests", "Login page", "a1"),
                          ("can you please ask login page to run the tests", "Login page", "a1"), ("tell this thread to run the tests", "this thread", "c3"), ("tell the price list thread: run the tests", "Price list", "c3"), ("write to the price list one that it should run the tests", "Price list", "c3"),
                          ("send run the tests to the login page thread", "Login page", "a1"), ("send \"run the tests\" to the price list thread in t3 code please", "Price list", "c3"), ("open the firefox menu thread and tell the login page one to run the tests", "Login page", "a1")):
@@ -430,7 +431,40 @@ def by_name():
     check("and it is one word for each word", agents.spelled("\u0917\u0940\u0924\u093e \u0926\u0947\u0935\u0940") == ["\u0917\u0940\u0924\u093e", "\u0926\u0947\u0935\u0940"], agents.spelled("\u0917\u0940\u0924\u093e \u0926\u0947\u0935\u0940"))
 
 
+def whole_titles():
+    """A password in a title is not said, and all the same another chat of that name is noticed."""
+    a, h, g, *_ = made(at="c3"); apps = a.hub.apps; codex = apps["codex"]; codex.rows[0] = ("x1", "Password is broken in the price table", *codex.rows[0][2:]); a.look(); h.said = h.order = "tell the price thread to run the tests"
+    row = next(r for x in a.known if x["app"] == "t3" for r in x["rows"] if r["id"] == "c3"); two = a.addressed(row, "Run the tests.", g); codex.rows[0] = ("x1", "Something else", *codex.rows[0][2:]); a.look(); check("two of that name in two apps: he sees first which one it is for", not two and a.addressed(row, "Run the tests.", g), (two, row))
+
+
+def last_hour():
+    """"Read the last hour and give me a summary": of the thread that is open, and what he missed is everywhere."""
+    a, h, g, *_ = made(at="c3"); mind = []; h.brain = lambda kind: SimpleNamespace(ask=lambda text, still=None: mind.append(text) or dict(final="All is well.")); h.live = True; hides = privacy.names.hides
+    W.talk["c3"], W.talk["a1"] = [("user_message", "Look at the lamp price"), ("assistant_message", "The lamp costs ten now.")], [("user_message", "Fix the login"), ("assistant_message", "The login works.")]
+    def hears(text):
+        mind.clear(); n, step = len(h.pushed), quick(a, text, g); first = step and says(lambda: a.serve(step, g)); end = time.time() + 5
+        while step and len(h.pushed) == n and time.time() < end: time.sleep(.02)
+        return step and step["to"], first, "".join(mind)
+    for text in ("Read the last hour and give me a summary", "Sum up the last two hours", "Catch me up on this thread"):
+        to, first, asked = hears(text); check(f'"{text}": the one that is open', to == ["this thread"] and "Reading Price list in T3 Code" in first and "ten now" in asked and "login works" not in asked, (to, first, asked[-300:]))
+    for text in ("What did I miss?", "What happened in the last hour?", "What did my agents do in the last hour?", "Catch me up"):
+        to, first, asked = hears(text); check(f'"{text}": all of them', to == [] and "ten now" in asked and "login works" in asked, (to, first, asked[-300:]))
+    to, first, asked = hears("What did Codex do in the last hour?"); check("Codex works in T3 Code as well", to == ["codex"] and "ten now" in asked and "The user: Send the report" in asked and "Fix the Firefox menu" not in asked, (to, first, asked[-600:]))
+    apps = a.hub.apps; a.hub.apps = {"t3": apps["t3"]}; to, first, asked = hears("What did Claude do in the last hour?"); check("Claude is there in T3 Code only", to == ["claude"] and "Reading one chat" in first, (to, first)); a.hub.apps = apps
+    check("and then \"go there\" is the one that was summed up", hears("Catch me up on the login page thread")[0] == ["the login page thread"] and (a.lately() or {}).get("id") == "a1", a.lately())
+    g.at = g.url = ""; g.read(); check("no thread is open: all of them", hears("Read the last hour and give me a summary")[0] == []); g.at = "c3"; g.read()
+    try: privacy.names.hides = lambda app, title="": "it" if "lamp-shop" in str(title).lower() else ""; a.look(); to, first, asked = hears("What did I miss?"); check("the threads of a private project are left out", "ten now" not in asked and "login works" not in asked, (first, asked[-300:]))
+    finally: privacy.names.hides = hides; a.look()
+
+
+def ready():
+    """He speaks German and has threads in T3 Code: the first look at them makes the sentences about them ready."""
+    tongue.known.cache_clear(); tongue.use("de")
+    try: check("before it they are not", "threads" not in vars(tongue.known("de"))); a, *_ = made(); check("and with the first look they are", "threads" in vars(tongue.known("de")))
+    finally: tongue.use("en")
+
+
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server); PORT = server.server_address[1]; threading.Thread(target=server.serve_forever, daemon=True).start(); home(PORT)
-    connection(); places(); there(); stands(); sends(); meanwhile(); by_name()
+    connection(); places(); there(); stands(); sends(); meanwhile(); by_name(); last_hour(); whole_titles(); ready()
     print("t3: " + (f"{len(BAD)} bad: {BAD}" if BAD else "all good") + f", after {time.time() - START:.0f} s"); sys.stdout.flush(); os._exit(bool(BAD))
