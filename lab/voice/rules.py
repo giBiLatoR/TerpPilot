@@ -1664,6 +1664,17 @@ def a_project_of_t3_code_that_he_did_not_name_is_shown_first():      # the model
         return False
     return "weather notes" in shown(said, "weather notes") and not shown(said, "lamp-shop") and not shown(said.replace("t3 code", "t3 code in the weather notes project"), "weather notes") and "lamp-shop" in shown(said.replace("t3 code", "t3 code in the weather notes project"), "lamp-shop")
 
+def a_message_that_a_model_wrote_is_shown_whole_first():         # he named the agent, but these are not his words. Without the word "proper" they are, and go at once
+    import agents_test
+    text, cards = "Make the login page quicker.\nKeep how it looks.\nDo not add a package.\nTell me the time before and after.", []
+    def out(said, yes, wrote=text, **step):
+        a, h, apps = agents_test.made(said); cards.clear(); h.engaged, h.forget, h.brain = False, lambda whose: None, lambda kind="fast", whose=None: Fake(ask=lambda t, **_: dict(final=wrote)); h.approve = lambda what, item="", many=(): cards.append(list(many) or [item]) or yes
+        try: a.serve(dict(dict(act="send", to=["Codex"], text="Make the login page quicker."), **step))
+        except agents_test.pc.Declined: pass
+        agents_test.until(lambda: not a.writing); return len(apps["codex"].sent), sum(cards, [])
+    said = "tell codex to make the login page quicker"
+    return out(said, False) == (1, []) and out(said, False, proper=True) == out(said, False, proper="true") == (0, text.split("\n")) and out(said, True, proper=True) == (1, text.split("\n")) and out(said, False, "Make the login page quicker.", proper=True)[0] == 0 and len(cards) == 1 or print("   ", cards)
+
 bad = 0
 came = {}
 CALLS = (swallowed_answer_is_told_again, heard_answer_is_not_told_again, question_after_an_order_is_what_runs, words_after_a_pause_do_not_run_the_first_ones_again, order_is_pressed_once_with_the_real_planner, cancel_reaches_the_real_planner, new_order_ends_the_old_one, cancel_and_the_new_order_in_two_breaths, order_without_a_cancel_waits_its_turn)
@@ -1676,6 +1687,7 @@ TESTS += (shift_does_not_change_what_a_key_presses, enter_in_a_search_box_asks_i
 TESTS += (voice_new_documents_need_a_new_yes,)
 assert HALF in ("", "paint", "talk", "talk1", "talk2"), HALF
 TESTS += (a_page_in_a_usual_window_sends_with_enter,)
+TESTS += (a_message_that_a_model_wrote_is_shown_whole_first,)
 TESTS += (a_first_part_never_needs_a_yes, a_project_of_t3_code_that_he_did_not_name_is_shown_first)
 TESTS += (dictation_opens_once, dictation_passed_on_in_pieces, dictation_cannot_answer)
 TESTS += (speech_noticed_while_checking_a_yes, a_long_warning_in_a_coloured_target_is_heeded, a_file_goes_only_where_he_agreed,)
