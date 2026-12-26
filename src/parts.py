@@ -17,7 +17,7 @@ FILE = Path(os.environ.get("TERPPILOT_SETUP") or HERE.parent / "data" / "setup.t
 BRAINS = ("claude", "chatgpt", "api", "local")
 MODELS = dict(claude=("claude-sonnet-5-6", "claude-opus-5-6"), chatgpt=("gpt-6.2-sol", "gpt-6.3-astra"), anthropic=("claude-sonnet-5-6", "claude-opus-5-6"))      # who plans, who thinks
 MIND = dict(use=str, model=str, effort=str, maker=str, address=str, key=str, context=int, sees=bool, rules=str, extra=dict)
-FIELDS = dict(brain=MIND, thinker=MIND, voice=dict(use=str, name=str, engine=str, speed=int, address=str, model=str, speaker=str), ears=dict(use=str, device=str, address=str, model=str), addons=dict(use=list, leave_out=list, extra=list))
+FIELDS = dict(brain=MIND, thinker=MIND, voice=dict(use=str, name=str, engine=str, speed=int, address=str, model=str, speaker=str, key=str), ears=dict(use=str, device=str, address=str, model=str, key=str), addons=dict(use=list, leave_out=list, extra=list))
 SERVER = ("command", "args", "keys")
 CHOICES = {("brain", "rules"): ("auto", "short", "full"), ("brain", "use"): BRAINS, ("thinker", "use"): BRAINS, ("brain", "maker"): ("anthropic", "openai"), ("thinker", "maker"): ("anthropic", "openai"),
            ("voice", "use"): ("chatgpt", "local", "none"), ("voice", "engine"): ("auto", "windows", "kokoro", "piper", "server"), ("ears", "use"): ("auto", "elevenlabs", "large", "small", "tiny", "server", "off"), ("ears", "device"): ("auto", "gpu", "cpu")}
@@ -74,6 +74,9 @@ def read(path=None, said=None):
     if out["voice"]["use"] == "local" and out["ears"]["use"] == "off":
         raise Wrong(f"{path.name}: the local voice needs this PC's ears, and [ears] is off")
     for table, field in (("ears", "use"), ("voice", "engine")):
+        key = out[table].get("key")
+        if key is not None and (not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", key) or is_key(key)):
+            raise Wrong(f"{path.name}: key in [{table}] is the name of an environment variable, never the key itself")
         if out[table].get(field) == "server" and not web(out[table].get("address", "")):
             raise Wrong(f"{path.name}: say where the speech server for [{table}] is, as address = \"http://other-pc:8000/v1\"")
     return out
@@ -83,7 +86,7 @@ def web(address):
     """Could a server be there?"""
     try:
         u = urlsplit(address)
-        return u.scheme in ("http", "https") and bool((u.hostname or "").encode("idna")) and (u.port is None or u.port > 0) and not u.username and not u.query
+        return u.scheme in ("http", "https") and bool((u.hostname or "").encode("idna")) and (u.port is None or u.port > 0) and u.username is None and not u.query and not u.fragment
     except ValueError:                          # a port or a name that cannot be
         return False
 

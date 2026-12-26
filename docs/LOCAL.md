@@ -107,7 +107,17 @@ Without `--quiet` it writes all it is given into its window. The first sentence 
 
 **Others that were tried:** [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) (voices, port 8880) and [Speaches](https://github.com/speaches-ai/speaches) (voices and ears, port 8000), both in Docker. Anything else that answers like OpenAI's `/v1/audio/speech` or `/v1/audio/transcriptions` should work, if it can send the voice as WAV.
 
-**On another PC:** start it there so that your network can reach it, type its address on the settings page and press **Find**. What you say or hear then travels over your network without encryption, unless the address begins with https. A server that wants a password does not work yet. What it writes down counts as your words, also as your yes: [who can say yes](SAFETY.md#what-needs-your-yes).
+**On another PC:** start it there so that your network can reach it, type its address on the settings page and press **Find**. What you say or hear then travels over your network without encryption, unless the address begins with https. What it writes down counts as your words, also as your yes: [who can say yes](SAFETY.md#what-needs-your-yes).
+
+**If the server needs a key** (a Bearer token), open *Edit environment variables for your account* in Windows. Add a variable called `SPEECH_KEY` and put the key there. In `data/setup.toml`, give the server's full address and the variable's name under `[ears]` to have it listen, or under `[voice]` to have it talk. For both, put the two lines in both places.
+
+```toml
+[ears]                       # or [voice]
+address = "https://speech.example.com/v1"
+key = "SPEECH_KEY"
+```
+
+Never put the key itself in the file or the address. On another PC the server needs HTTPS for a key. On this PC `http://127.0.0.1:8000/v1` works too. Start TerpPilot again and open **Settings**. It uses that key to list the models and voices at that address. Press **Try** or **Hear it**, then choose the row. Choosing another address drops the key for that part.
 
 **Without a server:** Kokoro and Piper are more natural English voices that run inside TerpPilot. This command says what it downloads and asks first. Then start TerpPilot again:
 

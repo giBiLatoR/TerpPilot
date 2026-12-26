@@ -50,6 +50,11 @@ class Pretend(BaseHTTPRequestHandler):
         out = out if isinstance(out, bytes) else json.dumps(out).encode(); self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
         self.close_connection = bool(self.plan.get("rude")) or self.close_connection        # hangs up without having said so
 
+    def parse_request(self):
+        ok = super().parse_request()
+        if ok: self.keys.append(self.headers.get("Authorization"))
+        return ok
+
     def do_GET(self):
         self.got.append((self.path, None, self.client_address[1])); lists = self.plan.get("lists", {})
         self.give(200, lists[self.path]) if self.path in lists else self.give(404, dict(detail="Not Found"))
@@ -85,7 +90,7 @@ class Pretend(BaseHTTPRequestHandler):
 
 
 def serve(port=0, **plan):
-    kind = type("Server", (Pretend,), dict(plan=plan, got=[])); s = ThreadingHTTPServer(("127.0.0.1", port), kind); s.daemon_threads, s.handle_error = True, lambda *_: None        # who hangs up on it is part of the test
+    kind = type("Server", (Pretend,), dict(plan=plan, got=[], keys=[])); s = ThreadingHTTPServer(("127.0.0.1", port), kind); s.daemon_threads, s.handle_error = True, lambda *_: None        # who hangs up on it is part of the test
     threading.Thread(target=s.serve_forever, kwargs=dict(poll_interval=.02), daemon=True).start(); kind.at, kind.site, kind.port = f"http://127.0.0.1:{s.server_port}/v1", s, s.server_port
     return kind
 
@@ -290,6 +295,33 @@ def offering():
     s = socket.create_server(("127.0.0.1", 0)); threading.Thread(target=lambda: [(c := s.accept()[0]).sendall(b"SSH-2.0-x\r\n") or c.close() for _ in range(3)], daemon=True).start(); check("something that is no web server is None", nearby.offers(f"http://127.0.0.1:{s.getsockname()[1]}/v1") is None)
 
 
+def keys():
+    import doctor
+    A = serve(); key, secret = "TEST_SPEECH_KEY", "only-a-pretend-password"; want = dict(address=A.at, key=key)
+    hear, say = nearby.Hears(want), nearby.Says(want)
+    try:
+        os.environ[key] = secret
+        hear.ask(SOUND); say.ask("Hello")
+        check("the key goes to both speech services, only in a header", A.keys == ["Bearer " + secret] * 2 and secret not in str(A.got))
+        A.plan.update(status=401, why=dict(detail="bad key " + secret)); n = len(A.got); r = raises(hear.ask, SOUND, "en")[0]
+        check("a refused key: no second try, and no key in the message", len(A.got) == n + 1 and "key" in r and secret not in r)
+        A.plan.update(status=500); r = raises(say.ask, "Hello")[0]; check("another mistake cannot give away the key either", r and secret not in r)
+        A.plan.update(status=200); r = raises(say.ask, "Hello")[0]; check("a mistake in place of the sound cannot give away the key either", r and secret not in r)
+        n = len(A.got); os.environ.pop(key)
+        check("no key: told which variable, and nothing sent", key in raises(hear.ask, SOUND)[0] and len(A.got) == n)
+        os.environ[key] = secret + "\r\nMore: x"; check("a key with a line break stays here", key in raises(say.ask, "Hello")[0] and len(A.got) == n)
+        os.environ[key] = secret
+        far = dict(want, address="http://other-pc:8000/v1"); one = nearby.Says(far); one.way.open = lambda: (_ for _ in ()).throw(AssertionError("went out"))
+        check("no key leaves the PC over plain http", "https://" in raises(one.ask, "Hello")[0])
+        for table in ("ears", "voice"):
+            r = raises(parts.read, said={table: dict(want, key="sk-" + secret)})[0]
+            check(f"[{table}] refuses the key itself", "variable" in r and secret not in r)
+        doctor.SHORT = True; doctor.rows.clear(); doctor.speech_keys(parts.read(said=dict(ears=dict(far, use="server"), voice=dict(want, use="local", engine="server", key="MISSING_SPEECH_KEY"))))
+        check("the check says to use https and which key is missing", len(doctor.rows) == 2 and "https://" in str(doctor.rows) and "MISSING_SPEECH_KEY" in str(doctor.rows) and secret not in str(doctor.rows))
+    finally:
+        hear.close(); say.close(); gone(A); os.environ.pop(key, None)
+
+
 def setup():
     import tomllib
     s = lambda t: parts.read(said=tomllib.loads(t)); home = '[brain]\nuse = "local"\nmodel = "q"\n'; far = '\naddress = "http://nas:9080/v1"\n'; here = '\naddress = "http://127.0.0.1:9080/v1"\n'
@@ -443,7 +475,7 @@ def window():
 
 
 if __name__ == "__main__":
-    for part in [globals()[n] for n in sys.argv[1:] if n in globals()] or (hearing, failing, always, captions_too, languages, sounds, talking, offering, setup, page):
+    for part in [globals()[n] for n in sys.argv[1:] if n in globals()] or (hearing, failing, always, captions_too, languages, sounds, talking, offering, keys, setup, page):
         start = P()
         try: part()
         except Exception as e:
