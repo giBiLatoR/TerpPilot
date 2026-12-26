@@ -87,7 +87,7 @@ def list_():
     off.host.terppilot.goal = "open the settings"; check("off: no other request hears of it", off.around() == "")
     was, box.chosen = box.chosen, iter([dict(inbox=True, skip="Slack"), {}]).__next__; s = said(box, "read my notifications"); check("the settings cannot be read a moment later: then nothing is read, also not what he left out", s.startswith("trouble") and "Slack" not in s, s); box.chosen = was
     h.choose(inbox=True); box.news("Mum", NOW - 86400); check("waiting for a program works like waiting for a person", len(box.news("Steam", NOW - 86400)) == 1 and len(box.news("Mum", NOW - 86400)) == 2)
-    box.mark, box.stamp, box.read_at, real = (NOW - 86400, NOW), None, -99.0, box.read; box.read = lambda since: (box.forget(), real(since))[1]; check("forgotten in the middle of a look: no error", isinstance(box.news("Mum", NOW - 60), list)); box.read = real
+    box.mark, box.stamp, box.read_at, real = (NOW - 86400, NOW - 86400), None, -99.0, box.read; box.read = lambda since: (box.forget(), real(since))[1]; check("forgotten in the middle of a look: no message told or kept", box.news("Mum", NOW - 86400) == [] and not box.held and box.mark is None); box.read = real
     check("off: the settings file is broken or empty", [((h.data / "settings.json").write_text(t, "utf-8"), box.on())[1] for t in ("", "[]", "{", '{"inbox": 1}', '{"inbox": "yes"}')] == [False] * 5); h.choose(inbox=True)
     h.terppilot.guest = 1; check("another program gets nothing", said(box, "what did I miss").startswith("trouble") and box.around() == ""); h.terppilot.guest = None
     pending = inbox.Inbox(Host(), Board(ROWS)); before = pending.board.read; pending.board.read = lambda *a: (before(*a), pending.host.choose(inbox=True, skip="WhatsApp"))[0]
@@ -105,6 +105,8 @@ def list_():
         tell(*a, **k)
     late.tell = interrupted; said(late, "what did I miss")
     check("stopped during the last look at the settings: still unread", not late.host.said_ and not late.asked_at and not late.last[2])
+    slow.board.read = lambda *a: (read(*a), slow.forget())[0]; said(slow, "who wrote about the lamp?", step=dict(do="inbox", ask="who wrote"))
+    check("forgotten while Windows looked: nothing sent or kept", not slow.host.sent and not slow.last[2])
     many = inbox.Inbox(Host(), Board([(i / 10, f"App {i % 40}", "Somebody with quite a long name", "word " * 300) for i in range(1500)])); s = said(many, "what did I miss"); check("1,500 of 40 programs stay short", len(s) < 700, len(s)); said(many, "who wrote", step=dict(do="inbox", ask="x")); check("and so does the question", len(many.host.sent[0]) < 30000, len(many.host.sent[0]))
     check("empty", said(inbox.Inbox(Host(), Board([])), "read my notifications") == "Nothing new in the last eight hours.")
     box.tell('Sam on WhatsApp: "Can I come?"', []); h.terppilot.goal = "tell him yes"; there = "Can I come" in box.around(); h.terppilot.goal = "open that folder and sort it"; check("the planner gets what was read out only when his words point to it", there and "Can I come" not in box.around())
