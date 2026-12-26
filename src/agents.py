@@ -823,10 +823,11 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         text = "\n\n".join(x for x in (text, quoted) if x)
         if not text:
             raise pc.Trouble("there is nothing to send yet; what should I tell them?")
-        found, shut, unclear = {}, {}, []       # all known before any is written to
-        for n in names:
+        convs = convs or {}
+        found, shut, unclear = {(c["app"], c["id"]): c for c in convs.values()}, {}, []       # all known before any is written to
+        for n in [n for n in names if n not in convs]:
             try:
-                c = (convs or {}).get(str(n)) or self.find(n, reach=True, window=window)
+                c = self.find(n, reach=True, window=window)
                 found[c["app"], c["id"]] = c
             except Shut as e:
                 shut[str(n)] = e
@@ -2668,8 +2669,9 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     def stop(self):
         """Waiting ends; what the agents are doing goes on."""
         self.letgo()
+        self.draft = None
         with self.lock:
-            self.turn, self.draft = self.turn + 1, None
+            self.turn += 1
             names, self.kept = [k["name"] for k in (self.was["kept"] if self.was else []) + self.kept], []
             if self.was is not None:
                 self.was = dict(open=[], kept=[])
