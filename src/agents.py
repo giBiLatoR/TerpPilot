@@ -1039,7 +1039,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 except Shut:
                     pass                        # that one gets it when its app is open again
         rows = [*convs.values(), *(self.now(self.within(old)).values() if old else ())]        # every chat that something in it comes from
-        apps = {a for n in [*names, str(step.get("with") or "")] for a, how in CALLED.items() if re.search(rf"\b(?:{how})\b", n.lower())} | (old["apps"] if old else set())
+        apps = {a for n in names for a, how in CALLED.items() if re.search(rf"\b(?:{how})\b", n.lower())}
+        model = str(step.get("with") or "").strip() or next((APPS[a] for a in ("claude", "codex", "agy") if a in apps), None)         # as in new()
+        works = lambda: {self.worker(where, model)} if new and where else set()
+        apps |= works() | (old["apps"] if old else set())
         key = "prompt", text, change, *names
         with self.lock:
             if mine not in self.composing:
@@ -1051,10 +1054,12 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
         def still(to=()):
             """Each of these can take a while: a model that starts, a card that waits for him. By then he may have let go of it, or have made something private that it comes from or goes to. to: chats that were found just now."""
-            if mine in self.composing and not self.unchanged([*rows, *to], homes, apps):
+            if mine in self.composing and not (self.unchanged([*rows, *to], homes, apps) and works() <= apps):
                 raise pc.Trouble("I could not verify that chat again, so nothing was sent")
             if mine not in self.composing:
                 raise pc.Declined("he let go of it")
+            if (d := self.draft) and d["mine"] is mine:
+                d["out"] = True                 # he has said yes, and it goes out now
 
         def go(said=agentlog.wish(self.host)):
             agentlog.mine.said, draft = said, None          # by then he may have said something else
@@ -1086,10 +1091,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                     self.host.say(f"The message: {plain(e)}.")
             except Exception as e:
                 self.host.log("note", text=f"agents.compose: {e!r}"[:200])
-                if draft:                       # it may be there: then his next word does not send it again
+                if out := draft and draft.get("out"):       # it may be there: then his next word does not send it again
                     self.sent_off(draft)
                 if mine in self.composing:
-                    self.host.say("I do not know whether the message arrived. Look in that chat before you send it again." if draft else "The message did not work out, so nothing was sent.")
+                    self.host.say("I do not know whether the message arrived. Look in that chat before you send it again." if out else "The message did not work out, so nothing was sent.")
             finally:
                 self.composed(mine)
                 self.writing.discard(key)
@@ -1108,6 +1113,16 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             if (c["app"], c["id"]) not in rows:
                 raise pc.Trouble(next((f"{APPS[a['app']]}: {a['why']}" for a in got if a["app"] == c["app"] and not a["ok"]), "I do not see that chat any more"))
         return {k: rows[c["app"], c["id"]] for k, c in convs.items()}
+
+    def worker(self, where, model):
+        """Whose agent would work in a new thread of that project."""
+        try:
+            by = self.hub["t3"].worker(where["id"], model)
+        except ConnectError as e:
+            raise pc.Trouble(f"{APPS['t3']}: {plain(e)}")
+        if shut := by and self.private(by):
+            raise pc.Trouble(f"{APPS.get(by, by)}: {privacy.CLOSED.format(shut)}")
+        return by
 
     def homes(self, them):
         """The same projects of T3 Code as they are now."""

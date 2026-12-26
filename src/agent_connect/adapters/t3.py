@@ -336,6 +336,12 @@ class T3Adapter(Adapter):
         return {"app": "t3", "id": got["threadId"], "title": name or "(untitled)", "by": "", "status": "running", "state": WORKING, "updated": time.time(),
                 "steps": 0, "extra": where["folder"], "place": where["title"], "seen": 0.0, "_project": where["id"], "receipt": receipt}
 
+    def worker(self, project: str, want: Optional[str] = None) -> str:
+        """Whose agent would work in a new thread there, by the names used here. "" if only T3 Code knows."""
+        pick = self._model(project, want)
+        where = next((p for p in self._shell(5).get("projects") or [] if p.get("id") == project), {})
+        return self._by({"modelSelection": {"instanceId": pick[1]} if pick else where.get("defaultModelSelection")})
+
     def _model(self, project: str, want: Optional[str] = None) -> tuple:
         """A project without a model of its own wants one named: that of the thread he used last there, or else anywhere. want: one he asks for, out of those he has used."""
         s = self._shell(5)

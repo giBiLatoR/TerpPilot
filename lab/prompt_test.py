@@ -114,6 +114,8 @@ def changes():
         if landed: x.landed = lambda *_: (_ for _ in ()).throw(landed)
         else: a.push = lambda what, *_, **k: (_ for _ in ()).throw(RuntimeError("x")) if what == "sent" else push(what, *_, **k)
         a.serve(CODEX); done(a, h); check(f"{why}: he hears that, and it is not sent again", len(x.sent) == 1 and ("checking that it arrives" if landed else "do not know whether the message arrived") in h.spoken[-1] and "what should the agent do" in says(lambda: a.serve(dict(again))), (x.sent, h.spoken)); a.push = push; a.stop()
+    a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); h.yes, n = lambda: (_ for _ in ()).throw(RuntimeError("no card")), len(h.spoken); a.serve(again, g); done(a, h, n + 1); there = bool(a.draft); h.yes, n = True, len(h.spoken); a.serve(again, g); done(a, h, n + 1)
+    check("the card does not come up: nothing was sent, he hears just that, and can still send it", there and "nothing was sent" in h.spoken[n - 1] and len(sent()) == 1, (h.spoken, sent()))
     a, h, g = made(ASK_CODEX, plain=True); x = a.hub["codex"]; real = x.send; x.send = lambda *_, **__: (_ for _ in ()).throw(agents.ConnectError("codex: no answer")); a.serve(CODEX); done(a, h); x.send, n = real, len(h.spoken); a.serve(again); done(a, h, n + 1); check("nobody has it, because the app did not take it: he can send it after all", len(x.sent) == 1 and x.sent[0][1] == GOOD, (x.sent, h.spoken))
 
 
@@ -137,7 +139,12 @@ def fresh():
         elif "asked" in when: h.yes = named
         else: a.serve(NEW, g); done(a, h); h.yes = named
         a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"]) if "instead" in when else NEW, g); quiet(a); check(f"the project gets a private name {when}: it goes no further", not sent() and len(h.cards) == ("asked" in when) + 2 * ("instead" in when) and len(h.mind.got) == ("model" not in when) and "is not sent" not in a.around(), (sent(), h.cards, h.spoken)); W.projects[1]["title"] = called; shown()
-    a, h, g = made("start a new thread in the weather notes project with codex and a proper prompt to show the wind too", text); h.yes = lambda: hide("Codex") or True; a.serve(dict(NEW, **{"with": "Codex"}), g); quiet(a); shown(); check("Codex is to work in it, and is private by the time he says yes: the same", len(h.cards) == 1 and "with Codex" in h.cards[0][0] and not sent(), (h.cards, sent(), h.spoken))
+    standing, codex, claude = W.projects[1].get("defaultModelSelection"), dict(instanceId="codex", model="gpt-6.3"), dict(instanceId="claudeAgent", model="opus[1m]")
+    for what, more, default, now in (("Codex", {"with": "Codex"}, None, None), ("one of its models", {"with": "GPT 6.3"}, None, None), ("the usual one of that project, which is Codex,", {}, codex, None), ("the usual one of that project", {}, claude, codex)):
+        W.projects[1]["defaultModelSelection"] = default; a, h, g = made(f"start a new thread in the weather notes project with {what} and a proper prompt to show the wind too", text); h.yes = lambda: hide("Codex") or now and W.projects[1].update(defaultModelSelection=now) or True
+        a.serve(dict(NEW, **more), g); quiet(a); there = a.around() if not now else ""; n = len(h.mind.got); shut = says(lambda: a.serve(dict(NEW, **more, text="show the snow too"), g)); quiet(a); shown()
+        check(f"{what} is to work in it, and Codex works there and is private by the time he says yes: the same", len(h.cards) == 1 and not sent() and "is not sent" not in there, (h.cards, sent(), h.spoken, there)); check("  and the next one is not even written", len(h.mind.got) == n and "left alone" in shut, shut)
+    W.projects[1]["defaultModelSelection"] = codex; a, h, g = made("start a new thread in the weather notes project with a proper prompt to show the wind too", text); a.serve(NEW, g); done(a, h); check("else it begins there", len(sent()) == 1, (sent(), h.spoken)); W.threads.pop(); W.projects[1]["defaultModelSelection"] = standing
     a, h, g = made("start a new codex chat with a proper prompt to fix it", plain=True); h.yes = lambda: hide("Codex") or True; a.serve(dict(NEW, app="Codex")); quiet(a); shown(); check("Codex is private by the time he says yes: no new chat in it", len(h.cards) == 1 and not a.hub["codex"].talk, h.cards)
 
 
