@@ -364,10 +364,9 @@ class Privacy:
 
     def days(self):
         try:
-            days = json.loads((Path(self.host.data) / "settings.json").read_text("utf-8-sig")).get("keep", KEEP)
+            # The first start writes the number, also for a new user. If it could not, old logs must stay.
+            days = json.loads((Path(self.host.data) / "settings.json").read_text("utf-8-sig")).get("keep", 0)
             return days if type(days) in (int, float) and days >= 0 else 0
-        except FileNotFoundError:
-            return KEEP
         except (OSError, ValueError, AttributeError):       # it may say that he wants to keep them
             return 0
 
