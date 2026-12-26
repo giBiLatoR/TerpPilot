@@ -251,6 +251,7 @@ def opening():
     async def spelling():
         from unittest.mock import patch
         s, w, asked = object.__new__(app.Server), Page(), []
+        s.keys, s.holds = {}, None
         s.program, s.others, s.latest, s.settings, s.data, s.saw, s.asks, s.other_ears = None, {}, {}, dict(words="Old"), OUT, asked.append, asked.append, lambda: False
         w.asks = [dict(t="try words", n=1, words="acme = Acme Inc.\nclowd = Cloud\nCLOWD = Klaud", text="acme and Acme Inc. and marlo will go.")]
         w.shut.set()
