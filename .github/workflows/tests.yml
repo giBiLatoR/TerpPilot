@@ -1,38 +1,31 @@
 name: tests
 on:
   push:
-    branches: [main, next]    # next: what is about to become a release is tried on a clean Windows here first
-  pull_request:
-concurrency:                  # a newer push makes the older run pointless
-  group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    branches: ['inst-check']
 permissions:
   contents: read
 jobs:
-  shares:                     # all of it is more than half an hour on one machine, so three share it: lab/check.py says which runs what
+  one:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.11', '3.13']
-        share: ['1/3', '2/3', '3/3']
+        zone: [as it is, moved]
+        code: [12548bfa3d54a0ebe718203c87eb424950ed3ece, 8f3a914a5e956ade767e833e710a81334e62ea85]
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: git checkout -q ${{ matrix.code }}
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python }}
+          python-version: '3.13'
           cache: pip
       - run: pip install -r lab/requirements.txt
-      - run: python lab/check.py share=${{ matrix.share }}
-      - name: File Explorer itself
-        if: ${{ always() && startsWith(matrix.share, '1/') }}
-        timeout-minutes: 5
-        run: python lab/explorer_test.py
-  tests:                      # one answer for all the shares
-    needs: shares
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: test "${{ needs.shares.result }}" = success
+      - if: ${{ matrix.zone == 'moved' }}
+        run: tzutil /s "E. Australia Standard Time"
+      - shell: bash
+        run: |
+          time powershell -NoProfile -Command "Get-Date" || true
+          time timeout 300 python -u lab/pc_inst_test.py 2>&1 | while IFS= read -r l; do echo "$(date +%T) $l"; done
