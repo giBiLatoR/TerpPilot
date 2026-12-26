@@ -949,7 +949,7 @@ class Session:
             while one:                          # and the one before it, if that is still being written
                 one.shut, one = True, one.after
         held.let_go()                           # nobody hears his "stop" any more
-        self.ears.feed(bytes(12 * 1024))        # the microphone went in the middle of his sentence, and no quiet comes after it. Its first half would wait there and stand in front of the first words of the next call
+        self.ears.feed(None)                    # drop the unfinished sentence, also when its words come back in the next call
         self.voice.hang_up()
         self.mode = ""
         meter.book.stop()
