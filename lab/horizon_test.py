@@ -1648,7 +1648,32 @@ class ChessReminders(unittest.TestCase):
                      "remind me at 3 pm to call Sam if I win", "remind me at 3 pm to report the score",
                      "remind me at 3 pm to stop playing", 'type "set an alarm for 3 pm"'):
             self.assertIsNone(horizon.FollowUp(prefix + tail).separate, tail)
+        for condition in ("If I win", "After the game ends", "Once it's over", "When the game ends", "Only then"):
+            task = f"Play chess. {condition}, then tell me the result at noon and set an alarm for 3 pm."
+            self.assertIsNone(horizon.FollowUp(task).separate, task)
         self.assertFalse(horizon.chess("Play chess until noon, tell me the result at noon, and set an alarm for 3 pm", None, []))
+
+    def test_a_report_window_does_not_swallow_a_separate_exact_reminder(self):
+        step = {"at": "15:00", "on": self.step["on"], "for": "to call Sam"}
+        for when in ("after noon", "before noon", "by noon", "at noon"):
+            with self.subTest(when=when):
+                goal = f"Play chess, tell me the result {when}, and remind me at 3 pm to call Sam."
+                w = Stage(True)
+                w.title = "Chess"
+                w.mark("Your turn")
+                w.click = lambda row: (w.did.append(row["label"]), w.mark("Stalemate"))
+                p, d = planner(w, lambda _: [dict(do="done", expect=[dict(shows="Stalemate")])] if w.did else play(w))
+                p.approve, p.save_game_reminder = Mock(return_value=True), Mock(return_value=True)
+                got = p.run(goal, w, pilot.LOCAL_TURNS, d)
+                self.assertEqual(w.did, ["Square " + PLAY[0]], got)
+                self.assertIn("15:00", got["say"], got)
+                self.assertIn(step["for"], p.approve.call_args_list[0].args[0])
+                self.assertEqual(p.save_game_reminder.call_args_list[0].args, (step, app.when.row(step, self.now)))
+                exact = when == "at noon"
+                self.assertEqual(p.approve.call_count, 1 + exact)
+                self.assertEqual(p.save_game_reminder.call_count, 1 + exact)
+                self.assertEqual(got["status"], "done" if exact else "unproven", got)
+                self.assertEqual("12:00" in got["say"], exact)
 
     def test_private_reminder_labels_never_reach_approval_or_storage(self):
         private = ("to enter PIN 1234", "to use password sample0000", "to use verification code 123456")
@@ -1763,8 +1788,9 @@ class ChessReminders(unittest.TestCase):
         goal = "Play chess, tell me the result at noon, and set an alarm for 3 pm"
         alarm = dict(at="15:00", on=self.step["on"], alarm=True)
         rows = {"12:00": (self.step, self.expected), "15:00": (alarm, app.when.row(alarm, self.now))}
-        for decline, failed in (("", ""), ("12:00", ""), ("15:00", ""), ("", "12:00"), ("", "15:00")):
-            with self.subTest(decline=decline, failed=failed):
+        for prefix, decline, failed in (("", "", ""), ("then ", "", ""), ("", "12:00", ""), ("", "15:00", ""),
+                                       ("", "", "12:00"), ("", "", "15:00")):
+            with self.subTest(prefix=prefix, decline=decline, failed=failed):
                 w, board = Stage(), Stage(True)
                 w.title, w.url = "Home", "https://practice.invalid/home"
                 w.rows[1]["label"] = "Games"
@@ -1806,7 +1832,7 @@ class ChessReminders(unittest.TestCase):
                 p, d = planner(w, plan)
                 p.services["timer"] = lambda step, page: dispatched.append(step)
                 p.approve, p.save_game_reminder = approve, save
-                got = p.run(goal, w, pilot.LOCAL_TURNS, d)
+                got = p.run(goal.replace("tell me", prefix + "tell me"), w, pilot.LOCAL_TURNS, d)
                 self.assertEqual(w.did, ["Games", "Square " + PLAY[0]], got)
                 self.assertEqual(dispatched, [])
                 self.assertCountEqual(asked, rows.keys())
