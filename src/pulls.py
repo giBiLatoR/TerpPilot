@@ -88,6 +88,8 @@ def figures(text):
 
 def number(said):
     """133 for "133", "one thirty three", "one three three", "one hundred and thirty three" and "13 42"."""
+    if re.search(r"\d{10}", str(said)):          # no pull request, and too much for int()
+        return None
     if re.search(r"\d\s*,\s*\d", re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", said)):          # "1, 2"
         return None
     x = words.numbers(said)
