@@ -964,7 +964,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         for r in rows:
             title = spelled(r["title"])
             core = [w for w in title if w not in FILLER]
-            if numbered and not title_numbers(original or want, spelled(re.sub(rf"(?i)\b(\d+) ({pulls.PR})\b(?! #?\d)", r"\2 \1", r["title"]))):       # "install #42 PR" is about PR 42 as well
+            if numbered and not title_numbers(original or want, title):
                 continue
             like = lambda w: [t for t in title if digits(t) == digits(w)] if digits(w) else title
             near = lambda w: any(not led(t, w) and not led(w, t) for t in difflib.get_close_matches(w, like(w), 3, .8)) or len(w) > 3 and any(t.startswith(w) for t in like(w))
@@ -1051,12 +1051,13 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             raise pc.Trouble(" And: ".join(unclear))
         if act == "compare" and len(found) + len(shut) < 2:
             raise pc.Trouble("comparing takes two agents; who is the other one?")
-        asks, said, his = {}, agentlog.wish(self.host), {k: not any(map(self.numbered, names)) and self.addressed(c, text, window) if c["app"] == "t3" else None for k, c in found.items()}
+        by_number = any(map(self.numbered, names))      # "the thread for PR 133", in whatever app one is called that
+        asks, said, his = {}, agentlog.wish(self.host), {k: False if by_number else self.addressed(c, text, window) if c["app"] == "t3" else None for k, c in found.items()}
         self.about_these(list(found.values()))  # also if he says no: "that one" is the one he was asked about
         for k, c in found.items():
             with agentlog.asking() as asks[k]:
                 self.allow(text, c["title"], c["app"], bool(quoted), his[k])
-        asked = {n: self.allow(text, n, e.app, bool(quoted), None if e.app != "t3" else False) for n, e in shut.items()}
+        asked = {n: self.allow(text, n, e.app, bool(quoted), None if e.app != "t3" and not by_number else False) for n, e in shut.items()}
         had = self.partly[1] if self.partly and self.partly[0] == text and time.time() - self.partly[2] < 60 else set()
         self.partly = None
         names = {k: self.name(c) for k, c in found.items() if k not in had}
