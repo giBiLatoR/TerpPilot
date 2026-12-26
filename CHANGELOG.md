@@ -37,7 +37,7 @@ The biggest step so far. It understands what you point at, speaks five more lang
 ### Fixed
 
 - **A message to an AI chat counts as sent when it stands there.** TerpPilot waited until the answer was complete, or for ten seconds. In the practice chat it says "Sent" after a little over one second now.
-- **"Go back" and "go forward" at once in apps that are no browser,** when the window has exactly one such button. The model had to look for it before.
+- **"Go back" and "go forward" at once in apps that are no browser,** when the window has exactly one such button. The model had to look for it before. In Explorer and the Windows settings it works in every language of Windows.
 - **"Saved" is only said when it is true.** It looks at the file on the disk or at what the window itself says. If it cannot tell, or the program refused, it says that and why.
 - **What it did is compared with what you said before "done".** Half of it done, Friday chosen when you said Monday, or a field changed that you never mentioned: it looks once more and puts it right, or tells you what is missing.
 - **It looks again before it says done.** "Turn on both spelling and grammar" is not over with one of the two boxes. "Set the seats to four, set the note to lunch and save it" is not over without a press on Save, and not while the last box you named is still empty.
