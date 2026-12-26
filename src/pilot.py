@@ -2356,6 +2356,9 @@ class TerpPilot:
                 raise (Unheard if getattr(getattr(self.host, "s", None), "unanswered", False) else PermissionError)(what)
         try:
             self.serving, went = extra, False
+            if getattr(self, "tracking_sessions", False) and (step["do"] != "agent" or step.get("act") not in ("status", "waiting", "read", "more")):
+                # A timeout can lose the receipt even though the other end acted.
+                self.session_action = True
             if (getattr(self, "tracking_sessions", False) and step["do"] == "agent" and step.get("act") in ("status", "waiting")
                     and extra is not None and extra is self.host.addons.get("agents")):
                 read = horizon.SessionRead(step)
@@ -2607,6 +2610,7 @@ class TerpPilot:
         self.said_more = said_more
         local = turns is LOCAL_TURNS and not self.guest
         self.first_sessions = self.session_reads = None
+        self.session_action = False
 
         def watch_mode(text):
             # The final words can turn an empty look-ahead or a partial
@@ -2963,6 +2967,8 @@ class TerpPilot:
                             if fresh:
                                 self.shown = self.pictured = None
                                 trouble = "the previous response looped. Check the fresh view and the steps already taken before choosing ONE next action. Do not replay them"
+                        elif returning and returning.managing and self.session_action:
+                            fresh = None
                         else:
                             fresh = self.mend(item) if mended < 2 else None
                     except Exception as e:      # that one does not work either, and says better why
