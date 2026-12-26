@@ -1649,6 +1649,17 @@ def a_first_part_never_needs_a_yes():
     return ok or print("   ", bad, plain, held, through)
 
 
+def a_message_that_a_model_wrote_is_shown_whole_first():         # he named the agent, but these are not his words. Without the word "proper" they are, and go at once
+    import agents_test
+    text, cards = "Make the login page quicker.\nKeep how it looks.\nDo not add a package.\nTell me the time before and after.", []
+    def out(said, yes, wrote=text, **step):
+        a, h, apps = agents_test.made(said); cards.clear(); h.engaged, h.forget, h.brain = False, lambda whose: None, lambda kind="fast", whose=None: Fake(ask=lambda t, **_: dict(final=wrote)); h.approve = lambda what, item="", many=(): cards.append(list(many) or [item]) or yes
+        try: a.serve(dict(dict(act="send", to=["Codex"], text="Make the login page quicker."), **step))
+        except agents_test.pc.Declined: pass
+        agents_test.until(lambda: not a.writing); return len(apps["codex"].sent), sum(cards, [])
+    said = "tell codex to make the login page quicker"
+    return out(said, False) == (1, []) and out(said, False, proper=True) == out(said, False, proper="true") == (0, text.split("\n")) and out(said, True, proper=True) == (1, text.split("\n")) and out(said, False, "Make the login page quicker.", proper=True)[0] == 0 and len(cards) == 1 or print("   ", cards)
+
 def a_project_of_t3_code_that_he_did_not_name_is_shown_first():      # the model may pick any of them, and an agent works in it at once
     import agents, pc
     a, asked, there = agents.Agents.__new__(agents.Agents), [], [dict(id="p1", title="lamp-shop", folder="no/lamp"), dict(id="p2", title="weather notes", folder="no/weather")]
@@ -1677,6 +1688,7 @@ TESTS += (voice_new_documents_need_a_new_yes,)
 assert HALF in ("", "paint", "talk", "talk1", "talk2"), HALF
 TESTS += (a_page_in_a_usual_window_sends_with_enter,)
 TESTS += (a_first_part_never_needs_a_yes, a_project_of_t3_code_that_he_did_not_name_is_shown_first)
+TESTS += (a_message_that_a_model_wrote_is_shown_whole_first,)
 TESTS += (dictation_opens_once, dictation_passed_on_in_pieces, dictation_cannot_answer)
 TESTS += (speech_noticed_while_checking_a_yes, a_long_warning_in_a_coloured_target_is_heeded, a_file_goes_only_where_he_agreed,)
 TESTS += (the_corners_are_no_yes_to_a_building, list_edits_ask_while_sharing,)
