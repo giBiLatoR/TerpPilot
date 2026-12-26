@@ -22,7 +22,7 @@ import re
 import subprocess
 import threading
 import time
-from typing import List, Optional
+from typing import Callable, List, Optional
 from urllib.parse import quote
 
 from ..core import (IDLE, NEEDS_YOU, WORKING, Adapter, ConnectError, NotOpen, frame_text, parse_frame, receipt_for,
@@ -52,6 +52,7 @@ class T3Adapter(Adapter):
         self._session: Optional[dict] = None        # {"id", "token", "port", "pid", "ends"}
         self._last = (0.0, None)                    # when the threads were read, and they
         self._env = ("", "")                        # (server, the id its links have)
+        self.told = None                            # gets every answer about the projects and threads as it comes in, whoever asked for it
 
     # ------------------------------------------------------------------ the app
 
@@ -169,13 +170,24 @@ class T3Adapter(Adapter):
         if got is None or not old or time.time() - at > old:
             got = self._get("/api/orchestration/shell")
             self._last = time.time(), got
+            if self.told:
+                self.told(self._only(got))
         return got
+
+    def _only(self, got: dict) -> "T3Adapter":
+        one = copy.copy(self)
+        one._shell = lambda old=0.0: got
+        return one
 
     def once(self) -> "T3Adapter":
         """The same with one answer, asked for now: what list(), projects() and worker() say then belongs together."""
-        one, got = copy.copy(self), self._shell()
-        one._shell = lambda old=0.0: got
-        return one
+        return self._only(self._shell())
+
+    def everything(self) -> List[tuple]:
+        """("t3" or "project", its id, what it and its project are called, whose agent works there) for every thread and project, also for those that list() leaves out."""
+        s, name = self._shell(5), lambda x: " ".join(str(x.get("title") or "").split())
+        homes = {p["id"]: name(p) for p in s.get("projects") or [] if p.get("id")}
+        return [("t3", t["id"], (name(t), homes.get(t.get("projectId"), "")), self._by(t)) for t in s.get("threads") or [] if t.get("id")] + [("project", p, (title,), "") for p, title in homes.items()]
 
     def doctor(self) -> dict:
         out = {"app": "t3", "command": self._command() if self.available() else "(none)", "running": False}
@@ -221,7 +233,15 @@ class T3Adapter(Adapter):
                 request = t["pendingRuntimeRequest"].get("id")
                 if isinstance(request, (str, int)) and request != "":
                     requests.add(hash((t["id"], request)))
-        rows = []
+        rows, pulls, linked = [], {}, {}        # linked: only their numbers, also of those that it has not looked at yet
+        for t in all_:                          # what its subagent opened belongs to the thread itself. "in": where it was really found, for that one can be private
+            found = [" ".join(str(x or "").split()) for x in (t.get("title"), (homes.get(t.get("projectId")) or {}).get("title"))]
+            root = (t.get("lineage") or {}).get("rootThreadId") if self._inside(t) else t["id"]
+            # Keep one number per link. A second link on a helper may still be
+            # unsynced even when the root already has a snapshot for that number.
+            linked.setdefault(root, []).extend(p["number"] for p in t.get("pullRequests") or []
+                                               if p.get("source") != "stack-dismissed" and type(p.get("number")) is int)
+            pulls.setdefault(root, []).extend(dict(p, _source=(t["id"], t.get("projectId")), **{"in": found}) for p in self._pulls(t))
         for t in all_:
             if self._inside(t):
                 continue
@@ -232,12 +252,27 @@ class T3Adapter(Adapter):
                          "status": t.get("status") or "?", "state": self._state(t, t["id"] in stuck),
                          "updated": max(when(x) for x in (said.get("updatedAt"), t.get("latestUserMessageAt"), t.get("latestRunCompletedAt"), t.get("createdAt"))),
                          "steps": t.get("visibleItemCount") or 0, "extra": t.get("worktreePath") or home.get("workspaceRoot") or "",
-                         "place": home.get("title") or "", "by": self._by(t), "seen": seen, "_project": t.get("projectId") or ""})
+                         "place": home.get("title") or "", "by": self._by(t), "seen": seen, "pulls": pulls[t["id"]], "linked": sorted(linked[t["id"]]), "_project": t.get("projectId") or ""})
             if requests := stuck.get(t["id"]):
                 # Only current blockers, never a history or the original IDs.
                 rows[-1]["_request"] = tuple(sorted(requests))
         rows.sort(key=lambda r: -r["updated"])
-        return rows[:limit]
+        return rows[:limit] + [r for r in rows[limit:] if any(p["state"] == "open" or max(p["merged"], p["closed"]) > time.time() - 8 * 86400 for p in r["pulls"])]      # what was merged just now may be waited for
+
+    @staticmethod
+    def _pulls(t: dict) -> List[dict]:
+        """The pull requests that are linked to it, as T3 Code last saw them: it looks at an open one every one to five minutes. One it has not looked at yet is left out."""
+        out, line = [], lambda x: " ".join(str(x or "").split())
+        for p in t.get("pullRequests") or []:
+            s = p.get("snapshot")
+            if not s or type(p.get("number")) is not int or p.get("source") == "stack-dismissed":
+                continue
+            checks = s.get("checksState")
+            out.append({"host": line(p.get("host")), "repo": line(p.get("repository")), "n": p["number"], "url": line(p.get("url")), "title": line(s.get("title")), "state": s.get("state") or "open", "draft": bool(s.get("isDraft")),
+                        "checks": checks or "", "failed": [line(x) for x in (p.get("watch") or {}).get("failedChecks") or []] if checks == "failing" else [], "review": s.get("reviewDecision") or "",
+                        "clash": s.get("mergeability") == "conflicting", "free": s.get("mergeability") == "mergeable", "behind": bool(s.get("rebaseRequired")),
+                        "merged": when(s.get("mergedAt")), "closed": when(s.get("closedAt")), "at": when(s.get("syncedAt"))})
+        return out
 
     @staticmethod
     def _by(t: dict) -> str:
@@ -320,8 +355,8 @@ class T3Adapter(Adapter):
                 if p.get("id") and not p.get("deletedAt")]
 
     def new(self, text: str, title: Optional[str] = None, model: Optional[str] = None, sender: Optional[str] = None,
-            note: str = "", cwd: Optional[str] = None, wait: bool = True) -> dict:
-        """cwd: the folder of a project, or its id. model: "opus" or "codex", as he says it. Without a title T3 Code finds one itself, so that nothing of the text stands on the command line."""
+            note: str = "", cwd: Optional[str] = None, wait: bool = True, fine: Optional[Callable] = None) -> dict:
+        """cwd: the folder of a project, or its id. model: "opus" or "codex", as he says it. fine: asked last of all, after everything is looked up here. Without a title T3 Code finds one itself, so that nothing of the text stands on the command line."""
         self._runtime()
         where = next((p for p in self.projects() if cwd and (cwd == p["id"] or p["folder"] and os.path.normcase(os.path.normpath(cwd)) == os.path.normcase(os.path.normpath(p["folder"])))), None)
         if not where:
@@ -329,6 +364,8 @@ class T3Adapter(Adapter):
         receipt = receipt_for(text)
         name = " ".join(re.sub(r"[^\w '-]+", " ", (title or text.strip()).replace("\u2019", "'")).split())[:60].strip(" '-")
         pick, told = self._model(where["id"], model), frame_text(text, sender, note)
+        if fine and not fine():
+            raise ConnectError("t3: that is private")
         start = lambda *more: self._t3("thread", "start", where["id"], "-", *more, *pick, text=told)
         if title and name:
             got = start("--title", name)
@@ -342,10 +379,6 @@ class T3Adapter(Adapter):
         self._last = 0.0, None
         return {"app": "t3", "id": got["threadId"], "title": name or "(untitled)", "by": "", "status": "running", "state": WORKING, "updated": time.time(),
                 "steps": 0, "extra": where["folder"], "place": where["title"], "seen": 0.0, "_project": where["id"], "receipt": receipt}
-
-    def usual(self) -> dict:
-        """Whose agent works in a new thread of each project, where the project itself says it."""
-        return {p["id"]: self._by({"modelSelection": p["defaultModelSelection"]}) for p in self._shell(5).get("projects") or [] if p.get("id") and p.get("defaultModelSelection")}
 
     def worker(self, project: str, want: Optional[str] = None) -> str:
         """Whose agent would work in a new thread there, by the names used here. "" if only T3 Code knows."""
