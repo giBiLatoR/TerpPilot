@@ -510,8 +510,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             if pending is not None:
                 pending.clear()
             return [dict(app=n, ok=False, why="the private list changed", rows=[]) for n in asked]
-        if self.composing or self.draft:
-            self.note_private(got, t3)
+        self.note_private({("app", n) for n in APPS if self.private(n)} | {(r["app"], r["id"]) for a in got if a["ok"] for r in a["rows"] if self.digest_private(r)} if self.writes() else ())
         for a in got:
             if not a["ok"] or self.private(a["app"]):
                 a.update(ok=False, rows=[])
@@ -529,18 +528,31 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             self.known, self.fresh, self._listed_under = got, time.time(), rules
         return got
 
-    def note_private(self, got, t3):
-        """While a message is written for him: which apps are private, and what is in all that they have just given. See spoiled()."""
-        now = {("app", n) for n in APPS if self.private(n)} | {(r["app"], r["id"]) for a in got if a["ok"] for r in a["rows"] if self.digest_private(r)}
-        if any(a["app"] == "t3" and a["ok"] for a in got):
-            try:
-                t3 = t3 or self.hub["t3"]
-                now |= {("project", p["id"]) for p in t3.projects() if self.private("t3", p["title"])} | {("agent", p) for p, by in t3.usual().items() if self.private(by)}
-            except Exception as e:              # a look goes on without it; right before anything goes out all of it is asked again
-                self.host.log("note", text=f"agents.note_private: {e!r}"[:200])
+    def writes(self):
+        """Is a message being written for him, or could he still want the last one?"""
+        return bool(self.composing) or bool((d := self.draft) and time.time() - d["at"] < 1800)
+
+    def note_private(self, now):
+        """What is private in an answer of the apps that has just come in. See spoiled()."""
         with self.lock:
             self.looks += 1
             self.hidden.update(dict.fromkeys(now, self.looks))
+
+    def heard(self, t3):
+        """Every answer of T3 Code as it comes in, whoever asked. Several can come at the same time, so one that somebody looks at later may be another one."""
+        if not self.writes():
+            return
+        try:
+            known, d = t3.everything(), self.draft
+            now = {(what, x) for what, x, names, by in known if by in APPS and self.private(by) or any(self.private("t3", name) for name in names)}
+            for job in {(x, None) for what, x, *_ in known if what == "project"}.union(*(m.jobs for m in {*self.composing, *([d["mine"]] if d else [])})):
+                try:
+                    now |= {("agent", *job)} if self.private(t3.worker(*job)) else set()
+                except ConnectError:            # none of his threads works with that model
+                    pass
+            self.note_private(now)
+        except Exception as e:                  # an answer that nobody knows: right before anything goes out all of it is asked again
+            self.host.log("note", text=f"agents.heard: {e!r}"[:200])
 
     @staticmethod
     def digest_target(text):
@@ -1461,6 +1473,8 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     def compose(self, step, window=None):
         """"Write Codex a proper prompt for ...": a model makes a whole message of his few words, with what is known about the work. He sees all of it before it goes out, and can have it changed."""
         writer = None
+        if "t3" in self.hub.apps:
+            self.hub["t3"].told = self.heard
         with self.lock:                         # from here on "stop" ends this one
             self.composing.add(mine := Written(self.looks))
         try:
@@ -1639,7 +1653,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         """Is something in that message private, or was it at any look at the apps since he asked for it? Then it is not used any more, also if that was only for a moment."""
         chats = m.chats()
         apps = {*list(m.apps), *(a for a, _ in chats), *(["t3"] if m.homes else [])}
-        parts = {*chats, *(("app", a) for a in apps), *(("project", p["id"]) for p in m.homes), *(("agent", p) for p, model in m.jobs if not model)}
+        parts = {*chats, *(("app", a) for a in apps), *(("project", p["id"]) for p in m.homes), *(("project", r.get("_project")) for r in chats.values()), *(("agent", *job) for job in m.jobs)}
         return any(map(self.private, apps)) or any(map(self.digest_private, chats.values())) or any(self.private("t3", p["title"]) for p in m.homes) or any(self.hidden.get(x, 0) > m.since for x in parts)
 
     def drafted(self, most):

@@ -52,6 +52,7 @@ class T3Adapter(Adapter):
         self._session: Optional[dict] = None        # {"id", "token", "port", "pid", "ends"}
         self._last = (0.0, None)                    # when the threads were read, and they
         self._env = ("", "")                        # (server, the id its links have)
+        self.told = None                            # gets every answer about the projects and threads as it comes in, whoever asked for it
 
     # ------------------------------------------------------------------ the app
 
@@ -169,13 +170,24 @@ class T3Adapter(Adapter):
         if got is None or not old or time.time() - at > old:
             got = self._get("/api/orchestration/shell")
             self._last = time.time(), got
+            if self.told:
+                self.told(self._only(got))
         return got
+
+    def _only(self, got: dict) -> "T3Adapter":
+        one = copy.copy(self)
+        one._shell = lambda old=0.0: got
+        return one
 
     def once(self) -> "T3Adapter":
         """The same with one answer, asked for now: what list(), projects() and worker() say then belongs together."""
-        one, got = copy.copy(self), self._shell()
-        one._shell = lambda old=0.0: got
-        return one
+        return self._only(self._shell())
+
+    def everything(self) -> List[tuple]:
+        """("t3" or "project", its id, what it and its project are called, whose agent works there) for every thread and project, also for those that list() leaves out."""
+        s, name = self._shell(5), lambda x: " ".join(str(x.get("title") or "").split())
+        homes = {p["id"]: name(p) for p in s.get("projects") or [] if p.get("id")}
+        return [("t3", t["id"], (name(t), homes.get(t.get("projectId"), "")), self._by(t)) for t in s.get("threads") or [] if t.get("id")] + [("project", p, (title,), "") for p, title in homes.items()]
 
     def doctor(self) -> dict:
         out = {"app": "t3", "command": self._command() if self.available() else "(none)", "running": False}
@@ -365,10 +377,6 @@ class T3Adapter(Adapter):
         self._last = 0.0, None
         return {"app": "t3", "id": got["threadId"], "title": name or "(untitled)", "by": "", "status": "running", "state": WORKING, "updated": time.time(),
                 "steps": 0, "extra": where["folder"], "place": where["title"], "seen": 0.0, "_project": where["id"], "receipt": receipt}
-
-    def usual(self) -> dict:
-        """Whose agent works in a new thread of each project, where the project itself says it."""
-        return {p["id"]: self._by({"modelSelection": p["defaultModelSelection"]}) for p in self._shell(5).get("projects") or [] if p.get("id") and p.get("defaultModelSelection")}
 
     def worker(self, project: str, want: Optional[str] = None) -> str:
         """Whose agent would work in a new thread there, by the names used here. "" if only T3 Code knows."""
