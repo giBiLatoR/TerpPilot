@@ -484,11 +484,21 @@ class Timers:
         self.waits, self.ringing = waits, []        # waits: what has rung stays in ringing, and in the file, until he answers it
         self.unread = False                     # another program held the file at the start: nothing goes over it then, and Windows rings for what is in it
         try:
-            rows = [when.sound(t) for t in json.loads((bytes_of(self.path, 30) or b"[]").decode("utf-8"))]
+            raw, rows = bytes_of(self.path, 30) or b"[]", []
+            kept = json.loads(raw.decode("utf-8"))
+            if not isinstance(kept, list):
+                raise ValueError("not a list of timers")
+            for t in kept:
+                try:
+                    rows.append(when.sound(t))
+                except (OSError, ValueError, TypeError, LookupError, AttributeError, OverflowError, StopIteration):
+                    pass                        # the other reminders still have to ring
             self.list, self.ringing = [t for t in rows if "rang" not in t], [t for t in rows if "rang" in t] if waits else []
+            if len(rows) != len(kept):
+                keep(self.path.with_name(f"{self.path.stem}.unreadable{self.path.suffix}"), raw)
         except Trouble:
             self.unread = True
-        except (OSError, ValueError, TypeError, KeyError, LookupError, AttributeError, OverflowError, StopIteration):
+        except (ValueError, RecursionError):
             aside(self.path)
         self.poke, self.alarm, self.waker = k.CreateEventW(None, False, False, None), Alarm(), Alarm(True) if bell else None
         self.thread = threading.Thread(target=self.watch, daemon=True, name="timers")
