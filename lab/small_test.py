@@ -47,7 +47,9 @@ class Server(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers(); self.close_connection = True
         put = lambda **d: self.wfile.write(b"data: " + json.dumps(dict(id="1", object="chat.completion.chunk", created=1, model="m", choices=[dict(index=0, delta=d, finish_reason=None)])).encode() + b"\n\n")
         if self.how.get("thinks") and not (form and self.how.get("robbed")):
-            put(reasoning_content="Hm. ") if self.how["thinks"] == "apart" else put(content="<think>Hm.</think>")
+            if self.how["thinks"] == "apart": put(reasoning_content="Hm. ")
+            elif self.how["thinks"] == "empty": put(content="<think>\n"); put(content="</think>")
+            else: put(content="<think>Hm.</think>")
         for piece in ('[{"do":"as', 'k","say":"Hi."}', "]") if form and self.how.get("obeys") else ('{"do":"ask","say":"Hi."}',) if self.how.get("tidy") else ("Hel", "lo."):
             put(content=piece)
         self.wfile.write(b"data: [DONE]\n\n")
@@ -68,6 +70,12 @@ def servers():
         return [l.run("say hi", w, 2) for _ in range(2)]
     forms = lambda: ["response_format" in b for b in Server.got]
     b = made(effort="none", tidy=True); talks(b); check("a model that writes steps is never held to a form", forms() == [False] * 2 and b.form is None, forms())
+    for thinks, effort, want in (("apart", "none", True), ("inside", "none", True), ("empty", "none", False), ("inside", "low", False), (None, "none", False)):
+        b = made(system=pilot.SYSTEM + pilot.DESK, effort=effort, thinks=thinks, tidy=True, obeys=True, robbed=True, llama=12e9)
+        b.warm('Warm up. Reply with {"do":"look"} only.'); talks(b)
+        check(f"thinking at warm-up ({thinks}, effort {effort}): a form from the first request only if told not to think", forms() == [False, want, want] and (not want or Server.got[1]["response_format"]["json_schema"]["strict"]), forms())
+    b = made(system=pilot.SYSTEM + pilot.DESK, effort="none", thinks="inside", tidy=True, status=400, llama=12e9); b.warm("Warm up."); talks(b)
+    check("a server that refuses that form is not asked for it again", forms() == [False, True, False, False], forms())
     for name, want, how in [("the server can", [False, True, True], dict(effort="none", obeys=True)), ("it takes no notice of it", [False, True, False, False], dict(effort="none")),
                             ("it does not know it, and is asked again without", [False, True, False, False, False], dict(effort="none", status=400)), ("it thinks first, and still does", [False, True, True], dict(obeys=True, thinks="apart")),
                             ("the same with its thoughts in the answer", [False, True, True], dict(obeys=True, thinks="inside")), ("the form takes its thinking away", [False, True, False, False], dict(obeys=True, thinks="apart", robbed=True))]:

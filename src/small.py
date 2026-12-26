@@ -190,7 +190,7 @@ FORM = {}               # by server and model: True once a small one gave an ans
 
 
 def form(brain):
-    """What to send along so that the server only lets steps through, or nothing. Only a model that has slipped gets it: a 27B model writes 2.7 times slower with it, and hardly ever slips."""
+    """What to send along so that the server only lets steps through, or nothing. Only a model that has slipped or ignored the request not to think gets it: a 27B model writes 2.7 times slower with it, and hardly ever slips."""
     if FORM.get((brain.where, brain.name)):
         return dict(type="json_schema", json_schema=dict(name="steps", strict=True, schema=schema(brain.rules)))
 
