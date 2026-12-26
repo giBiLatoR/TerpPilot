@@ -352,6 +352,8 @@ def same_meaning(before, after):
         for wrong, right in (("nothing", "anything"), ("nobody", "anybody"), ("no more", "anymore")):          # "don't have nothing" is one no, not two
             t = re.sub(rf"(\bnot\b[^.,;!?\n]*)\b{wrong}\b", rf"\1{right}", t, flags=re.I)
         t = re.sub(r"\bwell\b", "good", t)
+        # Count a sign with the numbers, before words.numbers takes out punctuation: -5 is not 5, nor is 2.5 the same as 2/5.
+        t = re.sub(r"[$€£%]|[-+−](?=\s*[$€£]?\d)|(?<=\d)(?:[.:/]|,(?!\d{3}(?!\d)))(?=\d)", lambda m: f" sign{ord(m[0])} ", t)
         return [w for w in words.numbers(re.sub(r"['’](?:m|re|ll|ve|d)\b", "", t)) if w not in LOOSE]
     a, b, at = parts(before), parts(after), 0
     hard = lambda ws: [w for w in ws if w in NOTS or any(ch.isdigit() for ch in w)]

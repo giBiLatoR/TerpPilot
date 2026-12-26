@@ -150,6 +150,9 @@ def rules():
     check("and a mark that slipped still goes where it belongs", [dictate.words.names(t) for t in (". And then .So we go", "Hi , Bob", "And .Network is down")], ["And then. So we go", "Hi, Bob", "And. Network is down"])
     check("a word spelled out", [dictate.new_word(t) for t in ("Add Y-A-V-U-Z to my words.", "add Terp Pilot to my word list", "Add milk to the list.")], ["Yavuz", "Terp Pilot", None])
     said, same = "so i think we should not pay the 40 dollars because the lamp is broken", dictate.same_meaning
+    for old, new in (("It is -5 degrees.", "It is 5 degrees."), ("The price is $25.", "The price is £25."), ("The fee is 5%.", "The fee is 5."), ("Set it to 2.5.", "Set it to 2/5.")):
+        check("tidying keeps the signs in " + old, same(old, new), False)
+    check("tidying may keep the signs", same("it is -5 degrees", "It is -5 degrees."))
     check("tidying may mend", same("so i think we we should not pay the 40 dollars because the lamp is broke", "I think we should not pay the 40 dollars because the lamp is broken."))
     for name, neat in dict(a_not_is_gone="I think we should pay the 40 dollars because the lamp is broken.", another_number="I think we should not pay the 45 dollars because the lamp is broken.",
                            more_than_he_said="I think we should not pay the 40 dollars because the lamp is broken. Please refund me.", less="I think we should not pay the 40 dollars.", nothing="", an_answer="Sure! Here is the text.").items():
