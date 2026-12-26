@@ -125,7 +125,7 @@ class Room:
         self.brain, self.asked, self.yes = Script(), [], False
         self.L = L = TerpPilot(self.h, self.brain, lambda what, chosen="": (self.asked.append((what, chosen)), self.yes() if callable(self.yes) else self.yes)[1], lambda k, **f: k in ("repair", "note") and print("      ", k, str(f)[:300]))
         L.services = dict(pc=lambda s, w: None); self.host = H = Fake(terppilot=L, desktop=self.d, hands=self.h, approve=lambda what, chosen="": L.approve(what, chosen), system=Fake(selected=lambda w: ""), brain=lambda kind: Fake(real=None, warm=lambda: None), addons={})
-        H.gdocs, H.across = self.g, _ = gdocs.Gdocs(H), across.Across(H); H.reader = reader.Reader(H); H.reader.shut.set(); H.addons.update(gdocs=H.gdocs, across=H.across, reader=H.reader)
+        H.private = lambda: None; H.gdocs, H.across = self.g, _ = gdocs.Gdocs(H), across.Across(H); H.reader = reader.Reader(H); H.reader.shut.set(); H.addons.update(gdocs=H.gdocs, across=H.across, reader=H.reader)
         H.owner = lambda do: next((a for a in H.addons.values() if do in a.DO), None); H.quick = lambda t, w: H.gdocs.quick(t, w); L.host = H
     def tab(self, url): urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.lc.PORT}/json/new?{url}", method="PUT"), timeout=5).read(); time.sleep(.8)
     def go(self, path):
@@ -285,6 +285,12 @@ def documents(R):
     R.js("S.lines.push('his own line'); S.at = [0, 0]; 1"); R.js("document.querySelector('#keys').dispatchEvent(new Event('input')); 1"); time.sleep(1.6); out = R.undo(); check("he wrote something since: undo leaves the document alone", "changed since" in out[1] and lines() == ["Draft of today"] + LINES + ["his own line"], (out, lines()[-2:]))
     first = R.step(do="gdoc", read=1); check("read in parts", first.startswith("Draft of today\nMeeting notes") and "(part 1 of 2)" in first and "Zanzibar" in R.step(do="gdoc", read=2), first[-200:])
     R.go("/document/d/read/edit"); check("one that is only there to be read", refuses("only there to be read", lambda: R.step(do="gdoc", add="x y")) and not R.js("S.keys"))
+    r = R.say("How many words are in this document?"); check("the saved words, without the title, and no model", r["status"] == "done" and f"{len(' '.join(LINES).split())} words" in r["say"] and not R.brain.asked and not R.js("S.keys"), r)
+    check("not just some of the words", not R.g.quick("Count the words in this document except the first page", R.at()))
+    DOCS["example"] = dict(title="One", lines=["One-word title", "Ada’s fee is 1,200.50 — due Monday."])
+    R.go("/document/d/example/edit"); check("a hyphen, an apostrophe and a number, but no word for the dash", "8 words" in R.step(do="gdoc", count="words"))
+    DOCS["example"]["lines"] = [""]
+    check("count from a fresh copy, also when it is empty", "0 words" in R.step(do="gdoc", count="words"))
     R.go("/document/d/mute/edit"); (ok, ms) = timed(lambda: refuses("does not have it yet", lambda: R.step(do="gdoc", add="Nobody took this"))); check(f"typing that does not arrive is not called done ({ms} ms)", ok and lines() == LINES)
     R.go("/document/d/away/edit"); R.step(do="gdoc", add="Second line."); check("the cursor was nowhere: it is put into the text first", lines() == ["One line.", "Second line."], lines())
     R.go("/document/d/blank/edit"); R.step(do="gdoc", add="Hello there."); check("an empty document gets no empty line first", lines() == ["Hello there."], lines()); R.undo(); check("and is empty again after undo", lines() == [""], lines())

@@ -207,8 +207,9 @@ class Gdocs:
 They are checked here, so end with done and no checks. For a question about the sheet use page."""
     DOC = """Its text is not among the controls:
 {"do":"gdoc","read":1}   the first part of it, 2 the next; then look.
+{"do":"gdoc","count":"words"}   the word count of the saved text; then look.
 {"do":"gdoc","add":"First paragraph.\\nSecond one.","at":"end"}   new paragraphs at the "end" or the "start". It is checked here, so end with done and no checks. type writes where his cursor is.
-For a question about the text use page."""
+For other questions about the text use page."""
 
     def __init__(self, host):
         self.lock = threading.RLock()
@@ -689,7 +690,7 @@ For a question about the text use page."""
     # ---- the steps ---------------------------------------------------------------
     def serve(self, step, window):
         sheet = step["do"] == "gsheet"
-        may = ("read", "put") if sheet else ("read", "add")
+        may = ("read", "put") if sheet else ("read", "add", "count")
         act = [k for k in may if step.get(k) is not None]
         if window is None or not hasattr(window, "tap") or not self.fits(window.read(), "spreadsheets" if sheet else "document"):
             raise Trouble(f"there is no Google {'sheet' if sheet else 'document'} in front")
@@ -789,6 +790,14 @@ For a question about the text use page."""
             return f"The formula is in {named(cells[0])}, but it shows no result yet."
         return ", ".join(f"{named(c)} is now {t.text(*c)}" for c in cells[:3]) + (f", and {len(cells) - 3} more formulas work" if len(cells) > 3 else "") + "."
 
+    def gdoc_count(self, window, step):
+        if step["count"] != "words":
+            raise Trouble('count is "words" for the whole document')
+        self.host.private()
+        paper = self.whole(window, lambda t: True)       # what he just wrote need not change the way the page looks
+        n = sum(any(c.isalnum() for c in word) for word in paper.text.split())
+        return f"I counted {n} word{'s' if n != 1 else ''} in the saved text."
+
     def gdoc_read(self, window, step):
         lines, parts = self.whole(window).lines, [""]
         for x in lines:
@@ -868,6 +877,9 @@ For a question about the text use page."""
     # ---- what every add-on has -----------------------------------------------------
     def quick(self, text, window):
         """"Put 45 in C7" needs no model."""
+        if re.fullmatch(r"(?i)(?:please )?(?:(?:how many words (?:are )?in|count the words in) this (?:document|doc)|what(?:'s| is) the word count)[.?!]?", text.strip()):
+            if hasattr(window, "tap") and (self.key(page.address(window.at["window_id"])) or ("", ""))[1] == "document":
+                return dict(do="gdoc", count="words", more=True)
         m = PUT.fullmatch(text.strip())
         if not m or not hasattr(window, "tap") or (self.key(page.address(window.at["window_id"])) or ("", ""))[1] != "spreadsheets":
             return None
