@@ -1058,8 +1058,9 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         def still(to=()):
             """Each of these can take a while: a model that starts, a card that waits for him. By then he may have let go of it, or have made something private that it comes from or goes to. to: chats that were found just now."""
             if mine in self.composing:
-                apps.update(works())            # it can be another one by now
-                if not self.unchanged([*rows, *to], homes, apps):
+                same = self.unchanged([*rows, *to], homes, apps)
+                apps.update(works())            # it can be another one by now. Asked last, because the look at the projects takes a moment and does not say whose they are
+                if not same or any(map(self.private, apps)):
                     raise pc.Trouble("I could not verify that chat again, so nothing was sent")
             if mine not in self.composing:
                 raise pc.Declined("he let go of it")
@@ -1177,7 +1178,9 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             return ""
         try:                                    # a chat can have got a private name since the last look. Nearly always there is no such message, so nobody waits for this
             self.pool.submit(self.again, d).result(.5)
-        except Exception:                       # it has one, or that is not known in time, or it is forgotten or sent in the meantime
+        except Exception:                       # it has one, or that is not known in time
+            return ""
+        if self.drafted(600) is not d:          # forgotten or sent in the meantime
             return ""
         return (f"A message for {clear(' and '.join(map(self.name, d['convs'].values())) or ' and '.join(d['names']), 80)} was written for him and is not sent: {json.dumps(d['got'][:1500], ensure_ascii=False)}. "
                 'To change it: {"do":"agent","act":"ask","proper":true,"change":"what he wants different"}. If he wants it sent after all: the same without change.')
