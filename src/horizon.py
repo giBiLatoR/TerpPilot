@@ -176,20 +176,20 @@ class FollowUp:
             return
         if m.string[m.end():].strip(".!? ") or re.search(r"\b(?:if|unless|whether|don't|do not|never|not|back|return|privately|quietly)\b", text, re.I):
             return
+        # The independent reminder has its own exact time. A vague time for
+        # the report isn't permission to guess that time or drop the reminder.
+        self.began = time.time()
+        if extra:
+            import privacy
+            if extra["what"] and privacy.secret(extra["what"]):
+                self.private = True
+                return
+            self.task = extra["task"]
+            self.separate = self._independent(extra)
         at = m["when"].strip().casefold()
-        if not at.startswith("at "):
-            return
-        self.at = _clock(at[3:])
-        if self.at:
-            self.began = time.time()
+        if at.startswith("at "):
+            self.at = _clock(at[3:])
             self.field = m["detail"].split()[-1].casefold()
-            if extra:
-                import privacy
-                if extra["what"] and privacy.secret(extra["what"]):
-                    self.private = True
-                    return
-                self.task = extra["task"]
-                self.separate = self._independent(extra)
 
     def _independent(self, extra):
         import reflex
