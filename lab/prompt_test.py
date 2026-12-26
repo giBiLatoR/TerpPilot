@@ -6,7 +6,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path[:0] = [ROOT, LAB]
-import agents, agents_test, privacy, t3_test as t3                              # noqa: E402
+import agents, agents_test, privacy, pulls_test, t3_test as t3                  # noqa: E402
 from t3_test import BAD, W, check, says                                         # noqa: E402
 
 START, t3.HOME = time.time(), t3.HOME.with_name("t3prompt")       # of its own: other tests with a pretend T3 Code may run at the same time
@@ -93,6 +93,13 @@ def goes():
     W.talk["a1"] = []; a, h, g = made(ASK); a.serve(FIX, g); done(a, h); check("a chat without a word in it yet", len(sent()) == 1, h.spoken)
     a, h, g = made(ASK_CODEX, plain=True); a.hub["codex"].down = agents.NotOpen("codex: Codex is not open"); a.look(); a.serve(CODEX); done(a, h)
     check("its app is closed: it is written, shown and kept until that is open", len(h.cards) == 1 and [k["text"] for k in a.kept] == [GOOD] and "not open" in h.spoken[-1], (h.cards, a.kept, h.spoken)); check("and his next word does not send it again", "no message here" in says(lambda: a.serve(dict(CODEX, text="", change="shorter")))); a.close()
+
+    W.threads[0]["pullRequests"] = [pulls_test.pull(133)]
+    for more in (None, dict(change="shorter")):
+        a, h, g = made("write the thread for pr 133 a proper prompt to fix it", yes=not more); a.serve(dict(FIX, to=["the thread for PR 133"]), g); done(a, h)
+        if more: h.yes, n = True, len(h.spoken); a.serve(dict(act="ask", proper=True, **more), g); done(a, h, n + 1)
+        check(f"a thread by its pull request{', and changed' * bool(more)}", [x[0] for x in sent()] == ["a1"] and all(x[0] == "Send this to Login page in T3 Code" for x in h.cards), (sent(), h.cards, h.spoken))
+    W.threads[0]["pullRequests"] = []
 
 
 def changes():
