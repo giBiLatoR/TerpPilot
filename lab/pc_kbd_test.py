@@ -111,10 +111,10 @@ def chosen():
         threads.append(threading.current_thread())
         messages[threading.get_native_id()] = queue.Queue()
     def read(m, *a):
-        m._obj.message = messages[threading.get_native_id()].get(timeout=5)
+        m._obj.message, m._obj.wParam = messages[threading.get_native_id()].get(timeout=5)
         return bool(m._obj.message)
     def stop():
-        for q in messages.values(): q.put(0)
+        for q in messages.values(): q.put((0, 0))
         for thread in threads: thread.join(1)
         assert not any(t.is_alive() for t in threads)
         messages.clear(); threads.clear(); used.clear(); tried.clear(); notes.clear()
@@ -123,12 +123,13 @@ def chosen():
         s = app.Server.__new__(app.Server)
         s.settings, s.data, s.held, s.session = saved.copy(), Path("memory-only"), False, None
         s.keys, s.rekey, s.nextkeys = {}, {}, {}
+        s.keys_lock = threading.Lock()
         s.push = lambda **m: notes.append(m)
         s.shortcuts(lambda what: None); s.start_hold()
         return s
     win = Fake(GetKeyboardLayoutList=layouts, MapVirtualKeyExW=lambda *a: 38, ToUnicodeEx=writes,
                RegisterHotKey=register, UnregisterHotKey=lambda h, number: used.pop((threading.get_native_id(), number)),
-               PeekMessageW=peek, GetMessageW=read, PostThreadMessageW=lambda tid, msg, *a: messages[tid].put(msg) or 1)
+               PeekMessageW=peek, GetMessageW=read, PostThreadMessageW=lambda tid, msg, ticket, _: messages[tid].put((msg, ticket)) or 1)
     with instead(ctypes.windll, user32=win), instead(native, u=win, k=Fake(GetCurrentThreadId=threading.get_native_id)), \
          instead(app.pc, keep=lambda path, text: saved.update(json.loads(text))), instead(app.gaming, wants={}, live={}), instead(app.access, beside=Fake()):
         try:
@@ -136,6 +137,25 @@ def chosen():
             s.set(callkey="Q", typekey="E", hold="Ctrl+Alt+A")
             choices = saved.copy()
             check("three explicit choices on a clear layout", set(used.values()) == set("QEA") and not s.current_settings()["keyissues"], used)
+            taken.update("QEA")
+            s = start()
+            before = used.copy()
+            s.set(callkey="Q", typekey="E", hold="Ctrl+Alt+A")
+            check("failed retries keep every working fallback and saved choice", used == before and set(used.values()) == set("LKD") and saved == choices, used)
+            taken.clear()
+            post = win.PostThreadMessageW
+            for setting in ("callkey", "typekey", "hold"):
+                def overlap(*message):
+                    # A second post fails while the successful retry is waiting
+                    # for its message. It must not steal the retry's place.
+                    with instead(win, PostThreadMessageW=lambda *a: 0):
+                        if setting == "hold": s.holds.change("Ctrl+Alt+Y")
+                        else: s.rekey[setting]("Y")
+                    return post(*message)
+                with instead(win, PostThreadMessageW=overlap):
+                    s.set(**{setting: choices[setting]})
+                check(f"the {setting} retry owns its message", "Y" not in tried and choices[setting][-1] in used.values() and setting not in s.current_settings()["keyissues"], (tried, used))
+            check("saved keys work again without restarting", saved == choices and set(used.values()) == set("QEA"), saved)
             layout.update(Q="@", E="\u20ac", A="\u0105", L="\u0142", K="\u0137", D="\u0111", X="\u0179")
             s = start()
             shown = s.current_settings()
@@ -170,6 +190,21 @@ def chosen():
             stop()
 
 
+def delayed():
+    calls, tickets = [], []
+    changes = app.dictate.KeyChanges()
+    def post(thread, message, ticket, _):
+        tickets.append(ticket)
+        if len(tickets) > 1:
+            # A held key delayed the first message. Deliver it, the new one,
+            # and a duplicate before the second caller checks the result.
+            for t in (*tickets, ticket): changes.apply(t, lambda key: calls.append(key) or True)
+        return 1
+    win = Fake(PostThreadMessageW=post)
+    check("a change that timed out was rejected", not changes.send(win, 1, "A", 0))
+    check("late or duplicate messages cannot change another key", changes.send(win, 1, "B", 0) and calls == ["B"], calls)
+
+
 def pages():
     p = page.Page.__new__(page.Page); p.at, p.stir, sent, states, typed = dict(window_id=5), lambda: None, [], [], []; p.chars = lambda text, *more: typed.append(text)
     def state(out): out[0x14] = 1; return 1
@@ -190,5 +225,5 @@ def board():
     check("bigger, smaller and to the back on a German keyboard", sent[:3] == [(0xBB, 13), (0xBD, 12), (0xDB, 26)], sent); check("any other key is where it is", sent[3] == (0x30, 11), sent)
 
 
-shortcuts(); anywhere(); chosen(); pages(); board()
+shortcuts(); anywhere(); chosen(); delayed(); pages(); board()
 print(f"{good}/{good + bad}"); sys.exit(bad > 0)

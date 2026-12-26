@@ -4028,6 +4028,7 @@ class Server:
         self.program, self.left = None, False                  # the program behind the windows, and whether it said that it goes
         self.others, self.latest = {}, {}                      # the other pages and what each is for; the newest state, for a page that opens late
         self.keys, self.rekey, self.nextkeys = {}, {}, {}
+        self.keys_lock = threading.Lock()
         self.holds = None                       # the key for dictation, once it works
         self.button = self.began = False         # the mouse: is it down, and did that begin over the bar
         self.shelled, self.signing, self.waits = False, {}, ""            # when he last clicked which sign-in; what it waits for, before there is a session
@@ -4184,6 +4185,8 @@ class Server:
             why = "could interfere with AltGr on one of your keyboards" if conflict else "is unavailable"
             issues[setting] = f"{chosen} {why}. " + (f"Using {active}." if active else "No shortcut is active. Pick another key.")
         for setting, field, default in (("callkey", "name", "L"), ("typekey", "write", "K")):
+            if setting not in self.settings:
+                continue
             letter = self.settings[setting]
             if not re.fullmatch("[A-Z]", letter):
                 letter = default
@@ -4202,12 +4205,22 @@ class Server:
         return s and (s.state != "idle" or s.pending or s.dictation.on or s.wake and s.wake.mode)
 
     def change_keys(self):
-        if self.nextkeys and not self.keys_busy():
-            new, self.nextkeys = self.nextkeys, {}
-            self.set(**new)
+        if self.nextkeys:
+            with self.keys_lock:
+                if self.nextkeys and not self.keys_busy():
+                    new, self.nextkeys = self.nextkeys, {}
+                    self._set(**new)
 
     def set(self, **new):
         """A choice on the settings page. Kept, and in force at once."""
+        # The main loop may be applying a deferred change while Settings
+        # asks for another one. Save in the same order as registration.
+        if {"callkey", "typekey", "hold"} & new.keys():
+            with self.keys_lock:
+                return self._set(**new)
+        return self._set(**new)
+
+    def _set(self, **new):
         for setting, field, other, owner in (("callkey", "name", "typekey", "typing"), ("typekey", "write", "callkey", "calls")):
             if setting not in new:
                 continue
@@ -5156,18 +5169,10 @@ SHARED = "Somebody else who is signed in to this PC is using TerpPilot from this
 def hotkey(pressed, *keys, talk=lambda down, held=False: False, server=None, setting=""):
     """A key that works from anywhere: the first free one that doesn't type with AltGr. Returns its name, or nothing when none is safe and free.
     talk: is told when it goes down, and unless that gives False when it comes up again, and whether it was held or only tapped."""
-    result, requests = queue.Queue(), queue.Queue()
+    result, requests = queue.Queue(), dictate.KeyChanges()
 
     def change(letter):
-        done = concurrent.futures.Future()
-        requests.put((letter, done))
-        if not ctypes.windll.user32.PostThreadMessageW(thread.native_id, 0x8001, 0, 0):
-            requests.get()
-            return False
-        try:
-            return done.result(timeout=1)
-        except TimeoutError:                    # he may still be holding the old key
-            return False if done.cancel() else done.result()
+        return requests.send(ctypes.windll.user32, thread.native_id, letter, 1)
 
     def loop():
         u, m = ctypes.windll.user32, native.w.MSG()
@@ -5184,16 +5189,16 @@ def hotkey(pressed, *keys, talk=lambda down, held=False: False, server=None, set
         other = server.settings["typekey"] if setting == "callkey" else ""       # a fallback must not take his typing key
         current = next((k for k in dict.fromkeys(choices) if k != other and take(k, number)), "")
         result.put("Ctrl + Alt + " + current if current else "")
+        def switch(letter):
+            nonlocal current, number
+            if current != letter and take(letter, 3 - number):     # only give the old one back once we have the new one
+                if current:
+                    u.UnregisterHotKey(None, number)
+                number, current = 3 - number, letter
+            return current == letter
         while u.GetMessageW(ctypes.byref(m), None, 0, 0) > 0:
-            if m.message == 0x8001 and not requests.empty():
-                letter, done = requests.get()
-                if not done.set_running_or_notify_cancel():
-                    continue
-                if current != letter and take(letter, 3 - number):     # only give the old one back once we have the new one
-                    if current:
-                        u.UnregisterHotKey(None, number)
-                    number, current = 3 - number, letter
-                done.set_result(current == letter)
+            if m.message == 0x8001:
+                requests.apply(m.wParam, switch)
             elif m.message == 0x312 and m.wParam == number and current:
                 since, key = time.perf_counter(), m.lParam >> 16
                 if not talk(True):

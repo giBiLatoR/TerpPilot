@@ -2327,12 +2327,47 @@ def altgr(keys):
     return False
 
 
+class KeyChanges:
+    """A posted message owns exactly one change, even when another post
+    fails or a held key delays delivery beyond the caller's timeout."""
+    def __init__(self):
+        self.lock, self.last, self.pending = threading.Lock(), 0, {}
+
+    def send(self, u, thread, key, timeout):
+        done = concurrent.futures.Future()
+        with self.lock:
+            self.last += 1
+            ticket = self.last
+            self.pending[ticket] = key, done
+        try:
+            if not u.PostThreadMessageW(thread, 0x8001, ticket, 0):
+                return False
+            try:
+                return done.result(timeout=timeout)
+            except concurrent.futures.TimeoutError:
+                return False if done.cancel() else done.result()
+        finally:
+            with self.lock:
+                self.pending.pop(ticket, None)
+
+    def apply(self, ticket, take):
+        with self.lock:
+            request = self.pending.pop(ticket, None)
+        if request:
+            key, done = request
+            if done.set_running_or_notify_cancel():
+                try:
+                    done.set_result(take(key))
+                except Exception as e:
+                    done.set_exception(e)
+
+
 class Key:
     """Works in every program. Windows says when it goes down; only from then on is it looked at, until it comes up."""
 
     def __init__(self, name, held, allowed=lambda keys: True):
         self.held, self.allowed, self.name, self.number = held, allowed, "", 8
-        self.requests, self.up = queue.Queue(), queue.Queue()
+        self.requests, self.up = KeyChanges(), queue.Queue()
         threading.Thread(target=self.watch, args=(str(name),), daemon=True).start()
         self.up.get(timeout=5)
 
@@ -2359,15 +2394,8 @@ class Key:
 
     def change(self, name):
         """Another key. Says which one it is now: the old one, if the new one belongs to somebody else."""
-        done = concurrent.futures.Future()
-        self.requests.put((name, done))
-        if not native.u.PostThreadMessageW(self.thread, 0x8001, 0, 0):
-            self.requests.get()
-            return self.name
-        try:
-            return done.result(timeout=2)
-        except concurrent.futures.TimeoutError:  # still held: don't switch later after reporting a rejection
-            return self.name if done.cancel() else done.result()
+        self.requests.send(native.u, self.thread, name, 2)
+        return self.name
 
     def watch(self, first):
         m, self.thread = native.w.MSG(), native.k.GetCurrentThreadId()
@@ -2377,11 +2405,8 @@ class Key:
                 break
         self.up.put(self.name)
         while native.u.GetMessageW(c.byref(m), None, 0, 0) > 0:
-            if m.message == 0x8001 and not self.requests.empty():
-                name, done = self.requests.get()
-                if done.set_running_or_notify_cancel():
-                    self.take(name)
-                    done.set_result(self.name)
+            if m.message == 0x8001:
+                self.requests.apply(m.wParam, self.take)
             elif m.message == 0x312 and self.name and m.wParam == self.number:
                 self.tell(True)
                 while native.u.GetAsyncKeyState(self.code) & 0x8000:

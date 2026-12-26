@@ -437,13 +437,24 @@ def window():
         p.asked(dict(do="look")); pump(); picture("settings"); find = k("find setting"); shown = lambda: g.locator(".page > .set:visible .t").all_inner_texts()
         # A temporarily busy shortcut stays selected as the saved choice.
         # Picking its active fallback must trigger a real change, even on restart.
-        g.evaluate("""on({t:'settings',callkey:'L',typekey:'U',hold:'Ctrl+Alt+D',activehold:'Ctrl+Alt+G',
-            keyissues:{typekey:'Ctrl + Alt + U is unavailable. Using Ctrl + Alt + K.',hold:'Using Ctrl + Alt + G.'}});0""")
+        g.evaluate("""on({t:'settings',callkey:'P',typekey:'U',hold:'Ctrl+Alt+D',activehold:'Ctrl+Alt+G',
+            keyissues:{callkey:'Ctrl + Alt + P is unavailable. Using Ctrl + Alt + L.',
+                       typekey:'Ctrl + Alt + U is unavailable. Using Ctrl + Alt + K.',hold:'Using Ctrl + Alt + G.'}});0""")
         typing = k("typekey")
         check("the saved key and working fallback are distinct", typing.input_value() == "U" and
               typing.get_attribute("aria-describedby") == "issue-typekey" and "Using Ctrl + Alt + K" in g.locator("#issue-typekey").inner_text())
         check("a dictation fallback also says which key works", "Ctrl + Alt + G" in g.locator("#issue-hold").inner_text())
         picture("typing-key", typing.locator("xpath=.."))
+        for role, saved in (("callkey", "P"), ("hold", "Ctrl+Alt+D"), ("typekey", "U")):
+            retry = k("retry " + role)
+            start = len(sent)
+            retry.press("Enter")
+            g.wait_for_timeout(80)
+            check("retry exactly the saved " + role, retry.get_attribute("aria-describedby") == "issue-" + role and
+                  [m for m in sent[start:] if m.get("t") == "set"] == [{"t": "set", role: saved}], sent[start:])
+        g.evaluate("on({t:'settings',callkey:'P',typekey:'U',hold:'Ctrl+Alt+D',keyissues:{typekey:'Using Ctrl + Alt + K.'}});0")
+        check("a busy key can be retried again without taking focus", g.evaluate("document.activeElement.dataset.k") == "retry typekey"
+              and not k("retry callkey").count() and not k("retry hold").count())
         typing.select_option("K")
         g.wait_for_timeout(80)
         check("keep the working fallback", last(t="set", typekey="K"), sent[-4:])
