@@ -35,7 +35,6 @@ import subprocess
 import sys
 import threading
 import time
-import unicodedata
 import zlib
 from pathlib import Path
 
@@ -4168,6 +4167,36 @@ class Server:
         self.keys = dict(name=hotkey(lambda: pressed("toggle"), "L", "J", talk=self.talk, server=self, setting="callkey"),
                          write=hotkey(lambda: pressed("write"), "K", "H", server=self, setting="typekey"))
 
+    def hold_allowed(self, keys):
+        if self.settings["answer"] == "key" and keys == dictate.combo(self.settings["press"]):
+            return False
+        # A saved call or typing key might itself be on a fallback for now.
+        return keys[0] != 3 or chr(keys[1]) not in (self.settings["callkey"], self.settings["typekey"])
+
+    def start_hold(self):
+        self.holds = dictate.Key(self.settings["hold"], lambda down: self.session and self.session.key_held(down), self.hold_allowed)
+
+    def current_settings(self):
+        """Tell Settings what works now without saving a fallback over the user's choice."""
+        issues = {}
+        shown = dict(self.settings, keyissues=issues)
+        def explain(setting, chosen, active, conflict):
+            why = "could interfere with AltGr on one of your keyboards" if conflict else "is unavailable"
+            issues[setting] = f"{chosen} {why}. " + (f"Using {active}." if active else "No shortcut is active. Pick another key.")
+        for setting, field, default in (("callkey", "name", "L"), ("typekey", "write", "K")):
+            letter = self.settings[setting]
+            if not re.fullmatch("[A-Z]", letter):
+                letter = default
+            if field in self.keys and self.keys[field] != "Ctrl + Alt + " + letter:
+                explain(setting, "Ctrl + Alt + " + letter, self.keys[field], writes(letter))
+        if self.holds:
+            shown["activehold"] = self.holds.name
+            chosen = self.settings["hold"]
+            if not self.holds.name or self.holds.name != chosen:
+                keys = dictate.combo(chosen)
+                explain("hold", chosen if keys else "The dictation key", self.holds.name, dictate.altgr(keys))
+        return shown
+
     def keys_busy(self):
         s = self.session
         return s and (s.state != "idle" or s.pending or s.dictation.on or s.wake and s.wake.mode)
@@ -4188,6 +4217,8 @@ class Server:
             self.nextkeys.pop(setting, None)
             if letter == self.settings[other]:       # the other key may be using a fallback for now
                 self.push(t="note", text=f"Ctrl + Alt + {letter} is saved for {owner}. Change that shortcut first or pick another letter")
+            elif writes(letter):
+                self.push(t="note", text=f"Ctrl + Alt + {letter} could interfere with AltGr on one of your keyboards. Pick another letter")
             elif self.keys_busy():
                 self.nextkeys[setting] = letter
                 self.push(t="note", text="The key will change when you are done")
@@ -4198,8 +4229,15 @@ class Server:
             else:
                 self.push(t="note", text=f"Ctrl + Alt + {letter} is taken. Pick another letter")
             self.push(t="key", **self.keys)
-        if "hold" in new and self.holds:        # the old key stays if another program owns the new one
-            new["hold"] = self.holds.change(str(new["hold"]))
+        if "hold" in new:
+            name = str(new.pop("hold"))
+            keys = dictate.combo(name)
+            if dictate.altgr(keys):
+                self.push(t="note", text=f"{name} could interfere with AltGr on one of your keyboards. Pick another key")
+            elif not keys or not self.hold_allowed(keys) or self.holds and dictate.combo(self.holds.change(name)) != keys:
+                self.push(t="note", text="That dictation key is unavailable. Pick another key")
+            else:
+                new["hold"] = self.holds.name if self.holds else name
         if new.get("language", "en") != "en" and self.other_ears() is False:
             del new["language"]
         if "phrase" in new:
@@ -4249,7 +4287,7 @@ class Server:
         gaming.wants.update({k: self.settings[k] for k in gaming.wants})
         gaming.live.update(hand=self.settings["hand"])
         self.push(t="shell", do="capture", on=bool(self.settings["record"]))
-        self.push(t="settings", **self.settings)
+        self.push(t="settings", **self.current_settings())
         if access.wants.keys() & new.keys():
             was = access.reads()
             access.use(self.settings)
@@ -4613,7 +4651,7 @@ class Server:
         beats = asyncio.create_task(self.beat(ws)) if role == "shell" else None         # kept in a name, or it might be cleared away while it runs
         hears = None
         if role == "panel":
-            await ws.send_json(dict(t="settings", **self.settings, tongues=tongue.choices(), wrong=tongue.WRONG, connect=terppilot.connect()))
+            await ws.send_json(dict(t="settings", **self.current_settings(), tongues=tongue.choices(), wrong=tongue.WRONG, connect=terppilot.connect()))
             hears = asyncio.create_task(self.tell_ears(ws))
             for m in [*self.latest.values(), self.phone_state()]:
                 await ws.send_json(m)
@@ -5082,27 +5120,8 @@ def another(port):
         c.close()
 
 
-OWN = {0x15: "\u0142", 0x26: "\u013c\u0137", 0x68: "\u0199", 0x6A: "\u1eb9"}         # Polish, Latvian, Hausa and Yoruba, by Windows' number for the language: the letters of theirs that sit on AltGr+L and AltGr+K
-
-
 def writes(key):
-    """Does ctrl+alt+key type a letter of the language of a keyboard he has set up? AltGr is ctrl+alt for Windows: with AltGr+L people in Poland write an \u0142, and a key taken from everywhere would never let them again.
-    Many keyboards have a stranger there, such as \u00f8 on US-International and \u0142 on Czech ones. For one that hardly anybody types nobody's key moves."""
-    u, P = ctypes.windll.user32, ctypes.c_void_p
-    try:
-        layouts = (P * 64)()
-        down, out = (ctypes.c_ubyte * 256)(), ctypes.create_unicode_buffer(9)
-        down[0x11] = down[0x12] = down[0xA2] = down[0xA5] = 0x80
-        for one in layouts[:u.GetKeyboardLayoutList(64, layouts)]:
-            n = u.ToUnicodeEx(ord(key), u.MapVirtualKeyExW(ord(key), 0, P(one)), down, out, 8, 4, P(one))           # 4: leaves alone what he is just typing
-            if n <= 0 or unicodedata.category(out[0])[0] not in "LM":
-                continue
-            low, high = (one or 0) & 0xFFFF, (one or 0) >> 16 & 0xFFFF          # the language he types in, and the keyboard's own: a Polish one can be set up under English. From 0xF000 on it is only a number
-            if not unicodedata.name(out[0], "").startswith(("LATIN", "COMBINING")) or any(out[0] in OWN.get(x & 0x3FF, "") for x in (low, high) if x < 0xF000):
-                return True                     # Khmer, Sinhala and the like have letters of their own there
-    except (AttributeError, OSError):
-        pass
-    return False
+    return dictate.altgr((3, ord(key)))
 
 
 def elsewhere(port):
@@ -5135,7 +5154,7 @@ SHARED = "Somebody else who is signed in to this PC is using TerpPilot from this
 
 
 def hotkey(pressed, *keys, talk=lambda down, held=False: False, server=None, setting=""):
-    """A key that works from anywhere: the first of these that is free, and rather one that types no letter of his language. Returns its name, or nothing when other programs own them all.
+    """A key that works from anywhere: the first free one that doesn't type with AltGr. Returns its name, or nothing when none is safe and free.
     talk: is told when it goes down, and unless that gives False when it comes up again, and whether it was held or only tapped."""
     result, requests = queue.Queue(), queue.Queue()
 
@@ -5154,12 +5173,13 @@ def hotkey(pressed, *keys, talk=lambda down, held=False: False, server=None, set
         u, m = ctypes.windll.user32, native.w.MSG()
         u.PeekMessageW(ctypes.byref(m), None, 0, 0, 0)
         def take(letter, number):
+            if writes(letter):
+                return False
             if server and (3, ord(letter)) in (dictate.combo(server.settings["press"]), dictate.combo(server.settings["hold"])):
                 return False
             return u.RegisterHotKey(None, number, 0x4003, ord(letter))
         first = server.settings[setting] if server else ""
-        letters = sorted(keys, key=writes)
-        choices = (first, *letters) if re.fullmatch("[A-Z]", first) else letters
+        choices = (first, *keys) if re.fullmatch("[A-Z]", first) else keys
         number = 1
         other = server.settings["typekey"] if setting == "callkey" else ""       # a fallback must not take his typing key
         current = next((k for k in dict.fromkeys(choices) if k != other and take(k, number)), "")
@@ -5310,9 +5330,8 @@ def main(server=None, data=DATA, more=(), ready=None):
         if not test:
             server.shortcuts(pressed)
         access.beside.write = server.keys.get("write", "")
-        server.holds = None if test else dictate.Key(server.settings["hold"], lambda down: server.session and server.session.key_held(down))
-        if server.holds:
-            server.settings["hold"] = server.holds.name         # another one if that was taken
+        if not test:
+            server.start_hold()
 
         afar = server.keys["far"] = doctor.far()
         def begin():

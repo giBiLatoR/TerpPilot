@@ -435,6 +435,20 @@ def window():
         def picture(name, of=None): pictures and (of or g).screenshot(path=str(Path(pictures) / f"{name}.png"))
         last = lambda **f: any(all(m.get(a) == b for a, b in f.items()) for m in sent[-4:])
         p.asked(dict(do="look")); pump(); picture("settings"); find = k("find setting"); shown = lambda: g.locator(".page > .set:visible .t").all_inner_texts()
+        # A temporarily busy shortcut stays selected as the saved choice.
+        # Picking its active fallback must trigger a real change, even on restart.
+        g.evaluate("""on({t:'settings',callkey:'L',typekey:'U',hold:'Ctrl+Alt+D',activehold:'Ctrl+Alt+G',
+            keyissues:{typekey:'Ctrl + Alt + U is unavailable. Using Ctrl + Alt + K.',hold:'Using Ctrl + Alt + G.'}});0""")
+        typing = k("typekey")
+        check("the saved key and working fallback are distinct", typing.input_value() == "U" and
+              typing.get_attribute("aria-describedby") == "issue-typekey" and "Using Ctrl + Alt + K" in g.locator("#issue-typekey").inner_text())
+        check("a dictation fallback also says which key works", "Ctrl + Alt + G" in g.locator("#issue-hold").inner_text())
+        picture("typing-key", typing.locator("xpath=.."))
+        typing.select_option("K")
+        g.wait_for_timeout(80)
+        check("keep the working fallback", last(t="set", typekey="K"), sent[-4:])
+        g.evaluate("on({t:'settings',typekey:'K',hold:'Ctrl+Alt+D',activehold:'Ctrl+Alt+D',keyissues:{}});0")
+        check("the warning clears when the key sticks", k("typekey").input_value() == "K" and not g.locator(".key-issue").count())
         everything = len(shown()); find.press_sequentially("notif"); check("a search leaves what fits", 0 < len(shown()) < 4 and everything > 15, (everything, shown())); p.show(); pump(); check("what he typed, the cursor and the search stay when the page is drawn again", find.input_value() == "notif" and g.evaluate("document.activeElement.dataset.k") == "find setting" and len(shown()) < 4, shown()); picture("find")
         find.fill("spotify"); check("nothing found says so", not shown() and "No setting with" in g.locator(".page").inner_text()); find.fill("ollama"); check("what is behind Change is found as well", shown() and shown()[0] == "Planning", shown()); find.press("Escape"); check("Escape brings all back", len(shown()) == everything, len(shown()))
         k("open brain").click(); check("a missing program: Get it, and what is signed out: Sign in", "Codex is not on this PC" in g.locator(".picks").inner_text() and k("sign brain claude").count() == 1, g.locator(".picks").inner_text()); k("go chatgpt ChatGPT plan").click(); g.wait_for_timeout(50); check("  asks for that page", last(do="open", id="chatgpt"), sent[-3:]); accounts.getter = lambda who: "npm"; p.show(); pump(); k("go chatgpt ChatGPT plan").click(); g.wait_for_timeout(50); check("  where this PC can fetch it, the window of the sign-in, which asks", last(t="signin", who="chatgpt"), sent[-3:]); accounts.getter = lambda who: None; p.show(); pump(); k("go keys for an API key, brain").click(); g.wait_for_timeout(50); check("a key: the window for variables", last(do="open", id="keys") and "OPENAI_API_KEY" in g.locator(".picks").inner_text(), sent[-3:]); picture("brain"); k("open brain").click()
