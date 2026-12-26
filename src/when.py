@@ -282,14 +282,13 @@ def row(step, now):
         if not days:
             raise ValueError("it needs days, such as daily, weekdays or mon")
         out.update(days=list(days), clock=clock)
-        return dict(out, at=following(out, now))
     try:
-        date = dt.date.fromisoformat(str(step["on"])) if step.get("on") else None
+        date = dt.date.fromisoformat(str(step["on"])) if not days and step.get("on") else None
     except ValueError:
         raise ValueError("that is not a date")
-    out["at"] = at(date, clock) if date else following(dict(clock=clock, days=SPANS["daily"]), now)
+    out["at"] = at(date, clock) if date else following(out if days else dict(clock=clock, days=SPANS["daily"]), now)
     today = date or dt.datetime.fromtimestamp(now).date()
-    if at(today, clock) <= now < (again := at(today, clock, 1)):       # the night the clocks go back has this time twice, and only the first one is over
+    if (not days or today.weekday() in days) and at(today, clock) <= now < (again := at(today, clock, 1)):       # the night the clocks go back has this time twice, and only the first one is over
         out["at"] = again
     if out["at"] <= now:
         raise ValueError("that time is already over")

@@ -247,6 +247,8 @@ def again():
         except ValueError as e: return str(e)
     got = [rung(step, now) for now in (first, second) for step in (when.asked("remind me at 1 30 am to call", now), dict(at="01:30", on="2027-11-07"), dict(at="01:30"))]
     ok("said in the hour that comes twice, half past one is the next there is: in the second one it is not over", got == [0] * 3 + [3600] * 3, got)
+    got = [rung(dict(at="01:30", days=days), second) for days in ("daily", "weekdays", "weekends")]
+    ok("set a new repeating alarm in the second hour: today still counts if it is one of its days", got == [3600, 90000, 3600], got)
     ok("and what is over in the second one as well is over", rung(dict(at="01:05", on="2027-11-07"), second) == "that time is already over")
     row = when.row(dict(at="02:30", days="daily"), dt.datetime(2027, 3, 13, 12).timestamp()); a = when.ahead(row, 3); ok("the hour that is left out: half past two still rings on that day, once", [dt.datetime.fromtimestamp(x).day for x in a] == [14, 15, 16] and dt.datetime.fromtimestamp(a[1]).hour == 2, a)
 
