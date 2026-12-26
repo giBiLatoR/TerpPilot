@@ -875,6 +875,56 @@ class Turns(unittest.TestCase):
                      "Play chess until checkmate or stalemate only while I'm away"):
             self.assertFalse(horizon.chess(goal, None, []), goal)
 
+    def test_chess_ending_list_does_not_erase_a_deadline(self):
+        for goal in ("Play chess", "Play chess until checkmate or stalemate",
+                     "Play chess and end in stalemate if possible, otherwise checkmate"):
+            for tail in ("but no later than sunset", "not past my next call", "by lunchtime",
+                         "but finish before my meeting", "and wrap up by 5 pm", "within half an hour",
+                         "at 8:15", "at midnight at the latest", "but earlier if I'm losing",
+                         "at my next alarm", "but 6:30 is the cutoff", "but only while I'm away"):
+                self.assertFalse(horizon.chess(goal + ", " + tail, None, []), (goal, tail))
+        for tail in ("then castle before attacking", "and develop the knight earlier if possible",
+                     "then report the score when I get back", "then report who won", "then report the score by noon"):
+            self.assertTrue(horizon.chess("Play chess until checkmate or stalemate, " + tail, None, []), tail)
+        self.assertTrue(horizon.chess("Play chess by controlling the center", None, []))
+
+    def test_chess_ending_time_and_questions_belong_to_their_directive(self):
+        for goal in ("Play chess within the browser", "Play chess within this tab", "Play chess at my skill level",
+                     "Play chess until checkmate or stalemate, then report the score at my next break",
+                     "Play chess, then report the result within half an hour",
+                     "Play chess, then analyze the position at noon"):
+            self.assertTrue(horizon.chess(goal, None, []), goal)
+        for question in ("report whether you win by checkmate or on time",
+                         "report whether you win by checkmate or on time at my next break",
+                         "tell me if we win by checkmate or by resignation"):
+            goal = "Play chess, then " + question
+            self.assertTrue(horizon.chess(goal, None, []), goal)
+            self.assertEqual(list(horizon.required_endings(goal)), [])
+            self.assertEqual(horizon.ending("You lost by checkmate", goal, [])[0], "done")
+            self.assertEqual(horizon.ending("You lost by checkmate", "Win this chess game, then " + question, [])[0], "fail")
+        for tail in ("within the next two days", "within my lunch break", "at my next break",
+                     "and end with checkmate if possible or the bell rings",
+                     "until checkmate or stalemate if possible, or I get home",
+                     "then report the result but stop at noon",
+                     "then report the score at my next break, but stop before lunch",
+                     "then report whether you win by checkmate or on time and stop after 3 turns"):
+            self.assertFalse(horizon.chess("Play chess, " + tail, None, []), tail)
+
+    def test_chess_ending_marker_does_not_truncate_alternatives(self):
+        for marker in ("will do", "only"):
+            base = "Play chess and end with checkmate if possible, otherwise stalemate " + marker
+            for join in (" or ", ", or "):
+                goal = base + join + "a draw by repetition"
+                self.assertTrue(horizon.chess(goal, None, []), goal)
+                for result in ("Draw by repetition", "Draw by stalemate", "White won by checkmate"):
+                    self.assertIsNone(horizon.ending_mismatch(goal, [result]), goal)
+                self.assertEqual(horizon.ending_mismatch(goal, ["White won on time"])[0], "fail")
+                self.assertFalse(horizon.chess(base + join + "my next meeting begins", None, []))
+                self.assertFalse(horizon.chess("Play chess until checkmate, otherwise stalemate " + marker +
+                                               join + "my next meeting begins", None, []))
+            excluded = base + ", repetition is not allowed"
+            self.assertEqual(horizon.ending_mismatch(excluded, ["Draw by repetition"])[0], "fail")
+
     def test_report_conditions_and_exclusions_are_not_choices(self):
         for tail in ["stalemate doesn’t count", "stalemate is not allowed", "stalemate would be a failure"]:
             result = horizon.ending_mismatch("Play chess and end with checkmate, " + tail, ["Draw by stalemate"])
