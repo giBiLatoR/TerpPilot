@@ -93,7 +93,7 @@ TACTIC_TIMING = re.compile(r"\b(?:castle|(?:develop|move|trade|exchange|sacrific
 TIME_REFERENCE = (
     r"(?:\d{1,2}(?::\d{2})?(?: ?[ap]\.?m\.?)?|"
     r"(?:(?!(?:and|then|but|or|stop|pause|quit|play|finish|until)\b)[\w'’-]+ ){0,4}"
-    r"(?:(?:allotted|remaining|available|agreed|appointed|specified) time|time (?:limit|remaining)|"
+    r"(?:time (?:limit|remaining)|time(?![ -]controls?\b)|bedtime|curfew|cutoff|"
     r"seconds?|minutes?|hours?|days?|weeks?|months?|deadline|noon|midnight|sunset|sunrise|dusk|dawn|"
     r"morning|evening|afternoon|night|break|alarm|meeting|call|appointment|lunch|lunchtime|dinner))")
 REPORT_VERB = r"(?:report|tell me|show me|let me know)"
@@ -107,18 +107,24 @@ RESULT_QUESTION = re.compile(
 TIMED_DETAIL = re.compile(
     rf"\b(?P<detail>{REPORT_VERB} (?:who won|(?:the )?(?:final )?(?:score|result|winner))"
     r"|(?P<analysis>(?:analy[sz]e|review|evaluate) (?:the |this |our )?(?:position|board|game|match)))"
-    rf"{DETAIL_TIME}{DETAIL_END}", re.I)
+    rf"(?P<when>{DETAIL_TIME}){DETAIL_END}", re.I)
 
 
-def _play_terms(text, outstanding=None):
-    """Match the game without treating its clock or report time as a deadline.
-    Preserve separate directives. Verification of a game can't schedule a report."""
+GAME_CLOCK = re.compile(
+    r"\bat (?:\d{1,3}\s*[+|]\s*\d{1,3}(?: time controls?)?"
+    r"|(?:a |the )?(?:(?:\d+|\w+)[ -]minutes?|rapid|blitz|bullet|classical|standard) time controls?)\b", re.I)
+DECLINED = re.compile(r"\b(?:do not|don't|never|no need to|not to|without|skip|avoid)(?: (?:ever|please|also|then|even))? $", re.I)
+
+
+def _play_terms(text, details=None):
+    """Clock settings and follow-up timing don't set a limit on the game."""
     def retain(match):
-        if outstanding is not None:
-            outstanding.add("analysis" if match["analysis"] else "report")
+        if details is not None:
+            declined = bool(DECLINED.search(match.string[:match.start()]))
+            details.append(("" if declined else "analysis" if match["analysis"] else "report", match))
         return match["detail"]
 
-    text = re.sub(r"\bat (?:\d{1,3}\s*[+|]\s*\d{1,3}(?!\d)|(?:a |the )?(?:\d+|\w+)[ -]minutes? time controls?\b)", " ", text, flags=re.I)
+    text = GAME_CLOCK.sub(" ", text)
     text = RESULT_QUESTION.sub(r"report the result\g<when>", text)
     text = TIMED_DETAIL.sub(retain, text)
     # "Tell me a move" requests advice. "Tell me the result" does not.
@@ -126,10 +132,117 @@ def _play_terms(text, outstanding=None):
                   "report the result", text, flags=re.I)
 
 
-def unscheduled(goal):
-    pending = set()
-    _play_terms(order(goal), pending)
-    return " or ".join(sorted(pending))
+def _clock(text):
+    import when
+    clock = text.casefold()
+    if re.search(r"[ap]", clock) and not re.fullmatch(r"(?:0?[1-9]|1[0-2])(?::[0-5]\d)? ?[ap]\.?m\.?", clock):
+        return ""
+    return {"noon": "12:00", "midnight": "00:00"}.get(clock) or when.on_clock(clock)
+
+
+# One final independent instruction, never part of a condition, a quoted
+# sentence, or a time limit on play. Unknown tails stay in the request.
+SEPARATE = re.compile(
+    r",? and (?:please )?(?P<task>(?:(?P<alarm>set (?:an? )?alarm (?:for|at))|remind me at|set a reminder for) "
+    r"(?P<clock>noon|midnight|\d\d?(?::\d\d)?(?: ?[ap]\.?m\.?)?)"
+    r"(?: (?P<what>to [\w'-]+(?: [\w'-]+){0,10}))?)[.!?]?$", re.I)
+DEPENDENT = re.compile(
+    r"\b(?:and|then|but|or|unless|when|after|before|if|until|within|by|at|stop|finish|quit|pause|"
+    r"win|won|lose|lost|draw|drew|stalemate|mate|score|winner|result|chess|board|move|game|match|it|this|that|"
+    r"report|tell|alarm|remind|every|daily|instead|actually|not|never|tomorrow|today)\b", re.I)
+
+
+def split_reminder(goal):
+    text = order(goal)
+    if not (m := SEPARATE.search(text)) or QUOTED.search(goal):
+        return text, None
+    prefix, what = text[:m.start()], m["what"]
+    if (bool(m["alarm"]) == bool(what) or not _clock(m["clock"])
+            or what and (len(what) > 120 or DEPENDENT.search(what))
+            or not any(x.end() == len(prefix) and not x["analysis"] for x in TIMED_DETAIL.finditer(prefix))
+            or re.search(r"\b(?:if|unless|whether|never|not|don't|instead|alarm|reminder|remind)\b", prefix, re.I)):
+        return text, None
+    return prefix, m
+
+
+class FollowUp:
+    """What the owner asked for, before a planner has seen the board."""
+    def __init__(self, goal):
+        details = []
+        self.separate, self.task = None, ""
+        text, extra = split_reminder(goal)
+        _play_terms(text, details)
+        self.timed = bool(details)
+        self.pending = " or ".join(sorted({what for what, _ in details if what}))
+        self.at = None
+        if len(details) != 1 or self.pending != "report":
+            return
+        _, m = details[0]
+        # A time range is not permission to choose an arbitrary time. Keep
+        # conditional, mixed and private reports out of the Windows timer list.
+        if not re.search(r"(?:[.!?,;] ?| (?:and|then) )(?:then |and )?(?:please )?$", m.string[:m.start()], re.I):
+            return
+        if m.string[m.end():].strip(".!? ") or re.search(r"\b(?:if|unless|whether|don't|do not|never|not|back|return|privately|quietly)\b", text, re.I):
+            return
+        at = m["when"].strip().casefold()
+        if not at.startswith("at "):
+            return
+        self.at = _clock(at[3:])
+        if self.at:
+            self.began = time.time()
+            self.field = m["detail"].split()[-1].casefold()
+            if extra:
+                self.task = extra["task"]
+                self.separate = self._independent(extra)
+
+    def _independent(self, extra):
+        import reflex
+        import when
+        # Require the normal timer parser and the owner's explicit spelling
+        # to agree. No imputed AM/PM, inferred days, or shortened labels.
+        expected = {"at": _clock(extra["clock"])}
+        if extra["alarm"]:
+            expected["alarm"] = True
+        else:
+            expected["for"] = extra["what"]
+        try:
+            row = when.row(expected, self.began)
+            expected["on"] = row["on"]
+            asked = when.asked(reflex.plain(self.task), self.began)
+            if asked and asked.get("for") and asked["for"].casefold() == expected.get("for", "").casefold():
+                asked["for"] = expected["for"]
+            if asked == expected and when.row(expected, self.began) == row:
+                return expected, row
+        except (ValueError, OverflowError, OSError):
+            pass
+        return None
+
+    def covers(self, rest):
+        rest = rest.strip(".!? ")
+        if self.task and rest.casefold() == self.task.casefold():
+            return True
+        if self.task and rest.casefold().endswith(" and " + self.task.casefold()):
+            rest = rest[:-len(self.task) - 5].rstrip(" ,")
+        return self.at and TIMED_DETAIL.fullmatch(rest)
+
+    def reminder(self, score):
+        """One exact, unambiguous local time and only the verified result."""
+        if not self.at or not score or score.casefold() == "game over" or not FINISH.fullmatch(score):
+            return None
+        if self.field == "score" and not re.fullmatch(r"1-0|0-1|1/2-1/2|½-½", score):
+            return None
+        if self.field in ("won", "winner") and score.casefold() == "checkmate":
+            return None
+        import when
+        step = {"at": self.at, "for": "Chess result: " + score}
+        try:
+            expected = when.row(step, self.began)
+            step["on"] = expected["on"]       # crossing noon must not shift it to tomorrow
+            if when.row(step, time.time()) == expected:
+                return step, expected
+        except (ValueError, OverflowError, OSError):
+            pass
+        return None
 
 
 # Scope bare "by" and "before" to play or a new clause. "Within" must
@@ -699,7 +812,7 @@ def chess(goal, window, talk):
     """A whole game, including 'win the game' after the owner named chess."""
     if requires_approval(goal, window, talk):
         return False
-    command = _play_terms(game_request(goal))
+    command = _play_terms(game_request(split_reminder(goal)[0]))
     if GAME_LIMIT.search(command):
         return False
     if recurring := RECURRING_TURN.fullmatch(command):
@@ -1199,7 +1312,7 @@ def match(goal, window, talk, *, launch=True):
     if chess(goal, window, talk):
         now, later = game_reports(goal)
         # Stop on the board result before an already queued rematch click.
-        return Match(window, bool(now or later or NO_REMATCH.search(order(goal))), playing_side(goal, talk), goal=game_request(goal) if launch else "")
+        return Match(window, bool(now or later or NO_REMATCH.search(order(goal))), playing_side(goal, talk), goal=goal, allow_start=launch)
     return None
 
 
@@ -1261,9 +1374,15 @@ def board_evidence(window, positions):
 
 class Match:
     """Only evidence from this board can renew chess beyond normal patience."""
-    def __init__(self, window, recap=False, side=None, *, goal=""):
-        self.where, self.played = target(window), False
+    def __init__(self, window, recap=False, side=None, *, goal="", allow_start=True):
         self.recap, self.side = recap, side
+        self.followup = FollowUp(goal)
+        self._board(window, game_request(split_reminder(goal)[0]) if allow_start else "")
+
+    def _board(self, window, goal=""):
+        # Navigation resets evidence and consumes launch permission, never the
+        # owner's report request or the time it was made.
+        self.where, self.played = target(window), False
         self.mate = ""
         self.positions = board_positions(window)
         lines, _ = board_evidence(window, self.positions)
@@ -1272,7 +1391,7 @@ class Match:
         self.ply = max(self.ply, table_ply(window, self.positions))
         self.bound = bool(self.high or self.ply or self.ours or self.theirs or self.cues or any(map(current_turn, lines)))
         self.verified = False
-        request = order(goal)
+        request = " ".join(GAME_CLOCK.sub(" ", order(goal)).split())
         if recurring := RECURRING_TURN.fullmatch(request):
             request = recurring["game"]
         # A lobby has no final score. Explicit permission works there too,
@@ -1409,14 +1528,14 @@ class Match:
             if not acted or not same_site(self.where, target(window)) or getattr(window, "partial", False):
                 self.lost = True
                 return False
-            self.__init__(window, self.recap, self.side)
+            self._board(window)
             # A banner saying "Your turn" or "Move 18" also appears on
             # other games and replay pages. Require chess controls as well.
             self.lost = bool(self.earlier) or self.ours == self.theirs or not self.has_squares(window)
             return False
         if self.where != target(window):
             if not self.bound:        # the owner can ask to open the game first
-                self.__init__(window, self.recap, self.side)
+                self._board(window)
             return False
         self.played |= acted
         if not self.positions:

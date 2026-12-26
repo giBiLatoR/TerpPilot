@@ -1095,6 +1095,7 @@ class TerpPilot:
         self.posed = None                   # the lines of the last question that went to the brain
         self.posing = threading.Lock()
         self.services = {}                  # what the HOST steps call, by name
+        self.save_game_reminder = None       # local only. Never a planner tool.
         self.past = undo.Past()             # what he can take back
         self.host = None                    # the add-ons, if there are any
         self.switches = proof.Switches()    # what it ticked in menus for this request
@@ -3022,8 +3023,38 @@ class TerpPilot:
         def left_target():
             return (game and game.away(self.window)) or (watched_page is not None and horizon.target(self.window) != watched_page)
 
+        def save_once(offer, score="", proof=None):
+            """Only the owner's exact one-off request. A result also needs a
+            fresh read of the very board that supplied it, after approval."""
+            if not offer or not self.save_game_reminder or self.guest:
+                return ""
+            step, expected = offer
+            when_due = step["on"] + " at " + step["at"]
+            name = "alarm" if step.get("alarm") else "chess result reminder" if score else "reminder"
+            label = f" with “{step['for']}”" if "for" in step else ""
+            try:
+                if time.time() >= expected["at"] or not agrees(f"Save a Windows {name} for {when_due}{label}?"):
+                    return ""
+                self.check()
+                if left_target():
+                    raise Halt()
+                if score:
+                    self.window.read()
+                    self.check()
+                    if left_target() or getattr(self.window, "partial", False) or game.result(proof, self.window) != score:
+                        raise Halt()
+                if not said_more() and time.time() < expected["at"] and self.save_game_reminder(step, expected):
+                    return f"I saved {'an' if name == 'alarm' else 'a'} {name} for {when_due}."
+                self.check()
+            except (Stop, pc.Trouble, OSError, ValueError):
+                pass
+            return ""
+
+        scheduled = {}  # An independent alarm needn't wait for the game, even if the planner forgets it.
+
         def finish(status, say, **extra):
-            later = ""
+            later = score = ""
+            pending = game.followup.pending if game else ""
             if left_target() or game and (self.halted or self.gone()):
                 status, say = "stopped", ""
                 extra.pop("proof", None)
@@ -3038,19 +3069,29 @@ class TerpPilot:
                 status, say = "unproven", kept.say()        # whatever the brain says: "saved" needs something that shows it
             if status == "done" and not self.guest and (press := self.pressed) and press.unconfirmed(self.window):
                 status, say = "unproven", f"I {press.did} {press.name}, and nothing shows whether it worked."       # ten seconds up is no receipt
+            if status == "done" and pending:
+                try:
+                    notice = "" if later or getattr(self.window, "partial", False) else save_once(game.followup.reminder(score), score, extra)
+                except Halt:
+                    self.drop()
+                    status, say = "stopped", ""
+                    extra.pop("proof", None)
+                else:
+                    if notice:
+                        say, pending = notice, ""
             total = time.perf_counter() - start - self.waited
             self.lap("proof")
             undo.finished(self)
             if status == "done" and (wrong := self.astray(first_look)):
                 status, say = "fail", wrong
                 extra.pop("proof", None)
-            if self.report and status in ("done", "unproven", "stopped", "declined"):
+            if self.report and not (later or game and game.followup.pending) and status in ("done", "unproven", "stopped", "declined"):
                 after = status == "done" and self.steps and not self.host.owner(self.steps[-1]["do"])      # something else came after it
                 say, extra["report"] = f"{self.report} {say}" if after else self.report, True
             if self.past.report and status != "stopped":
                 ok, back = self.past.report
                 status, say = ("ask" if back.endswith("?") else "answer") if status == "done" and not ok else status, back if all(s["do"] == "undo" for s in self.steps) else f"{back} {say}"
-            if game and status in ("done", "unverified", "unproven") and (pending := horizon.unscheduled(goal)):
+            if game and status in ("done", "unverified", "unproven") and pending:
                 notice = f" I couldn't schedule the requested {pending}."
                 if later and say == horizon.REPORT_READY:
                     later += notice
@@ -3064,6 +3105,13 @@ class TerpPilot:
                 extra.pop("proof", None)
                 if status in ("done", "unproven", "unverified"):
                     extra["on_return"] = later
+            if game and status != "stopped" and (task := game.followup.task):
+                if notice := scheduled.get(task):
+                    say = (say + " " + notice).strip()
+                else:
+                    if status == "done":
+                        status = "unproven"
+                    say += " I couldn't save the separate " + ("alarm." if "alarm" in task.lower() else "reminder.")
             return dict(status=status, say=say, steps=self.steps, calls=calls, repairs=repairs,
                         first_action_ms=self.first, total_ms=round(1000 * total), focus_ms=round(self.focus_ms), **extra)
 
@@ -3103,6 +3151,13 @@ class TerpPilot:
                 return finish("stopped", "")
             if source.get("question"):
                 return clarify(source["question"], calls)
+            if (game and not head and (task := game.followup.task) and task not in scheduled and not said_more()):
+                try:
+                    scheduled[task] = save_once(game.followup.separate)
+                except Halt:
+                    return finish("stopped", "")
+                if self.halted or self.gone() or left_target():
+                    return finish("stopped", "")
             if (mode == "sessions" and not (head or went or begun or calls or self.steps)
                     and (horizon.status_only(goal) or getattr(returning, "partial_notice", False)) and not said_more()):
                 # Still use the normal session handoff for cancellation,
@@ -3212,6 +3267,11 @@ class TerpPilot:
                             if final["status"] != "stopped":
                                 self.drop()
                             return final
+                    if game and game.followup.timed and (step.get("do") == "timer" or
+                            step.get("do") == "habit" and str(step.get("act", "")).strip().lower() in ("schedule", "remind")):
+                        # A planner's prediction cannot be saved as a game result.
+                        # The verified follow-up, if requested, runs once in finish.
+                        continue
                     if game and step.get("do") == "think":
                         # A handoff to the answer model would end the job as
                         # commentary. Re-read the board before the next move.
@@ -3516,7 +3576,10 @@ class TerpPilot:
                         return finish("stopped", "")
                     trouble = "the window changed while I was doing that" if isinstance(e, knobs.COMError) else str(e)
                     self.stuck = ending, "", trouble if isinstance(e, knobs.COMError) else e
-            if kind == "done" and not trouble and not halves and (rest := self.undone(goal)):      # "type it and save it", and only the typing was done
+            # A timed result is ours to verify and offer after the game. Asking
+            # the planner again can only produce an unverified reminder.
+            if (kind == "done" and not trouble and not halves and (rest := self.undone(goal))
+                    and not (game and game.followup.covers(rest))):
                 halves, trouble = True, f"only one step was done so far, and he also wanted: {json.dumps(rest, ensure_ascii=False)}. Do that now. If that step was all of it, end the same way again"
                 asked = trouble
             if kind == "done" and not trouble and (trouble := self.heed.ending(self.window, self.goal)):
