@@ -233,6 +233,84 @@ def stopped_probe(model):
         choices.get, choices.trial = real
 
 
+def key_routes():
+    """No file, account, environment lookup or transport. Record the destinations of List, Try and Use."""
+    from unittest.mock import patch
+    page = choices.Choices.__new__(choices.Choices)
+    page.good, page.found, page.lists, page.tried = {}, None, {}, {}
+    page.halt, page.show, page.say = threading.Event(), lambda: None, lambda text: None
+    key = "OPENAI_API_KEY"
+    old = dict(use="api", key=key, maker="openai", model="old", address="https://old.example/v1")
+    a = dict(old, model="first", address="https://gateway.example/one/v1")
+    b = dict(old, model="second", address="https://gateway.example/two/v1")
+    said, calls, saved = dict(brain=a, thinker=b), [], []
+    page.known = {"key " + key: old, choices.source(a): old, "key PRIVATE_THING": dict(old, key="PRIVATE_THING")}
+    page.put = saved.append
+
+    def listing(at, name, wait):
+        calls.append(("list", at, name))
+        return [at.split("/")[-2]]
+
+    def trial(role, m, halt):
+        calls.append((role, m["address"], m["key"]))
+        return dict(said="ok")
+
+    with patch.object(choices, "raw", lambda: {r: dict(m) for r, m in said.items()}), patch.object(parts, "has", lambda k: k == key), \
+            patch.object(choices, "models", listing), patch.object(choices, "trial", trial):
+        rows = lambda: {r["id"]: r for r in page.rows(parts.read(said=said))}
+        first, second = choices.source(a), choices.source(b)
+        seen = rows()
+        check("one key, two paths: each role sees its own row and no private path", first != second and seen[first]["roles"] == ["brain"] and seen[second]["roles"] == ["thinker"] and "/one/" not in json.dumps(seen))
+        for role, id, current in (("brain", first, a), ("thinker", second, b)):
+            page.asked(dict(do="models", what=role, id=id))
+            page.to_mind(dict(what=role, id=id, model="other"), role == "brain")
+        check("List, Try and Use ignore remembered hosts and keep the selected role's endpoint",
+              calls == [("list", a["address"], key), ("brain", a["address"], key), ("list", b["address"], key), ("thinker", b["address"], key)]
+              and saved[0]["thinker"]["address"] == b["address"] and rows()[first]["models"] == ["one"] and rows()[second]["models"] == ["two"], calls)
+        calls.clear()
+        page.lists.clear()
+        def refused(role, id):
+            for request in (lambda: page.list(role, id), lambda: page.to_mind(dict(what=role, id=id, model="other"), False)):
+                try:
+                    request()
+                except choices.No:
+                    continue
+                raise AssertionError("accepted a different destination")
+
+        for role, id in (("brain", second), ("thinker", first), ("brain", "key " + key), ("brain", "key PRIVATE_THING"), (None, first), ("brain", "key " + key + " https://elsewhere.example")):
+            refused(role, id)
+        said["brain"] = dict(a, address="https://changed.example/v1")
+        refused("brain", first)
+        with patch.object(choices, "raw", lambda: None):
+            refused("brain", first)
+        check("a changed or broken setup, another role and a forged row send nothing", not calls and len(saved) == 1, calls)
+        with patch.object(choices, "trial", lambda *args: said.update(thinker=a) or dict(said="ok")):
+            try:
+                page.to_mind(dict(what="thinker", id=second, model="other"), False)
+            except choices.No as e:
+                check("Use leaves an endpoint changed during the trial alone", "setup changed" in str(e) and len(saved) == 1)
+            else:
+                raise AssertionError("overwrote a changed setup")
+        said["brain"] = dict(a, address="http://gateway.example/v1")
+        page.list("brain", choices.source(said["brain"]))
+        check("focus alone never sends a key over public HTTP", not calls)
+        said["brain"] = dict(a, key="MY_GATEWAY_KEY")
+        own = choices.source(said["brain"])
+        with patch.object(parts, "has", lambda k: k == "MY_GATEWAY_KEY"):
+            page.list("brain", own)
+            page.to_mind(dict(what="brain", id=own, model="other"), True)
+        check("an explicitly configured custom variable works at its own address", calls == [("list", a["address"], "MY_GATEWAY_KEY"), ("brain", a["address"], "MY_GATEWAY_KEY")], calls)
+        calls.clear()
+        said.clear()
+        refused("brain", own)
+        router = "OPENROUTER_API_KEY"
+        with patch.object(parts, "has", lambda k: k == router):
+            page.list("brain", "key " + router)
+            page.to_mind(dict(what="brain", id="key " + router, model="other"), True)
+        at = choices.KEYS[router][1]["address"]
+        check("a built-in service still works after the custom key is removed", calls == [("list", at, router), ("brain", at, router)], calls)
+
+
 def rules():
     A, a = serve("Anna", "small-one", "big-one", "text-embed"); B, b = serve("Bert", "only-one"); C, c = serve("Cloud", "maker/model-x")
     choices.SERVERS = {a: "Ollama", b: "LM Studio", "http://127.0.0.1:9/v1": "vLLM"}; choices.SPEECH = []; choices.KEYS["OPENROUTER_API_KEY"] = ("OpenRouter", dict(maker="openai", address=c))
@@ -283,13 +361,17 @@ def rules():
         try: said = choices.models(f"http://127.0.0.1:{other.getsockname()[1]}/v1")
         except Exception as e: said = repr(e)
     check("a program that is no web server at that port: nobody there, and no crash", said is None, said)
-    page.asked(dict(do="models", id="key OPENROUTER_API_KEY")); check("it can list the models behind a key", next(r for r in w.last["brains"] if r["id"].startswith("key"))["models"] == ["maker/model-x"], w.last["brains"])
+    page.asked(dict(do="models", what="brain", id="key OPENROUTER_API_KEY")); check("it can list the models behind a key", next(r for r in w.last["brains"] if r["id"].startswith("key"))["models"] == ["maker/model-x"], w.last["brains"])
     page.asked(dict(do="use", what="brain", id="key OPENROUTER_API_KEY", model="maker/model-x")); asked = [g for g in C.got if g[2]]
     check("with a key: one question, not two", len(asked) == 1 and asked[0][1]["Authorization"] == "Bearer " + SECRET and parts.read()["brain"]["key"] == "OPENROUTER_API_KEY", (len(asked), w.last["tried"]))
     G, g_ = serve("Gate", "gate/only"); there_, n = page.known, len(C.got)
     page.known = {**there_, "key OPENROUTER_API_KEY": dict(use="api", maker="openai", key="OPENROUTER_API_KEY", address=g_.replace("127.0.0.1", "localhost") + "/", model="gate/only")}
-    page.asked(dict(do="models", id="key OPENROUTER_API_KEY")); row_ = next(r for r in w.last["brains"] if r["id"].startswith("key"))
-    check("a key with an address of its own is asked there and not at the usual service, and the page says so", len(C.got) == n and len(G.got) == 1 and row_["models"] == ["gate/only"] and "Goes to localhost" in row_["about"], (C.got[n:], G.got, row_)); page.known = there_
+    page.lists.clear(); page.asked(dict(do="models", what="brain", id="key OPENROUTER_API_KEY"))
+    check("an old gateway in choices.json never receives the current key", len(C.got) == n + 1 and not G.got)
+    gate_, before_ = page.known["key OPENROUTER_API_KEY"], FILE.read_text("utf-8")
+    write(choices.edited("", dict(brain=gate_))); n = len(C.got)
+    page.asked(dict(do="models", what="brain", id=choices.source(gate_))); row_ = next(r for r in w.last["brains"] if r["id"].startswith("key"))
+    check("a key with an address of its own is asked there and not at the usual service, and the page says so", len(C.got) == n and len(G.got) == 1 and row_["models"] == ["gate/only"] and "Goes to localhost" in row_["about"], (C.got[n:], G.got, row_)); page.known = there_; write(before_)
     kept_, there_, page.known = parts.FILE.read_text("utf-8"), page.known, {}; os.environ["OPENAI_API_KEY"] = SECRET; write('[brain]\nuse = "claude"\n[voice]\nuse = "local"\n'); w.out.clear(); page.show()
     check("a key that is not in use, with a voice on this PC: the page still opens", any(r["id"] == "key OPENAI_API_KEY" for r in w.last["brains"]), w.out); del os.environ["OPENAI_API_KEY"]; parts.FILE.write_text(kept_, "utf-8"); page.known = there_
     C.plan.update(status=401, why=f"Incorrect API key provided: {SECRET}"); page.asked(dict(do="try", what="brain", id="key OPENROUTER_API_KEY", model="maker/model-x")); check("a key that is refused: said plainly", "did not accept the key" in w.last["tried"]["brain key OPENROUTER_API_KEY"]["wrong"], w.last["tried"]); C.plan.pop("status")
@@ -462,4 +544,4 @@ def window():
 if __name__ == "__main__":
     if sys.argv[1:] == ["others"]: others(); sys.exit()
     if sys.argv[1:] == ["window"]: window(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))
-    told(); nearby(); mend(); rules(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))
+    key_routes(); told(); nearby(); mend(); rules(); print(f"{good}/{good + bad}"); sys.stdout.flush(); os._exit(int(bad > 0))

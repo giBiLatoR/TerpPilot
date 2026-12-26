@@ -718,7 +718,27 @@ def empty(mind):
 
 def source(m):
     """What a row on the page is called."""
-    return dict(claude="claude", chatgpt="chatgpt", local=f"at {m.get('address')}", api=f"key {m.get('key')}")[m["use"]]
+    if m["use"] != "api":
+        return "at " + m["address"] if m["use"] == "local" else m["use"]
+    key, at = m["key"], configure.asked_at(m)
+    usual = KEYS.get(key, ("", {}))[1]
+    maker = "anthropic" if key == "ANTHROPIC_API_KEY" else "openai"
+    if key in KEYS and m["maker"] == maker and at == usual.get("address", "https://api.anthropic.com/v1" if maker == "anthropic" else "https://api.openai.com/v1"):
+        return "key " + key
+    # A gateway can share a key name with another server. Keep even its path out of the page.
+    return "key " + key + " " + hashlib.sha256((m["maker"] + " " + at).encode()).hexdigest()
+
+
+def providers(s, role):
+    """The current role wins when the two use the same Windows variable. Only setup and the built-in services can choose a destination."""
+    if role not in ("brain", "thinker"):
+        raise No("There is no such choice.")
+    by_key = {k: dict(use="api", key=k, maker="anthropic") | defaults
+              for k, (_, defaults) in KEYS.items()}
+    for m in (s["thinker" if role == "brain" else "brain"], s[role]):
+        if m["use"] == "api":
+            by_key[m["key"].upper()] = m
+    return {source(m): m for m in by_key.values()}
 
 
 def keyed(text, address=False):
@@ -778,7 +798,7 @@ class Choices:
             elif do == "open":
                 self.open(str(d.get("id")))
             elif do == "models":
-                self.list(str(d.get("id")))
+                self.list(d.get("what"), str(d.get("id")))
             elif do == "hear":
                 self.sample(str(d.get("name") or ""))
             elif do == "stop":
@@ -848,12 +868,15 @@ class Choices:
             at = {r: next((m for m in shown if had in (m, copy_of(m), m + ":latest")), (shown or [""])[0]) for r, had in mine.items()}
             out.append(dict(id=id, name=name or (f"Model server on port {(re.findall(r':([0-9]+)$', u.netloc) or [80])[0]}" if parts.at_home(dict(address=address)) else u.hostname), about=("Stays on this PC" + ", unless that program passes it on" * (not name) if parts.at_home(dict(address=address)) else "Goes to another PC of yours") + ". Models with cloud in their name run at Ollama" * any(parts.cloud(dict(use="local", model=m)) for m in shown), models=shown, model=at,
                             fix="" if have else "Not running" if have is None else "Has no model yet"))
-        for key in dict.fromkeys([*KEYS, *(m["key"] for m in (s["brain"], s["thinker"]) if m["use"] == "api")]):
-            there, now = parts.has(key), next((m for m in (s["brain"], s["thinker"]) if m.get("key") == key), None)
-            if there or now:                    # the others are named in one line below, see `keys`
-                goes = parts.goes(self.table("brain", "key " + key, "?") if key in KEYS else now)
-                out.append(dict(id="key " + key, name=KEYS.get(key, (key,))[0], about=f"Goes to {goes}. Costs per use. Key in {key}", types=key != "ANTHROPIC_API_KEY", models=self.lists.get((key, self.at_key(key)), []), model=self.model(s, "key " + key),
-                                fix="" if there else f"No key in {key}", **(dict(usual=usual("key " + key, "anthropic")) if key == "ANTHROPIC_API_KEY" else {})))
+        available = {r: providers(s, r) for r in ("brain", "thinker")}
+        for id, m in (available["brain"] | available["thinker"]).items():
+            key, types = m["key"], m["maker"] == "openai"
+            there = parts.has(key)
+            if there or m.get("model"):          # the others are named in one line below, see `keys`
+                name = KEYS[key][0] if id == "key " + key else key
+                out.append(dict(id=id, roles=[r for r in available if id in available[r]], name=name, about=f"Goes to {parts.goes(m)}. Costs per use. Key in {key}", types=types,
+                                models=self.lists.get((key, configure.asked_at(m)), []), model=self.model(s, id),
+                                fix="" if there else f"No key in {key}", **({} if types else dict(usual=usual(id, "anthropic")))))
         return out
 
     def served(self, s):
@@ -971,15 +994,20 @@ class Choices:
         self.put(said, (id,) if runs else ())
         return dict(kept="Saved" if on else "Saved. It counts once you switch this on")
 
-    def at_key(self, key):
-        """Where a key goes: to the address he gave for it, such as a gateway of his own, or else to the usual one of that service. Nothing for Anthropic."""
-        t = self.table("brain", "key " + key, "?") if key in KEYS else {}
-        return (t.get("address") or parts.redirected(dict(t, use="api"))[1] or "https://api.openai.com/v1").rstrip("/") if t.get("maker") == "openai" else ""
+    def provider(self, role, id, said):
+        """Resolve the row again before using a key. Never fall back to an old file or to choices.json."""
+        if said is None:
+            raise No("Check data/setup.toml before trying a key.")
+        m = providers(parts.read(said=said), role).get(id)
+        if not m:
+            raise No("There is no such choice. If you changed setup, start TerpPilot again.")
+        return m
 
-    def list(self, id):
+    def list(self, role, id):
         """The models behind a key, when he is about to choose one. This costs nothing."""
-        key = id.removeprefix("key ")
-        if parts.has(key) and (at := self.at_key(key)) and (key, at) not in self.lists:
+        m = self.provider(role, id, raw())
+        key, at = m["key"], configure.asked_at(m)
+        if m["maker"] == "openai" and not configure.unlocked(at) and parts.has(key) and (key, at) not in self.lists:
             self.lists[key, at] = sorted(models(at, key, 10) or [])
             self.show()
 
@@ -1079,17 +1107,19 @@ class Choices:
         return "It is on this PC now. Click it to use it"
 
     # ---- changing ---------------------------------------------------------
-    def table(self, role, id, model=""):
+    def table(self, role, id, model="", said=None):
         """The [brain] or [thinker] table for a row on the page. What he had set for it before is still right, except for another model."""
         kind, _, rest = id.partition(" ")
-        said = self.said()
-        current = said.get(role, {})
-        if kind == "at" and current.get("use") == "local" and source(parts.mind(dict(current), 0, parts.FILE)) == id:
+        if said is None:
+            said = raw() if kind == "key" else self.said()
+        current = (said or {}).get(role, {})
+        if kind == "key":
+            out = self.provider(role, id, said)
+        elif kind == "at" and current.get("use") == "local" and source(parts.mind(dict(current), 0, parts.FILE)) == id:
             out = dict(current)                 # edits in setup.toml take precedence over the last visit to the page
         else:
             out = dict(self.known.get(id) or next((dict(t) for n, t in said.items() if n in ("brain", "thinker") and t.get("use") in parts.BRAINS and source(parts.mind(dict(t), 0, parts.FILE)) == id), {}))
-        if kind == "key" and not out and rest not in KEYS:       # never the value of just any variable
-            raise No("There is no such choice.")
+            out.pop("key", None)                # a remembered local server never gets a key
         if role == "thinker":                   # its own usual model for hard questions, and it may think
             out = {k: v for k, v in out.items() if (k, v) != ("effort", "none") and (k != "model" or kind == "at" or out.get("maker") == "openai")}
         if model and model != out.get("model") and copy_of(model) != out.get("model"):
@@ -1101,10 +1131,9 @@ class Choices:
                 raise No("Choose a model first.")
             return dict(dict(context=ROOM), **dict(out, use="local", address=rest))
         if kind == "key":
-            out = dict(use="api", key=rest, **{**KEYS.get(rest, ("", {}))[1], **{k: v for k, v in out.items() if k not in ("use", "key")}})
             if not out.get("model") and out.get("maker") == "openai":
                 raise No("Type which model to use first.")
-            return out
+            return dict(out, use="api")
         raise No("There is no such choice.")
 
     def slipped(self, do, d):
@@ -1215,11 +1244,13 @@ class Choices:
 
     def to_mind(self, d, only_try):
         role, id = d["what"], str(d.get("id"))
-        said = self.said()
+        said = raw() if id.startswith("key ") else self.said()
+        if said is None:
+            raise No("Check data/setup.toml before trying a key.")
         if role == "thinker" and id == "same":
             said.pop("thinker", None)
             return self.put(said)
-        m = self.table(role, id, str(d.get("model") or "").strip()[:200])
+        m = self.table(role, id, str(d.get("model") or "").strip()[:200], said)
         if m["use"] == "local" and not only_try:
             m = fitted(m, role == "brain", self.halt)
         stopped(self.halt)
@@ -1229,6 +1260,8 @@ class Choices:
             return r
         self.tried[f"{role} {id}"] = r           # what it said can be read while the rest starts
         self.say("Getting it ready" + ". The first time takes longest" * (m["use"] == "local"))
+        if m["use"] == "api" and (raw() != said or source(m) != id):
+            raise No("Your setup changed while I was trying that model. Choose it once more.")
         said[role] = m
         self.put(said)
         return r
