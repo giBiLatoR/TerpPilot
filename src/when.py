@@ -219,6 +219,8 @@ def asked(said, now=None):
     """said: reflex.plain() of his words. Two things at once, or anything that is not clear, is for the brain."""
     if not SPEAKS.search(said) or len(said) > 200:
         return None
+    if re.search(rf"\b(?:first|second|third|fourth|fifth|last|1st|2nd|3rd|4th|5th) (?:{'|'.join(DAYS)})\b", said):
+        return None                             # "the last Friday of January at nine" is not just "at nine"
     if re.match(r"(?:the|my) ", said):
         return None                             # "my 7 am alarm": which one he means, and no order to set it
     if not re.search(r"\b(?:move|change|shift|push|switch|reschedule|from)\b", said):
