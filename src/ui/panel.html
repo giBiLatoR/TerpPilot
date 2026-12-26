@@ -170,6 +170,7 @@ last(){const s=sees,turn=n=>{typed.delete('report');open.delete('report');send({
  if(open.has('report')){const a=el('textarea','own');a.id='report';keyed(a,'report');a.spellcheck=false;a.setAttribute('aria-label','The report');a.value=typed.get('report')??s.report;a.oninput=()=>typed.set('report',a.value);out.append(el('p','note','This is all that is copied: times, sizes and kinds of steps, no names, addresses or typed text. You can fill in the first two lines here and copy again.'),a)}
  const end=s.live||!s.goal?['']:ended(s.status);out.append(el('div','row part now '+end[0],el('span','when',form(d,'time')),el('span','',el('div','t',s.goal||(s.live?'It read ahead while you began to speak':'Nothing you asked for: something it did beside it')),el('div','o',(s.who?'Asked by '+s.who+'. ':'')+(s.live?s.goal&&'Still at work':s.say.replace(/^Done: /,'')))),took(s.ms,end[1])));
  const plus=x=>x<0?'before':'+'+(x/1000).toFixed(1)+' s',asked=s.parts.filter(x=>x.kind==='call');
+ if(s.attempts&&s.goal){const {planner,other}=s.attempts;out.append(el('p','note',n(planner)+' planner attempt'+(planner===1?'':'s')+' and '+n(other)+' other model attempt'+(other===1?'':'s')+' during this request. Failed and interrupted attempts count.'))}
  if(!asked.length&&!s.live)out.append(el('div','row part',el('span'),el('span','',el('div','t','No model was asked'),el('div','o','This PC did it by itself.'))));
  s.parts.forEach((x,i)=>{let body,ms='',cls='row part';
   if(x.kind==='call'){ms=x.ms==null?'':secs(x.ms);const got=x.wrong||x.shut?'':x.got.join('\n');
