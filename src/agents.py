@@ -97,7 +97,7 @@ PUT = re.compile(r"(?:(?:okay|ok|hey|so|and|now|please|can you|could you|would y
 # "The PR 133 chat", "the chat for PR 133": where something goes is named by its pull request
 BY_PULL = re.compile(rf"\b(?:{pulls.PR}|merge request)(?: (?:numbers?|no|hash))?(?: {pulls.DIGIT})* (?:{pulls.CHAT}|agents?)\b(?! (?!and\b){pulls.DIGIT}\b)|\b(?:{pulls.CHAT}|agents?) (?:for|of|on|about|with|behind|from|that (?:has|made|opened|did|works on|is on)) (?:(?:the|that|my|this) )?(?:{pulls.PR}|merge request)\b")
 AN_APP = rf"(?:{'|'.join(CALLED.values())})"
-HASH = re.compile(r"(?<!\w)(?:(?!(?:invoice|issue|ticket|order|bug|item|task|job|case|step|phase|version|build|page|chapter|part|room|unit|table|figure|line|note|question|card|file|draft|episode|round|sprint|release)s?\b)[a-z']+[,.:;!?]* |^\W*)#\s?\d")        # "Claude #133", but not "invoice #42"
+HASH = re.compile(r"(?<!\w)(?:(?!(?:invoice|issue|ticket|order|bug|item|task|job|case|step|phase|version|build|page|chapter|part|room|unit|table|figure|line|note|question|card|file|draft|episode|round|sprint|release|option|choice|slide|sheet|row|column|level|rule|point|problem|test|player|priority|track|song|section|paragraph|channel|gate|seat|flight|lot)s?\b)[\w']+[^\w#]+|^\W*)#\s?\d")        # "Claude #133", but not "invoice #42"
 # "Tell Claude to check PR 133", "send the summary of PR 133 to Claude": it goes to the app, and the pull request belongs to the message. Nothing else may be in it: see pulls.only_told()
 SOME_APPS = rf"{AN_APP}(?:(?:,| and|, and| or) {AN_APP})*"
 KINDLY = r"(?:(?:and|then|also|now|just|please|okay|ok|hey|so|(?:can|could|would|will) you),? )*"
@@ -624,7 +624,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         for x in said:
             if text is not None and his(x) and not pulls.in_text(x, text):
                 return True
-            parts = [part for part in re.split(r"[.;!?]+(?:\s+|$)", pulls.A_NEW.sub("something", x)) if part]
+            parts = [part for part in re.split(r"[.;!?]+(?:\s+|$)", x) if part]
             if his(x) or any(map(his, parts)):
                 if any(not self.belongs(part, str(n), his) for part in parts if his(part) or re.match(r"\W*\d", part) for n in names):          # "PR. 133 in Claude" is one, whatever the dot does
                     return True
