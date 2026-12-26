@@ -1083,6 +1083,8 @@ def hunt(text, page, look, tabs, recent, desktop):
         what = what.replace(HELD, exact)
     elif re.fullmatch(r"(?:(?:the|this|that) )?search (?:bar|box|field)", what) or words.QUESTION.match(what) or len(what.split()) > 12 or NO_SEARCH.fullmatch(what) or words.trails(what) or words.trails(text):
         return None                                 # he wants an answer, not a page of results
+    if not site and tongue.code != "en" and not exact and re.search(r" (?:en|sur|na|su) internet$", what):
+        return None                                 # "busca vuelos en internet": the web, or part of the title. The page in front is no safe guess
     if not site and tongue.code != "en" and (web := re.fullmatch(r"(?:en|por|em|na|no|sur|dans|su|in) (?:la |le |l'|el )?(?:internet|web|red|rede|rete) (.+)", what)):
         site, what = "google", web[1]               # "busca en internet un fontanero"
     if not site and (PRIVATE.fullmatch(what) or tongue.code != "en" and THEIRS.search(what) or said.startswith("look for my ") or desktop is not None and (

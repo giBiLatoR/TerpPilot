@@ -74,6 +74,8 @@ for text in ("search my files for the lease", "Search my computer for the lease.
 import tongue
 for code, text, want in (("de", "Such nach meinem Mietvertrag", None), ("de", "Suche nach einer Datei namens Mietvertrag", None), ("de", "Suche nach Flügen nach Oslo", "results for flügen nach oslo"), ("es", "Busca en mis archivos el contrato", None),
                          ("es", "Busca al médico en los contactos", None),
+                         ("es", "Busca vuelos baratos en internet", None), ("fr", "Cherche des vols pas chers sur internet", None), ("pt", "Pesquisa voos baratos na internet", None), ("it", "Cerca voli economici su internet", None),
+                         ("es", 'Busca "vuelos baratos en internet"', None), ("es", "Busca mi número de cuenta en internet", None),
                          ("es", "Busca en internet un fontanero", "google results for un fontanero"), ("fr", "Cherche des vols pour Oslo", "results for des vols pour oslo"), ("it", "Cerca voli per Oslo", "results for voli per oslo")):
     tongue.use(code); got = reflex.find(tongue.en(text), Page(), desktop=Desktop()); check("and in the other languages: " + text, (got and got.name) == want, got)
 tongue.use("en")
