@@ -439,7 +439,7 @@ class Listen:
     DO = {"listen"}
     SHORT = '''listen: {"do":"listen","act":"just","seconds":45} what was just said in a video, stream or call. {"do":"listen","act":"video","ask":"the short version"} about the YouTube video showing. Both then look. {"do":"listen","act":"read"} reads the page aloud, "act":"stop" ends that, both without say.
 More: jump in the video, read on or from a part.'''
-    WHEN = re.compile(r"(?i)\b(?:skip|jump|rewind|fast forward|go back (?:\w+ ){1,3}(?:seconds?|minutes?)|go to (?:minute )?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)|read\b.*\bfrom|(?:go on|carry on|continue|keep on|keep) (?:with|reading))\b")          # his words that need all of PROMPT at once
+    WHEN = re.compile(r"(?i)\b(?:skip|jump|rewind|fast forward|go back (?:\w+ ){1,3}(?:seconds?|minutes?)|go to (?:minute )?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)|read\b.*\b(?:from|aloud|out loud|out to me|to me)|read (?:me )?(?:this|that|the)\b.*\b(?:article|page|message|email|paragraph)|what(?: did|'d) (?:he|she|they) (?:just )?say|(?:what|how|sum|summari[sz]e|short version|start)\b.*\b(?:this|that) video|(?:go on|carry on|continue|keep on|keep) (?:with|reading)|(?:start|stop|pause|resume) reading)\b")          # his words that need all of PROMPT at once
     PROMPT = '''
         {"do":"listen","act":"just","seconds":45}  the words just said in a video, stream or call, up to 180 seconds back: "what did he say?", "what was that number?"
     {"do":"listen","act":"video","ask":"the short version"}  any question about the YouTube video that is showing, from its transcript.

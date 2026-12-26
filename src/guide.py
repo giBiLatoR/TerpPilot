@@ -1066,6 +1066,7 @@ class Lesson:
 class Guide:
     DO = {"guide"}
     SHORT = '''guide: {"do":"guide","goal":"turn on dark mode, with his details"} "show me how to", "teach me", "how do I ... here". Do not do it for him. {"do":"guide","where":"the export button"} "where is ...?" Both without say.'''
+    WHEN = re.compile(r"(?i)\b(?:show me how to|teach me how to|how do i\b.*\bhere|where\b.*\b(?:button|menu|setting|checkbox))\b")          # his words that need all of PROMPT at once
     PROMPT = '''{"do":"guide","goal":"turn on dark mode"}  the user wants to be SHOWN or TAUGHT how to do something himself: "show me how to", "teach me", "walk me through", "how do I ... here". It leads him through all of it. Put the whole goal in, with every detail he gave. Never do the steps yourself.
 {"do":"guide","where":"the export button"}  "where is ...?" about a button, setting or thing in the window.
 If the goal belongs in another app or site, use open, tab or go first (without "say"), then guide. After guide, end with {"do":"done"} and no say: the guide does the talking.'''

@@ -235,6 +235,15 @@ def offline():
     guest = l.guest = Fake(now=None, barred=lambda s: "not for you" if s["do"] == "media" else None, job=None); l.brain = Script()
     r = job(l, "zip this folder up", more, '{"do":"more","of":"drag"}', '{"do":"fail","say":"no"}'); l.guest = None
     check("another program gets no more than what it may use", full not in "".join(l.brain.asked) and "How strokes works" in l.brain.asked[2], l.brain.asked)
+    for name, words in (("system", ("please unmute me", "where's the PDF I downloaded", "put Mail on the left and Excel on the right")),
+                        ("surf", ("switch to my YouTube tab", "which tab has the receipt", "calendar tab")),
+                        ("listen", ("read the message out loud", "what did she just say", "stop reading please")),
+                        ("privacy", ("what do you know about my settings", "what did I tell you about my work")),
+                        ("guide", ("where is the print button", "show me how to start a meeting")),
+                        ("reader", ("give me the short version of this article", "what does this page say about refunds"))):
+        missed = [s for s in words if name not in H.ahead(s, view)]
+        check(f"the first request already carries how {name} works", not missed, missed)
+    check("ordinary words and the Tab key bring no extra steps", not any(H.ahead(s, view) for s in ("hang on a second", "press tab", "turn the camera off", "read it before you send it", "press tab twice")))
     hit = sum(x["part"].split(",")[0] in H.ahead(x["text"], View(x["view"])) for x in SAID)
     def abroad(x): tongue.use(LANG(x)); got = H.ahead(SPOKEN(x), View(x["view"])); tongue.use("en"); return got
     far = [x for x in SAID if LANG(x) != "en"]; lacks = [x["text"] for x in far if bool(abroad(x)) == (x["part"] == "none")]

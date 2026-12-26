@@ -339,7 +339,7 @@ class Sure(dict):
 class Privacy:
     DO = {"privacy"}
     SHORT = '''privacy: {"do":"privacy","act":"forget","for":"10 minutes"} {"do":"privacy","act":"hide","name":"Chase"} never look at it. "act":"have" for "what do you know about me", "act":"where" for "what leaves this PC".'''
-    WHEN = re.compile(r"(?i)\b(?:(?:delete|erase|clear|forget)\b.*\b(?:heard|said|talked|know about me)|wipe|forget everything|look at .* again)\b")          # his words that need all of PROMPT at once
+    WHEN = re.compile(r"(?i)\b(?:(?:delete|erase|clear|forget)\b.*\b(?:heard|said|talked|know about me)|wipe|forget everything|look at .* again|what (?:do you know|do you remember) about (?:me|my|how i)|what\b.*\bdid i tell you\b.*\b(?:about|i like)|what leaves (?:this|my) (?:pc|computer))\b")          # his words that need all of PROMPT at once
     PROMPT = '''
     {"do":"privacy","act":"forget","for":"10 minutes"}  (or "today", "call") erases what was lately said and done; "wipe" everything kept about him. "hide" with "name":"Chase": never look at that app or site, "show" lifts it, "list". "have": what is kept, "where": what leaves this PC
     '''
