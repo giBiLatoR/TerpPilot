@@ -117,6 +117,8 @@ def rules():
     Model.says[:] = ["DOWN"] * 3; ask("the Alpenrose again"); lines = view()["report"].split("\n"); why = [x for x in lines if "why: " in x]; check("and a request that ended with an error says why, without a word of it", why and re.search(r"why: \w+ brain\.\w+:\d+", why[-1]) and lines[-1].endswith("ended: error") and "Alpenrose" not in "".join(lines), lines); print("\n".join("     " + x for x in why)); Model.says[:] = []
     pondered = s.think; s.think = lambda goal, *_: {}[goal]; Model.says[:] = ['{"do":"think","needs":"nothing"}']; ask("why is the Alpenrose red"); s.think = pondered; lines = view()["report"].split("\n"); check("one that broke off in app.py as well", re.search(r"why: KeyError app\.carry_out:\d+", "\n".join(lines)) and "Alpenrose" not in "".join(lines), lines)
 
+    report_privacy()
+
     # forgetting, room, speed
     Model.says[:] = []; ask("the plumber is called Hedwig"); ask("Forget the last ten minutes"); check("forget the last ten minutes takes it, through the real session", "Hedwig" not in flat([view(i) for i in range(view()["of"])]) and not any(c for r in book.list for c in r.calls), [view(i) for i in range(view()["of"])])
     log = "".join(p.read_text("utf-8", "replace") for p in soak.OUT.rglob("*") if p.is_file() and p.name != "mode.json.log"); check("nothing of what was sent is in a file", "Goal:" not in log and "Alpenrose" not in log.replace("Clicked Alpenrose", ""), re.findall(".{80}Goal:.{80}", log)[:2])
@@ -132,6 +134,38 @@ def rules():
 PAGE = """<!doctype html><title>%s</title><h1>%s</h1><p>%s</p><label>Password <input type=password value="Rhododendron99"></label><button onclick="document.querySelector('h1').textContent+=' %s'">%s</button>"""
 SITE = {"/shop": ("Practice shop", "Shop", "Edelweiss is on the shelf", "watered", "Water Alpenrose"), "/secret": ("Secret garden", "Garden", "Enzian grows in the dark", "picked", "Pick Arnika"), "/bank": ("Statement", "Account", "Balance 9981", "paid", "Pay Hedwig")}
 HIS = "Edelweiss|Alpenrose|Secret garden|Enzian|Arnika|Statement|9981|Hedwig|Rhododendron"
+
+
+def report_privacy():
+    """A failed request with a custom deployment name, a local filename and a pasted query token."""
+    import parts, sent
+    from unittest.mock import patch
+
+    def failed(account):
+        setup = parts.read(said=dict(brain=dict(use="local", model=rf"C:\Models\team-{account}backup.gguf"),
+                                     thinker=dict(use="api", maker="openai", model=f"gpt-4.{account}")))
+        secret = f"Bearer fake-{account} account-{account}@example.invalid notes-{account}.txt"
+        book = sent.Book()
+        book.begin("read the notes")
+        call = book.ask(dict(use="api", model=f"gpt-6.2?access_token={account}b", role="plan", to=secret, rules=42), secret, None, 0)
+        call.out = [secret]
+        call.wrong = RuntimeError("authentication failed " + secret)
+        book.note("fault", dict(error=call.wrong, code=secret))
+        book.over("read the notes", "error", secret, 3250)
+        request = book.list[-1]
+        request.at = call.at = 1.0
+        call.first, call.end, request.over = 1.25, 4.0, 4.25
+        request.marks = [(4.0, *m[1:]) for m in request.marks]
+        with patch.object(parts, "shown", return_value=setup):
+            return book.view()["report"]
+
+    first, second = failed("194030271821"), failed("479357281627")
+    check("a report never copies account numbers from models, paths, credentials or failed replies",
+          first == second and not re.search(r"194030271821|Bearer|example\.invalid|\.txt|access_token", first))
+    check("safe error categories and timings remain", all(x in first for x in ("why: RuntimeError", "it is signed out", "+0.25 s  its first word", "+3.25 s  ended: error")))
+    for name, want in [(r"C:\cache\qwen3.8-27b-of-berta.gguf", "qwen 3.8 27b"), ("gpt-6.2-sol", "gpt 6.2 sol"),
+                       ("claude-sonnet-5-6", "claude sonnet 5 6"), ("custom-token=27b", ""), ("qwen-27backup", "qwen")]:
+        check("a report only describes recognized model labels", sent.model(dict(use="local", model=name)) == ("local model " + want).rstrip())
 
 
 class Site(BaseHTTPRequestHandler):
