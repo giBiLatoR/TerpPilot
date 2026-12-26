@@ -1087,11 +1087,14 @@ They are checked here, so end with done and no checks. Answer questions about th
             raise Trouble(f"I can put a sum, average, count, max or min there, not {step['as']}")
         _, first, last, total, col, name = self.about(app, text)
         data, at = (first, col, last, col), (last + 1, col, last + 1, col)
-        values = [v for v, in app.values(data) if v != ""]
+        values = [v for v, in app.values(data)]
+        text_row = next((r for r, v in enumerate(values, first + 1) if isinstance(v, str) and re.fullmatch(r"\W*\d[\d.,]*\W*", v)), None)
         if not any(isinstance(v, (int, float)) for v in values) and kind != "COUNT":
-            raise Trouble(f"there are no numbers in {name}" + (", only text that looks like numbers" if any(re.fullmatch(r"\W*\d[\d.,]*\W*", str(v)) for v in values) else ""))
+            raise Trouble(f"there are no numbers in {name}" + (", only text that looks like numbers" if text_row else ""))
         if total is not None and app.formulas(at)[0][0] != "":
             return f"There is a total in {called(at)} already."
+        if text_row and kind != "COUNT":
+            raise Trouble(f"{letters(col)}{text_row} looks like a number but is text, so the formula would leave it out. Make it a number first")
 
         def go():
             app.write(at, [[f"={kind}({called(data)})"]])

@@ -121,6 +121,8 @@ def table(d, look=True):
     check("a way round the names of formulas is asked as well", lambda: all(refuses(lambda: d.cells(yes=False, put=f, at="M1"), says="said no") is True for f in ('=LET(f,WEBSERVICE,f("ht"&"tp"))', '=INDIRECT("\'fi"&"le"&CHAR(58)&"x")')))
     d.app(lambda a: contextless(a, "M1", "'=1+1"))
     check("a cell that is left alone stays as it is", lambda: d.cells(put=[[None, "n"]], at="M1") and d.grid("M1:N1") == [["=1+1", "n"]] and d.undo() and d.grid("M1:N1") == [["=1+1", ""]] or d.grid("M1:N1")); d.app(lambda a: contextless(a, "M1", ""))
+    d.cells(put=[["Item", "Cost"], ["Pen", 3], ["Paper", None], ["Ink", None]], at="Q1"); d.app(lambda a: contextless(a, "R4", "'8,50"))
+    check("no total that leaves out a price kept as text", lambda: refuses(lambda: d.cells(total="Cost"), says="R4") is True and d.grid("R5") == [[""]] or d.grid("R2:R5")); d.cells(yes=True, delete="Q:R")
     check("a table of one row gets one total", lambda: d.cells(put=[["Thing", "Cost"], ["Pen", 3]], at="Q1") and d.cells(total="Cost") and d.cells(total="Cost") == "There is a total in R3 already." or d.o.last); d.cells(yes=True, delete="Q:R")
     away = lambda: d.app(lambda a: a.show((40, 0, 40, 0)))          # with the cursor in a table, that one is meant anyway
     d.cells(put=[["Guest", "Town"], ["Mia", "Rome"], ["Adam", "Oslo"], ["Zoe", None], ["Ben", "Graz"]], at="W1"); away()
