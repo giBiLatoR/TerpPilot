@@ -635,7 +635,7 @@ class Timers:
                     if self.waits:
                         same = lambda t: (t["what"], t.get("days"), t.get("every"), t.get("clock"))
                         self.ringing = [t for t in self.ringing if not when.often(t) or same(t) not in map(same, rung)] + rung
-                    due += rung
+                    due = list(self.ringing) if due else rung       # on opening, yesterday's unanswered one may have made way for today's
                     self.save()                 # first, so that a crash can never make it ring twice
                 left, loud = list(self.list), [t["rang"] + self.LONG for t in self.ringing if t.get("kind") == "alarm" and now - t["rang"] < self.LONG]
             for t in due:

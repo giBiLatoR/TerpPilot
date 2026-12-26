@@ -139,9 +139,11 @@ def ringing_():
         ok("every day: rang on 7 of 7 days, each time once", len(rang) == 7 and {r[0] for r in rang} == {"to take my pills"}, len(rang)); ok("one that is not answered does not pile up", len(t.ringing) == 1 and len(t.list) == 1)
         t.close(); ok("the file keeps it as ringing", [("rang" in x) for x in read("daily")] == [False, True], read("daily"))
         rang.clear(); t = timers("daily", rang); until(lambda: rang); ok("closed and opened again: it rings on, and the next day is still set", len(rang) == 1 and len(t.list) == 1 and len(t.ringing) == 1, rang)
+        t.close(); rang.clear(); c.at = dt.datetime(2026, 12, 31, 9, 0, 1).timestamp(); t = timers("daily", rang); until(lambda: rang)
+        ok("opened after the next ring: only today's reminder is said", len(rang) == 1 and rang[0][1] == 1, rang)
         before = len(t.list); t.answer(); ok("okay: quiet, and still every day", not t.ringing and len(t.list) == before and len(read("daily")) == 1); t.close()
         rang.clear(); t = timers("daily", rang); time.sleep(.05); ok("answered: silent after the next start", not rang)
-        c.go(t, 2027, 1, 4, 11, 0, 0); until(lambda: rang, 1); ok("five days off: only the last one is told, and when it was", len(rang) == 1 and rang[0][1] == 7200, rang); t.answer(); t.close()
+        c.go(t, 2027, 1, 4, 11, 0, 0); until(lambda: rang, 1); ok("four days off: only the last one is told, and when it was", len(rang) == 1 and rang[0][1] == 7200, rang); t.answer(); t.close()
 
         rang.clear(); t = timers("snooze", rang); t.set(dict(at="12:00", alarm=True)); c.go(t, 2027, 1, 4, 12, 0, 1); until(lambda: rang, 1); t.answer(600); c.go(t, 2027, 1, 4, 12, 10, 0); time.sleep(.05); ok("snooze: quiet for ten minutes", len(rang) == 1 and not t.ringing, rang)
         c.go(t, 2027, 1, 4, 12, 10, 2); until(lambda: len(rang) > 1, 1); ok("then it rings once more", len(rang) == 2 and rang[1][2]["kind"] == "alarm" and len(t.ringing) == 1, rang); t.answer(); ok("and is gone after okay", read("snooze") == [] and not t.answer()); t.close()
