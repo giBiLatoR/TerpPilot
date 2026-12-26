@@ -338,8 +338,8 @@ class T3Adapter(Adapter):
 
     def worker(self, project: str, want: Optional[str] = None) -> str:
         """Whose agent would work in a new thread there, by the names used here. "" if only T3 Code knows."""
+        where = next((p for p in self._shell().get("projects") or [] if p.get("id") == project), {})        # as it is now
         pick = self._model(project, want)
-        where = next((p for p in self._shell(5).get("projects") or [] if p.get("id") == project), {})
         return self._by({"modelSelection": {"instanceId": pick[1]} if pick else where.get("defaultModelSelection")})
 
     def _model(self, project: str, want: Optional[str] = None) -> tuple:

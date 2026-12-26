@@ -1010,7 +1010,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
     def composer(self, step, window, mine):
         """(what he hears now, the thread that writes and shows it). A question about whom he means, or which project, comes at once and not after the writing."""
-        new, old, where, convs, homes = step["act"] == "new", None, None, {}, []
+        new, old, where, convs, homes, was = step["act"] == "new", None, None, {}, [], {}
         to = new and step.get("app") or step.get("to") or step.get("app") or ""
         names = [str(n) for n in (to if isinstance(to, list) else [to]) if n]
         text, change = (privacy.scrub(str(step.get(k) or "").strip()) for k in ("text", "change"))
@@ -1018,10 +1018,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             old = self.drafted(1800)
             if not old:
                 raise pc.Trouble("I have no message here that I could change" if change else "what should the agent do?")
-            text, same, homes = old["text"], names in ([], old["names"]), self.homes(old["homes"])
+            text, same, (was, homes) = old["text"], names in ([], old["names"]), self.again(old)
             step = {**old["step"], **{k: step[k] for k in ("folder", "with") if step.get(k)}, "act": old["step"]["act"] if same else step["act"]}
             new, names = step["act"] == "new", names or old["names"]
-            convs = self.now(old["convs"]) if same else {}
+            convs = {n: was[c["app"], c["id"]] for n, c in old["convs"].items()} if same else {}
         if not names:
             raise pc.Trouble("which agent do you mean?")
         if new:
@@ -1038,11 +1038,14 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                     convs[n] = self.find(n, reach=True, window=window)
                 except Shut:
                     pass                        # that one gets it when its app is open again
-        rows = [*convs.values(), *(self.now(self.within(old)).values() if old else ())]        # every chat that something in it comes from
+        rows = [*convs.values(), *was.values()]         # every chat that something in it comes from
         apps = {a for n in names for a, how in CALLED.items() if re.search(rf"\b(?:{how})\b", n.lower())}
         model = str(step.get("with") or "").strip() or next((APPS[a] for a in ("claude", "codex", "agy") if a in apps), None)         # as in new()
-        works = lambda: {self.worker(where, model)} if new and where else set()
+        works = lambda: ({self.worker(where, model)} if new and where else set()) | (old["works"]() if old else set())
         apps |= works() | (old["apps"] if old else set())
+        for x in apps:
+            if shut := self.private(x):
+                raise pc.Trouble(f"{APPS.get(x, x)}: {privacy.CLOSED.format(shut)}")
         key = "prompt", text, change, *names
         with self.lock:
             if mine not in self.composing:
@@ -1054,8 +1057,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
         def still(to=()):
             """Each of these can take a while: a model that starts, a card that waits for him. By then he may have let go of it, or have made something private that it comes from or goes to. to: chats that were found just now."""
-            if mine in self.composing and not (self.unchanged([*rows, *to], homes, apps) and works() <= apps):
-                raise pc.Trouble("I could not verify that chat again, so nothing was sent")
+            if mine in self.composing:
+                apps.update(works())            # it can be another one by now
+                if not self.unchanged([*rows, *to], homes, apps):
+                    raise pc.Trouble("I could not verify that chat again, so nothing was sent")
             if mine not in self.composing:
                 raise pc.Declined("he let go of it")
             if (d := self.draft) and d["mine"] is mine:
@@ -1067,7 +1072,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 got, more = (old["got"], []) if old and not change else self.worded(text, change, old, convs, names, where, said, still)
                 with self.showing:              # one after the other: "shorter" is about the one that he sees
                     still()
-                    draft = dict(step=step, names=names, convs=convs, of={(r["app"], r["id"]): r for r in rows}, homes=homes, apps=apps, text="\n".join(filter(None, (text, change))), got=got, at=time.time(), mine=mine)
+                    draft = dict(step=step, names=names, convs=convs, of={(r["app"], r["id"]): r for r in rows}, homes=homes, apps=apps, works=works, text="\n".join(filter(None, (text, change))), got=got, at=time.time(), mine=mine)
                     with self.lock:
                         if mine not in self.composing:
                             return
@@ -1117,12 +1122,9 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
     def worker(self, where, model):
         """Whose agent would work in a new thread of that project."""
         try:
-            by = self.hub["t3"].worker(where["id"], model)
+            return self.hub["t3"].worker(where["id"], model)
         except ConnectError as e:
             raise pc.Trouble(f"{APPS['t3']}: {plain(e)}")
-        if shut := by and self.private(by):
-            raise pc.Trouble(f"{APPS.get(by, by)}: {privacy.CLOSED.format(shut)}")
-        return by
 
     def homes(self, them):
         """The same projects of T3 Code as they are now."""
@@ -1155,10 +1157,18 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         d = self.draft
         if not d or time.time() - d["at"] > most:
             return None
-        if any(map(self.digest_private, self.within(d).values())) or any(map(self.private, d["apps"])) or any(self.private("t3") or self.private("t3", p["title"]) for p in d["homes"]):
+        if any(map(self.digest_private, self.within(d).values())) or any(map(self.private, list(d["apps"]))) or any(self.private("t3") or self.private("t3", p["title"]) for p in d["homes"]):
             self.sent_off(d)
             return None
         return d
+
+    def again(self, d):
+        """(the chats of that message, its projects) as they are now. Raises if one of them is not there any more, or is private, or an agent is that would work there."""
+        rows, homes = self.now(self.within(d)), self.homes(d["homes"])
+        d["apps"].update(d["works"]())
+        if self.drafted(1800) is not d:
+            raise pc.Trouble("I have no message here any more")
+        return rows, homes
 
     def about_draft(self):
         """He may want it changed."""
@@ -1166,12 +1176,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         if not d:
             return ""
         try:                                    # a chat can have got a private name since the last look. Nearly always there is no such message, so nobody waits for this
-            self.pool.submit(lambda: (self.now(self.within(d)), self.homes(d["homes"]))).result(.5)
-        except Exception:                       # it has one, or that is not known in time
+            self.pool.submit(self.again, d).result(.5)
+        except Exception:                       # it has one, or that is not known in time, or it is forgotten or sent in the meantime
             return ""
-        if self.drafted(600) is not d:          # forgotten or sent in the meantime
-            return ""
-        return (f"A message for {clear(' and '.join(map(self.name, d['convs'].values())) or ' and '.join(d['names']), 80)} was shown to him and is not sent: {json.dumps(d['got'][:1500], ensure_ascii=False)}. "
+        return (f"A message for {clear(' and '.join(map(self.name, d['convs'].values())) or ' and '.join(d['names']), 80)} was written for him and is not sent: {json.dumps(d['got'][:1500], ensure_ascii=False)}. "
                 'To change it: {"do":"agent","act":"ask","proper":true,"change":"what he wants different"}. If he wants it sent after all: the same without change.')
 
     def worded(self, text, change, old, convs, names, where, said, still):
