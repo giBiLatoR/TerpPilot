@@ -756,12 +756,16 @@ NO_GAME = re.compile(r"\b(?:don't|do not|never|not to)(?: want you to)? (?:play|
                      r"(?=$|[.,;!?]| (?:anymore|at all|instead|again|and|or|then|but|now|for me)\b)", re.I)
 NO_COACHING = re.compile(r"(?:^|[.!?;,]? )(?:(?:and|but|then) )?(?:please )?(?:don't|do not|never) (?:coach|tutor|mentor) (?:me|us)"
                          r"(?=$|[.!?;,]| (?:and|but|then)\b)", re.I)
+REMATCH = r"(?:start|play) (?:a )?rematch"
+NO_REMATCH = re.compile(r"(?:[.!?;,] (?:(?:and|then|but) )?| (?:and|then|but) )(?:please )?(?:don't|do not|never) "
+                        + REMATCH + r"(?=$|[.!?;,]| (?:and|but|then)\b)", re.I)
+CAREFUL = re.compile(FOLLOW_UP + r"(?:please )?be careful[.!]?$", re.I)
 AWAY = r"(?:i'm|i am|we're|we are)"
 BACK = r"(?:(?:i|we) (?:get back|come back|return)|" + AWAY + r" back)"
 RETURN = r"(?:(?:when|once|after|as soon as) " + BACK + r"|(?:upon|on) (?:my|our) return)"
 GAME_LIMIT = re.compile(r"\b(?:" + RETURN + r"|(?:by the time|or|before|if) " + BACK + r"|(?:by|before) (?:my|our) return"
                         r"|while (?:" + AWAY + r" )?(?:away|gone|out|asleep|absent|not (?:here|around|back))"
-                        r"|(?:start|play) (?:a )?rematch|play again)\b", re.I)
+                        r"|" + REMATCH + r"|play again)\b", re.I)
 RECAP = re.compile(FOLLOW_UP + r"(?:explain|show me|describe) (?:the |your |our )?(?:best|winning|last|final) moves?[.!?]?$", re.I)
 REPORT_ITEM = r"(?:who (?:has )?won|(?:the )?(?:final )?(?:result|winner|score))"
 REPORT = re.compile(FOLLOW_UP + r"(?:please )?(?:(?:tell|show) me|let me know|report) " + REPORT_ITEM +
@@ -775,9 +779,9 @@ OPEN_WITH = re.compile(FOLLOW_UP + rf"(?:please )?(?:open|start|begin)(?: the ga
 
 
 def game_line(goal):
-    # Drop only a separate refusal of coaching, including its separator.
-    # Otherwise a trailing period can hide an explicit draw or report.
-    return NO_COACHING.sub("", order(goal)).strip().lstrip(".!?;, ")
+    # Separate asides can hide a result request. Keep limits attached to them.
+    line = NO_REMATCH.sub("", NO_COACHING.sub("", order(goal)))
+    return CAREFUL.sub("", line).strip().lstrip(".!?;, ")
 
 
 def after_game(line):
@@ -866,7 +870,8 @@ def table_ply(window):
 def match(goal, window, talk):
     if chess(goal, window, talk):
         _, recap, report = after_game(game_line(goal))
-        return Match(window, bool(recap or report), playing_side(goal, talk))
+        # Stop on the board result before an already queued rematch click.
+        return Match(window, bool(recap or report or NO_REMATCH.search(order(goal))), playing_side(goal, talk))
     return None
 
 
