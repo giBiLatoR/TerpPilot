@@ -1056,8 +1056,12 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 return "Stopped", None
             if key in self.writing or old and not change and old["mine"] in self.composing:         # said twice: one message, one question
                 return "I am at that message already", None
+            if old and self.draft is not old:       # it went out while this one was looked up, or something in it was private for a moment
+                raise pc.Trouble("I have no message here any more")
             self.writing.add(key)
             self.composing.discard(old and old["mine"])          # a yes on the card that this one takes the place of sends nothing any more
+            if old and not change:
+                old["mine"] = mine              # said once more, under another name of that chat: still one message
 
         def still(to=()):
             """Each of these can take a while: a model that starts, a card that waits for him. By then he may have let go of it, or have made something private that it comes from or goes to. to: chats that were found just now."""
@@ -1065,11 +1069,19 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 raise pc.Trouble("I could not verify that chat again, so nothing was sent")
             if mine not in self.composing:
                 raise pc.Declined("he let go of it")
-            if (d := self.draft) and d["mine"] is mine:
-                d["out"] = True                 # he has said yes, and it goes out now
 
         def go(said=agentlog.wish(self.host)):
             agentlog.mine.said, draft = said, None          # by then he may have said something else
+
+            def out(to=()):
+                """The same after his yes, right before it goes out."""
+                still(to)
+                with self.lock:
+                    if mine not in self.composing:
+                        raise pc.Declined("he let go of it")
+                    if self.draft is not draft:     # something in it was private for a moment
+                        raise pc.Trouble("I could not verify that chat again, so nothing was sent")
+                    draft["out"] = True
             try:
                 got, more = (old["got"], []) if old and not change else self.worded(text, change, old, convs, names, where, said, still)
                 with self.showing:              # one after the other: "shorter" is about the one that he sees
@@ -1082,9 +1094,9 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                     if more:                    # he looks at the message anyway, and now he knows where
                         self.host.say(f"Look at {' and '.join(more[:3])} in this message. I do not know where that comes from.")
                     if new:
-                        done = self.new({**step, "text": got, "pack": True, **({} if where else {"title": step.get("title") or " ".join(text.split()[:7])})}, window, still)
+                        done = self.new({**step, "text": got, "pack": True, **({} if where else {"title": step.get("title") or " ".join(text.split()[:7])})}, window, out)
                     else:
-                        done = self.serve(dict(act=step["act"], to=names, pack=got), window, convs, still)
+                        done = self.serve(dict(act=step["act"], to=names, pack=got), window, convs, out)
                 self.sent_off(draft)
                 self.host.say(f"{done}.")
             except pc.Declined:
@@ -1098,10 +1110,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                     self.host.say(f"The message: {plain(e)}.")
             except Exception as e:
                 self.host.log("note", text=f"agents.compose: {e!r}"[:200])
-                if out := draft and draft.get("out"):       # it may be there: then his next word does not send it again
+                if gone := draft and draft.get("out"):      # it may be there: then his next word does not send it again
                     self.sent_off(draft)
                 if mine in self.composing:
-                    self.host.say("I do not know whether the message arrived. Look in that chat before you send it again." if out else "The message did not work out, so nothing was sent.")
+                    self.host.say("I do not know whether the message arrived. Look in that chat before you send it again." if gone else "The message did not work out, so nothing was sent.")
             finally:
                 self.composed(mine)
                 self.writing.discard(key)
@@ -1132,9 +1144,11 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 t3 = self.hub["t3"].once()
                 got += self.look(only=["t3"], t3=t3)
                 there = {p["id"]: p for p in t3.projects()}
-            except ConnectError as e:
-                raise pc.Trouble(f"{APPS['t3']}: {plain(e)}")
-            apps.update(self.workers(jobs, t3))
+                apps.update(self.workers(jobs, t3))
+            except pc.Trouble:
+                raise
+            except Exception as e:              # also when an update of the app changed something under us, as in the hub
+                raise pc.Trouble(f"{APPS['t3']}: {plain(e) if isinstance(e, ConnectError) else 'it answered in a way I do not know'}")
         for r in (r for a in got if a["ok"] for r in a["rows"]):
             if (key := (r["app"], r["id"])) in keys:
                 if key in now:                  # two of that name: nobody knows which one it is
@@ -1143,7 +1157,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         for app, _ in keys - set(now):
             raise pc.Trouble(next((f"{APPS[app]}: {a['why']}" for a in got if a["app"] == app and not a["ok"]), "I do not see that chat any more"))
         homes = [there.get(p["id"]) for p in homes]
-        if not all(homes) or any(self.private("t3", p["title"]) for p in homes) or any(map(self.digest_private, now.values())) or any(map(self.private, apps)):
+        if not all(homes) or any(self.private("t3", p["title"]) for p in homes) or any(map(self.digest_private, now.values())) or any(map(self.private, list(apps))):
             raise pc.Trouble("that is private, or not there any more")
         return now, homes
 
