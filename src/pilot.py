@@ -2616,7 +2616,8 @@ class TerpPilot:
         import across
         # A source can arrive at the end of "use my notes ... from Obsidian".
         # Don't speculate on an earlier app or plan from an incomplete source.
-        if desktop and not self.guest and (head or quick or second or late) and across.defer_notes(goal):
+        # A complete local command may also request quick (no-model) execution.
+        if desktop and not self.guest and (head or self.shy or second or late) and across.defer_notes(goal):
             if quick:
                 return None
             while head:

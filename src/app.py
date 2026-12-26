@@ -3676,6 +3676,12 @@ class Session:
 
                 def go():
                     nonlocal goal, pickup
+                    if early:
+                        # This voice shortcut has no head or late callback yet.
+                        # A source may follow "use my notes", even after a pause.
+                        import across
+                        if across.defer_notes(goal):
+                            return None
                     ahead = head
                     if head and turns is LOCAL_TURNS and not ours:
                         # This request may need neither the window nor a planner. The first
