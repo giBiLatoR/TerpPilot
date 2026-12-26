@@ -251,6 +251,7 @@ def again():
     ok("set a new repeating alarm in the second hour: today still counts if it is one of its days", got == [3600, 90000, 3600], got)
     ok("and what is over in the second one as well is over", rung(dict(at="01:05", on="2027-11-07"), second) == "that time is already over")
     row = when.row(dict(at="02:30", days="daily"), dt.datetime(2027, 3, 13, 12).timestamp()); a = when.ahead(row, 3); ok("the hour that is left out: half past two still rings on that day, once", [dt.datetime.fromtimestamp(x).day for x in a] == [14, 15, 16] and dt.datetime.fromtimestamp(a[1]).hour == 2, a)
+    ok("the hour that is left out does not change the time he hears for every day", when.at_times(row) == "every day at 2:30 AM", when.at_times(row))
 
 
 def lines():

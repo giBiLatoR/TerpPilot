@@ -358,14 +358,22 @@ def often(t):
 
 def at_times(t):
     """"every weekday at 9:00 AM", for one that comes back, and "at 9:00 AM" for one that does not."""
-    return (often(t) + ("" if t.get("every") else " at " + clock(t["at"], False))).strip()
+    if t.get("every"):
+        return often(t)
+    # When the clocks go forward the next ring may be at 3:30, but every day is still 2:30.
+    moment = dt.time(*map(int, t["clock"].split(":"))) if t.get("clock") else dt.datetime.fromtimestamp(t["at"])
+    return (often(t) + " at " + time_of_day(moment)).strip()
+
+
+def time_of_day(t):
+    return t.strftime("%I:%M %p").lstrip("0") if tongue.code == "en" else f"{t.hour:02}:{t.minute:02}"
 
 
 def clock(at, day=True, now=None):
     """"6:10 PM", with the day if that is not today."""
     t, today = dt.datetime.fromtimestamp(at), dt.datetime.fromtimestamp(time.time() if now is None else now).date()
     days = (t.date() - today).days * day
-    return (t.strftime("%I:%M %p").lstrip("0") if tongue.code == "en" else f"{t.hour:02}:{t.minute:02}") + ("" if days == 0 else " tomorrow" if days == 1 else t.strftime(" on %A" if -7 < days < 7 else f" on %B {t.day}" + ("" if t.year == today.year else ", %Y")))
+    return time_of_day(t) + ("" if days == 0 else " tomorrow" if days == 1 else t.strftime(" on %A" if -7 < days < 7 else f" on %B {t.day}" + ("" if t.year == today.year else ", %Y")))
 
 
 def told(t, now=None):
