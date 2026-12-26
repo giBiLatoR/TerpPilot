@@ -71,7 +71,10 @@ class Sheet(Thing):
             return repr(vs) if m[4] else repr(vs[0] if vs[0] is not None else 0)
         text = re.sub(r'"[^"]*"|' + REF.pattern, lambda m: m[0] if m[0][0] == '"' else one(m), v[1:])
         nums = lambda *a: [x for y in a for x in (y if isinstance(y, list) else [y]) if isinstance(x, (int, float))]
-        try: return eval(text, {"__builtins__": {}}, dict(SUM=lambda *a: float(sum(nums(*a))), IF=lambda q, a, b: a if q else b))
+        def subtotal(kind, values):
+            if kind != 9: raise ValueError(kind)
+            return float(sum(nums(values)))
+        try: return eval(text, {"__builtins__": {}}, dict(SUM=lambda *a: float(sum(nums(*a))), SUBTOTAL=subtotal, COUNT=lambda *a: float(len(nums(*a))), IF=lambda q, a, b: a if q else b))
         except ZeroDivisionError: return -2146826281
         except Exception: return -2146826259
     def shift(self, first, n, rows):
@@ -91,11 +94,11 @@ class Look(Thing):
     def __init__(self, cells, part): self.__dict__.update(cells=cells, part=part)
     def __getattr__(self, k):
         if k.startswith("_") or k not in ("Bold", "Italic", "Underline", "Color", "Size", "ColorIndex"): raise AttributeError(k)
-        return self.cells.one(self.part + k, dict(Bold=False, Italic=False, Underline=-4142, Color=0, Size=11.0, ColorIndex=-4142).get(k))
+        return self.cells.one(self.part + k, dict(Bold=False, Italic=False, Underline=-4142, Color=0, Size=11.0, ColorIndex=-4105 if self.part == "Font" else -4142).get(k))
     def __setattr__(self, k, v):
         if k == "_com_": self.__dict__[k] = v; return
         self.cells.all(self.part + k, v)
-        if self.part == "Fill" and k == "Color": self.cells.all("FillColorIndex", 3)
+        if k == "Color": self.cells.all(self.part + "ColorIndex", 3)
 
 
 class Cells(Thing):
@@ -145,8 +148,23 @@ class Cells(Thing):
     def Delete(self): r, x, r2, x2 = self.box; rows = x2 == 16384; self.s.shift(r if rows else x, -((r2 - r if rows else x2 - x) + 1), rows)
 
 
+def moved_formula(formula, delta):
+    """Translate relative rows of A1 references, keeping $-fixed rows and quoted text."""
+    def change(m):
+        ref = m[0]
+        for group in (5, 3):       # the end of a range first, so offsets stay valid
+            if m[group] and m.string[m.start(group) - 1] != "$":
+                row = int(m[group]) + delta
+                if not 1 <= row <= 1048576:
+                    return "#REF!"
+                ref = ref[:m.start(group) - m.start()] + str(row) + ref[m.end(group) - m.start():]
+        return ref
+    return re.sub(r'"(?:[^"]|"")*"|' + REF.pattern, change, formula)
+
+
 class Sort(Thing):
     Header = 0
+    Translate = True
     def __init__(self, s): self.__dict__.update(s=s, by=[], where=None); self.SortFields = bag(Clear=lambda: self.by.clear(), Add=lambda key, on, order: self.by.append((key, order)) or True)
     def SetRange(self, r): self.where = r
     def Apply(self):
@@ -156,6 +174,9 @@ class Sort(Thing):
         for new, a in enumerate(rows, r):
             for b in range(x, x2 + 1):
                 for store, was in ((self.s.raw, old), (self.s.looks, look)): store.pop((new, b), None); (a, b) in was and store.__setitem__((new, b), was[a, b])
+                v = old.get((a, b))
+                if self.Translate and new != a and isinstance(v, str) and v.startswith("="):
+                    self.s.raw[new, b] = moved_formula(v, new - a)
 
 
 class Sheets(Thing):

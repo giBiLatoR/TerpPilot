@@ -71,6 +71,18 @@ def plain():
     t = P(); [H.papers.quick("what is the third one on the list in my browser and can you open it in a new tab for me", F(title="x")) for _ in range(500)]; each = 2 * (P() - t); check(f"no time lost on other words: {each:.3f} ms", lambda: each < .5)
     check("nothing is read before he asks", lambda: not (ROOT / "data/papers.db").exists() and not H.papers.reading)
 
+    for want, other in (("invoice 42", "Invoice 142"), ("invoice 42", "Invoice No. 142, issue 42"), ("order B13", "Order C13"), ("version 2.2", "Version 2.3"), ("budget 2025", "Budget 2026")):
+        names = {other + ".pdf": F(time=2)}
+        check(f"{want} is not {other}", lambda: not H.papers.named(names, papers.tokens(want)) and H.papers.named({**names, want + ".pdf": F(time=1)}, papers.tokens(want)) == [want + ".pdf"])
+
+    book = papers.Papers.__new__(papers.Papers)
+    book.look_round, book.shelf, book.single = lambda *a: {"Invoice 142.pdf": F(time=1)}, F(search=lambda *a: [F(path="Invoice 142.pdf")]), lambda paths: paths[0]
+    check("a search inside cannot bring the wrong invoice back by name", lambda: refuses(lambda: book.one("invoice 42", None, 0), "no document"))
+
+    names = {"Invoice 142.pdf": F(time=1), "Payroll 42.pdf": F(time=2)}
+    book.look_round, book.shelf.search = lambda *a: names, lambda *a: [F(path=p) for p in names]
+    check("the number alone does not make payroll an invoice", lambda: not book.named(names, ["invoice", "42"]) and refuses(lambda: book.one("invoice 42", None, 0), "no document"))
+
     # ---- every kind of file, with its places
     put("Documents/Lease 2024.pdf", pdf([["Lease of the flat"], [], ["Pets. One cat is allowed, dogs are not.", "The rent is 1,480 dollars."]]))
     made.docx(D / "Documents/Work contract.docx", [["# Holiday", "You have 28 days of paid holiday.", ("Bonus", "2,000 dollars")], ["# Notice", "Three months to the end of a quarter."]]); made.docx(D / "Documents/Club rules.docx", [["# Guests", "Guests pay seven dollars."]], broken=False)
@@ -99,6 +111,17 @@ def plain():
     put("Documents/russian.csv", "Имя;Сумма\r\nАнна;Аренда\r\n".encode("cp1251")); was, pc.OLD = pc.OLD, "cp1251"; check("a table that Excel saved on a Russian PC", lambda: "Анна | Аренда" in papers.bits(papers.plain(str(D / "Documents/russian.csv"), "csv"))[0][1]); pc.OLD = was; [(D / "Documents" / x).unlink() for x in ("cost.csv", "mac.csv", "russian.csv")]          # later it is counted how many documents were looked through
     quote = ROOT / "quote.csv"; quote.write_text('Thing;Note\nTape;"24 inch\n' + "".join(f"Shop {i};row {i}\n" for i in range(20000)) + "Rossi;the last one\n", "utf-8"); check("a quote that nobody closed, with a long table behind it: it is read to its end, and not called damaged", lambda: "the last one" in papers.bits(papers.plain(str(quote), "csv"))[-1][1])
     check("keys, card and social security numbers are not kept", lambda: (lambda t: "4111" not in t and "sk-ant" not in t and "keep me" in t)(papers.bits([("", "keep me 4111 1111 1111 1111 and " + "sk-ant-" + "api03-abcdefghijklmnopqrstuvwxyz0123456789", "")])[0][1]))
+    card = "4111 1111 1111 1111"
+    check("also when a card number crosses the cut", lambda: all("4111" not in t and "1111" not in t for _, t in papers.bits([("", "word " * (papers.BIT // 5 - 2) + card + " paid", "")])))
+    check("nor does the heading give it away", lambda: "4111" not in papers.bits([(papers.under(card), "paid", "")])[0][0])
+    import xml.etree.ElementTree as ET
+    title = "Review " + "x" * 65 + " " + card
+    note = ROOT / "shortened.md"
+    note.write_text("# " + title + "\npaid", encoding="utf-8")
+    headings = (papers.plain(str(note), "md"), papers.running(ET.fromstring(f"<body><h><t>{title}</t></h><p><t>paid</t></p></body>"), set()))
+    for kind, rows in zip(("Markdown", "Word"), headings):
+        places = " ".join(where for where, _ in papers.bits(rows))
+        check(f"{kind} hides numbers before clipping the heading", lambda: "Review" in places and "4111" not in places)
     check("a long line is cut between words and nothing gets lost", lambda: (lambda b: max(len(x) for _, x in b) <= papers.BIT and " ".join(x for _, x in b).split() == [f"w{i}" for i in range(3000)])(papers.bits([("", " ".join(f"w{i}" for i in range(3000)), "")])))
     long, few = ROOT / "bank.csv", ROOT / "milk.csv"; few.write_text("Thing;Price\nMilk;2\n", "utf-8"); long.write_text("Date;What;Amount\n" + "".join(f"2026-01-05;Shop {i};{i},00\n" for i in range(25000)) + "2026-12-01;Rossi Garage;412,50\n", "utf-8"); made.xlsx(ROOT / "bank.xlsx", [("What", "Amount"), *((f"Shop {i}", i) for i in range(25000)), ("Rossi Garage", 412)], "Year")
     check("a table of 25,000 rows is read to its end", lambda: all("Rossi Garage" in papers.read(str(ROOT / x))[-1][1] for x in ("bank.csv", "bank.xlsx")))
@@ -106,6 +129,12 @@ def plain():
     check("one that is longer than I read is not told as read", lambda: (told(800_000, 1_100_000), told(9_000_000, 1_500_000), told(2_000_000, 3_000_000)) == ("I read all of bank.", *["I read only the first part of bank, because it is very long."] * 2) or print(told(800_000, 1_100_000), told(9_000_000, 1_500_000), told(2_000_000, 3_000_000)))
     s, was = papers.Shelf(ROOT / "before.db"), lambda x: (os.stat(x).st_size, os.stat(x).st_mtime); s.open(); [s.take(str(x), *was(x)) for x in (few, D / "Documents/old.txt")]; s.db.execute("pragma user_version=1"); s.close(); sizes = lambda: [s.files()[str(x)].size == was(x)[0] for x in (few, D / "Documents/old.txt")]
     check("a copy from the version before: only the tables are read once more, and only once", lambda: sizes() == [False, True] and s.search(["milk"]) and s.take(str(few), *was(few)) and (s.close(), sizes())[1] == [True, True] or print(sizes())); s.close()
+
+    old, headed = ROOT / "bill.txt", ROOT / "bill.md"; old.write_text("word " * papers.BIT, "utf-8"); headed.write_text("# Receipt\nPaid", "utf-8")
+    s.take(str(headed), *was(headed))
+    s.take(str(old), *was(old)); s.db.execute("pragma user_version=3"); s.close()
+    check("an old heading is read afresh, a short plain file stays", lambda: not s.of(str(headed)) and s.of(str(few)))
+    check("an old copy that could have kept part of a card is read afresh", lambda: not s.of(str(old)) and s.take(str(old), *was(old)) and (s.close(), s.of(str(old)))[1]); s.close()
 
     # ---- an answer, with its proof
     H.close = lambda: (H.papers.close(), H.system.close()); H.system.files.dirty.add(str(D / "Documents")); number = lambda text, words_: re.search(r"\[(\d+)\] [^\[]*?" + re.escape(words_), text)[1]

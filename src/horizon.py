@@ -14,7 +14,9 @@ RECENT = 96
 MOST = 150                     # beyond this, a changing screen alone no longer earns more calls
 CLOCK = re.compile(r"(?<!\d)(?:\d{1,2}:){1,2}\d{2}(?:[.,]\d+)?(?:\s*[ap]m)?\b|\b\d+ (?:seconds?|minutes?|hours?) (?:ago|left|remaining)\b", re.I)
 MATCH = re.compile(r"\b(?:finish|win|play(?: out)?)\s+(?:(?:me|this|the|my|a|our|current|whole|entire|online|new)\s+)*(?:chess|game\b)", re.I)
-ONE = re.compile(r"\b(?:one|single|next|first|last|a|\d+) moves?\b|\b(?:how|why|help|teach|explain|type|write|say|tell me|what|could i|can i|should i|search|find)\b", re.I)
+ONE = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|single|next|first|last|a|\d+) moves?\b|"
+                 r"\b(?:for|only|just|next) (?:[\w-]+ ){1,4}moves?\b|\b(?:seconds?|minutes?|hours?|puzzles?|lessons?|"
+                 r"how|why|help|teach|explain|type|write|say|tell me|what|could i|can i|should i|search|find)\b", re.I)
 WIN = re.compile(r"\b(?:(?:you|white|black|i) (?:have |has )?(?:won|wins?)|victory|checkmate|(?:your )?opponent resign(?:ed|s))\b|(?<![\d-])(?:1-0|0-1)(?![\d-])", re.I)
 OVER = re.compile(r"\b(?:you (?:lost|lose)|defeat|stalemate|game over|game drawn|drawn? by (?:stalemate|(?:threefold |fivefold )?repetition|"
                   r"insufficient material|agreement|(?:the )?(?:50|75|fifty|seventy[- ]five)[- ]moves?(?: rule)?)|it(?:'s| is) a draw|1/2-1/2)\b", re.I)
@@ -225,7 +227,10 @@ class Watch:
 
 def chess(goal, window, talk):
     """A whole game, including 'win the game' after the owner named chess."""
-    if not MATCH.search(goal) or ONE.search(goal):
+    # "Say" in the owner's stop condition is not a request to dictate.
+    command = UNTIL.sub(" ", order(goal))
+    request = MATCH.search(command)
+    if not request or ONE.search(command) or LITERAL.search(command, 0, request.end()):
         return False
     where = " ".join((goal, getattr(window, "title", "") or "", getattr(window, "url", "") or "",
                       *(x for x in talk if x.startswith("user:"))))
@@ -262,6 +267,23 @@ def pattern(deeds, game):
     return "\nA repeated sequence of actions. Check whether the next item is advancing. If stuck, change approach."
 
 
+def board_lines(window):
+    """Read board content. Page.text also includes the window title, URL and every other tab."""
+    body = getattr(window, "body", None)
+    if body is None:
+        yield from str(getattr(window, "text", "") or "").splitlines()
+    else:
+        for row in body:
+            if row.get("role") in ("Text", "StatusBar", "ProgressBar") and not row.get("is_password"):
+                for field in ("label", "value"):
+                    yield from str(row.get(field) or "").splitlines()
+    # A picture of the window may include a tab strip as well.
+    tabs = {str(tab.get("label") or "").strip().casefold() for tab in getattr(window, "tabs", ()) or ()}
+    for line in str(getattr(window, "ocr", "") or "").splitlines():
+        if line.strip().casefold() not in tabs:
+            yield line
+
+
 def result(ending, window=None):
     """The normal proof check still has to verify this against the actual board.
     Only positive observations count. A vanished result or a move isn't a win."""
@@ -276,9 +298,8 @@ def result(ending, window=None):
             if outcome:
                 # A substring such as "checkmate" can also occur inside
                 # "Checkmate in 3". Check the surrounding words in that case.
-                lines = (str(getattr(window, "text", "")) + "\n" + str(getattr(window, "ocr", ""))).splitlines()
-                mentions = [line for line in lines if shows.casefold() in line.casefold()]
-                if not mentions or any(not PREDICTION.search(line) for line in mentions):
+                mentions = (line for line in board_lines(window) if shows.casefold() in line.casefold())
+                if window is None or any(not PREDICTION.search(line) for line in mentions):
                     return outcome.group()
     return ""
 
@@ -330,7 +351,8 @@ def waiting(window, game):
         if re.search(r"(?i)\b(?:error|failed|cancelled|canceled|sign in required|paused|out of space)\b", text):
             return None
         if game:
-            if WIN.search(text) or OVER.search(text) or re.fullmatch(r"(?i)your (?:turn|move)[.!]?", text):
+            if re.fullmatch(r"(?i)your (?:turn|move)[.!]?", text) or (
+                    (WIN.search(text) or OVER.search(text)) and not PREDICTION.search(text)):
                 return None
             if OPPONENT.fullmatch(text):
                 signal = "the other player"
@@ -341,8 +363,7 @@ def waiting(window, game):
 
 def board_ready(window):
     """Only shorten a wait. Reading a turn or a score never proves a win."""
-    view = str(getattr(window, "text", "") or "") + "\n" + str(getattr(window, "ocr", "") or "")
-    for line in view.splitlines():
+    for line in board_lines(window):
         if re.search(r"(?i)(?:^|[.!?]\s+)(?:it(?:'s| is) )?your (?:turn|move)(?:[.!:]|$)", line.strip()):
             return True
         if (WIN.search(line) or OVER.search(line)) and not PREDICTION.search(line):
@@ -660,8 +681,8 @@ class Progress:
         what it is waiting for, let that finish. Empty looks are brief."""
         delay = min(1.5, .1 * 2 ** min(4, self.idle))
         signal = waiting(window, game) if wait else None
-        if wait and game and not signal and board_ready(window):
-            wait = False
+        if wait and game and board_ready(window):
+            wait, signal = False, None
         where = target(window)
         if signal and notice:
             notice("Waiting for " + signal + ". Say Stop to cancel.")
@@ -677,6 +698,10 @@ class Progress:
             if stopped():
                 return None
             view = read()
+            # A live turn or score may appear before the opponent label is removed.
+            # Wake the planner. The normal result checks still decide completion.
+            if wait and game and board_ready(window):
+                return view
             if signal:
                 if target(window) != where or waiting(window, game) != signal:
                     return view

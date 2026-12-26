@@ -51,6 +51,15 @@ def rules():
                        ('[brain]\nuse="local"', "say which model"), ('[brain]\ncontext="8k"', "a number"), ('[brain]\nuse="api"\nkey="sk-abc"', "that is a key itself"), ("[brain", "cannot be read"), ('[brain]\nuse="local"\nmodel="x"\naddress="localhost:11434/v1"', "localhost:11434/v1 is no address of a model"), ('[brain]\nuse="local"\nmodel="x"\naddress="http://localhost:114x4/v1"', "is no address of a model"), ('[voice]\nuse="local"\n[ears]\nuse="off"', "needs this PC's ears")]:
         got = raises(parts.Wrong, lambda: setup(text))
         check(f"a mistake is told plainly: {says}", says in got and "sk-abc" not in got, got)
+    names = {"low": "glimmer_1_5|muse-glimmer-1.5-30b|Muse-Glimmer-1.5-30B-Heretic-NVFP4|terppilot-muse-glimmer-1.5-30b|glimmer1.5:30b|qwen4-35b-a3b|Qwen/Qwen4-35B-A3B-Instruct|qwen4:35b|inkling-2-mini-26b|Inkling2-Mini-NVFP4",
+             "none": "qwen3.8-27b|qwen3:32b|Qwen_3.6-27B-Q4", "": "gemma-12b|glimmer-1.5-7b|glimmer-15b|glimmer-2|qwen4-9b|qwen4-235b|qwen40-35b|qwen3.5-35b-a3b|qwen3-4b|inkling-2-27b|inkling-20-mini|mistral-5-nano|"}
+    odd = [(m, parts.light(m)) for want, ms in names.items() for m in ms.split("|") if parts.light(m) != want]; check("how much a model thinks first: less only for those that were measured with it", not odd, odd)
+    ask = lambda got: (lambda body: sent.append(body) or (got if not isinstance(got, Exception) else (_ for _ in ()).throw(got))); says = lambda text, **more: dict(choices=[dict(message=dict(content=text, **more))]); sent = []
+    for model, got, want in (("glimmer-1.5", says("Ready", reasoning_content="one word"), "low"), ("glimmer-1.5", says("Ready."), "low"), ("glimmer-1.5", says("<think>ready</think>Ready"), ""), ("glimmer-1.5", says(None, reasoning_content="ready"), ""), ("glimmer-1.5", OSError("400"), ""), ("glimmer-1.5", dict(choices=5), ""),
+                             ("glimmer-1.5", says("not ready"), ""), ("glimmer-1.5", says("already"), ""),
+                             ("qwen3.8-27b", says("Ready"), "none"), ("qwen3.8-27b", says("Ready", reasoning_content="one word"), ""), ("gemma-12b", says("Ready"), "")):
+        check(f"  and only if its server takes it: {model}, {str(got)[:70]}", parts.less(model, ask(got)) == want, parts.less(model, ask(got)))
+    check("  one that was never measured is not even asked", {b["model"] for b in sent} == {"glimmer-1.5", "qwen3.8-27b"} and {b["reasoning_effort"] for b in sent} == {"none", "low"}, sent)
     body = "aB3dE5fG7hJ9" * 3
     for one in ("gs" + "k_" + body, "xa" + "i-" + body, "AI" + "za" + body, "h" + "f_" + body, "gh" + "p_" + body, body[:32], "0123456789abcdef" * 2, "secret_" + body, "github" + "_pat_" + body[:22] + "_" + body):
         got = raises(parts.Wrong, lambda: setup(f'[brain]\nuse="api"\nmaker="openai"\nmodel="m"\nkey="{one}"')), raises(parts.Wrong, lambda: setup(f'[servers.shop]\ncommand="x"\nkeys=["{one}"]'))
@@ -242,6 +251,19 @@ def variables():
         check("  with a warning when a key goes there in the clear", [parts.bare(f()) for f in (openai_, claude, plan)] == ["one.example.com", "", ""], 0)
         os.environ["ANTHROPIC_BASE_URL"] = "https://two.example.com/v1?team=1"; check("  whatever hangs on that address", parts.goes(plan()).startswith("two.example.com,"), parts.goes(plan()))
         check("  an address in the setup, a model at home and ChatGPT's plan have nothing to do with it", [parts.redirected(m) for m in (other(), mine(use="local", model="m"), mine(use="chatgpt"))] == [("", "")] * 3, 0)
+        os.environ.update(OPENAI_BASE_URL="https://API.MARTLLM.COM/v1?team=hidden", ANTHROPIC_BASE_URL="https://api.martllm.com")
+        for f, name in ((openai_, "OPENAI_BASE_URL"), (claude, "ANTHROPIC_BASE_URL"), (plan, "ANTHROPIC_BASE_URL")):
+            told = parts.goes(f())
+            check(f"  {name} names the independent seller too", "independent seller" in told and name in told and "hidden" not in told, told)
+        home = mine(use="local", model="m")
+        for role in ("brain", "thinker", "helper", "spare"):
+            s_ = dict(setup(""), brain=home, thinker=home, voice=dict(use="none"), addons=dict(use=[]))
+            s_[role] = openai_()
+            text = parts.leaves(s_)
+            check(f"  a seller reached through Windows as {role} gets the same warning", "independent seller" in text and "has not verified" in text and "Verified providers only" in text, text)
+        os.environ["OPENAI_BASE_URL"] = "https://api.martllm.com.example.test/v1"
+        check("  a longer host is somebody else", parts.goes(openai_()) == "api.martllm.com.example.test, as OPENAI_BASE_URL in Windows says", parts.goes(openai_()))
+        check("  an explicit gateway is still the only destination", parts.goes(other()) == "127.0.0.1", parts.goes(other()))
         os.environ.update(OPENAI_ORG_ID="org-1", OPENAI_PROJECT_ID="proj-1", OPENAI_API_KEY="k", TERP_OTHER_KEY="k", OPENAI_BASE_URL=at + "/v1")
         for name, m, want in ("another service", other(), None), ("a model at home", mine(use="local", model="m", address=at + "/v1"), None), ("OpenAI, wherever that is", openai_(), "org-1"):
             brain.made(m, "Rules.", False).ask("Hi"); h = lower(Pretend.got[-1][1]); check(f"  the numbers of his OpenAI account: {name}", (h.get("openai-organization"), h.get("openai-project")) == (want, want and "proj-1"), h)
@@ -326,6 +348,7 @@ def short_ones(Steps):
     for name, wrote, want in [
         ("mixed with JSON", 'click 3\n{"do":"set","id":8,"value":"Ada"}\ndone shows "Ada" "ok"', [a, b, c]), ("in a code block, with words", 'Sure.\n```\nclick 3\nset 8 "Ada"\ndone shows "Ada" say "ok"\n```\nThat is all.', [a, b, c]),
         ("written a little differently", 'click [3]\nset 8 = Ada\ndone [{"shows":"Ada"}] "ok"', [a, b, c]), ("a line break inside the quotes", 'set 8 "one\ntwo"\nclick 3', [dict(do="set", id=8, value="one\ntwo"), a]),
+        ("a click in a text", 'type "one\nclick 3\ntwo"\nclick 3', [dict(do="type", text="one\nclick 3\ntwo"), a]),
         ("a comma too many behind the last check", 'click 3\nset 8 "Ada"\ndone shows "Ada",\n', [a, b, dict(do="done", expect=[dict(shows="Ada")])]),
         ("words that only look like a step", "Click the button, then look around.\nDone with that.\nclick 3", [a])]:
         for size in (1, 7, 1000):
