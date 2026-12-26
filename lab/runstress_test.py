@@ -103,6 +103,65 @@ ok("another request of his in the meantime is an ordinary one", all(h.quick(x) i
 say(h, "pause the routine"); over(h); ok("paused in a wait, and said so", h.state["course"]["how"] == "paused" and "paused" in host.told[-1], h.state["course"])
 h.close()
 
+# ---- a stop during the save or progress notice precedes dispatch
+for point in ("written", "push"):
+    host, h = begin("dispatch_" + point, stream_mode=["type hello", "press Enter"])
+    written, push = h.written, host.push
+    if point == "written":
+        h.written = lambda run: (written(run), h.stop() if not run.get("how") else None)
+    else:
+        host.push = lambda **m: (push(**m), h.stop() if m.get("do") == "run" else None)
+    h.begin("stream mode"); over(h)
+    ok(f"Stop during {point} prevents dispatch", not host.did and h.state["course"]["how"] == "stopped", host.did)
+    h.close()
+
+# ---- a pause during a wait, even before the first match
+host, h = begin("during_wait", stream_mode=["wait until it says Ready", "type hello"])
+at, live, read, told, do = [7], {7, 9}, [], [], host.do
+h.front, h.standing = lambda: at[0], lambda: set(live)
+def reading(hwnd):
+    read.append(hwnd)
+    if len(read) == 1: h.pick_up("pause"); return "Loading"
+    return "Ready"
+h.shown = reading
+host.do = lambda text, **more: (told.append(more["window"]), do(text, **more))[1]
+h.begin("stream mode"); over(h); at[0] = 9; live.remove(7)
+for action in ("resume", "skip"):
+    refused = gives(lambda: h.pick_up(action)); over(h)
+    ok(f"{action} cannot move an unfinished wait to a different window", isinstance(refused, Trouble) and read == [7] and not host.did and h.state["course"]["how"] == "paused", (refused, read, host.did))
+live.add(7); h.pick_up("resume"); over(h)
+ok("the original wait resumes at its window", read == [7, 7] and told == [7] and host.did == ["type hello"], (read, told))
+h.close()
+
+for pause in (True, False):
+    host, h = begin(f"branch_{pause}", stream_mode=["wait until it says Ready", "if it says Ready, run tea", "press Enter"], tea=["press Tab", "type hello"])
+    h.window, at, live, told, do = "Ready", [7], {7, 9}, [], host.do
+    h.front, h.standing = lambda: at[0], lambda: set(live)
+    def branch(text, **more):
+        told.append(more["window"])
+        if text == "press Tab":
+            if pause: h.pick_up("pause")
+            else: live.remove(7)
+            at[0] = 9
+        return do(text, **more)
+    host.do = branch
+    h.begin("stream mode"); over(h); live.discard(7)
+    refused = gives(lambda: h.pick_up("resume")); over(h)
+    ok(f"loss inside an if (paused: {pause}) cannot redirect its second step", isinstance(refused, Trouble) and host.did == ["press Tab"] and told == [7], (host.did, refused))
+    live.add(7); h.pick_up("resume"); over(h)
+    ok("the branch resumes once without repeating its first step", host.did == ["press Tab", "type hello", "press Enter"] and told == [7, 7, 7], (host.did, told))
+    h.close()
+
+# ---- a pause after a wait
+host, h = begin("paused_window", stream_mode=["wait until it says Ready", "ask me before you go on", "type hello"])
+h.window, host.yes, at, told, do = "Ready", False, [7], [], host.do
+h.front, h.standing = lambda: at[0], lambda: {7, 9}
+host.do = lambda text, **more: (told.append(more.get("window")), do(text, **more))[1]
+h.begin("stream mode"); over(h); at[0] = 9; h.standing = lambda: {9}
+ok("if the window is gone it cannot type into another one", isinstance(say(h, "go on"), Trouble) and not told)
+h.standing = lambda: {7, 9}; say(h, "go on"); over(h)
+ok("go on after a question keeps the window the routine waited for", told == [7], told); h.close()
+
 # ---- a step that is still in line
 host, h = begin("queue", stream_mode=FOUR); gate = host.gates["start the recording"] = threading.Event(); host.answers["start the recording"] = [dict(status="stopped")]
 h.begin("stream mode"); until(lambda: len(host.did) == 2); h.stop(); why = say(h, "go on with stream mode")
@@ -121,6 +180,14 @@ until(lambda: any("stopped at step 3" in x for x in host.told), 2)
 ok("picked up the moment it ends: what is said about the first one still fits", seen == [] or any("stopped at step 3 of 4" in x and "Say try again, or skip it" in x for x in host.told), (seen, host.told)); h.close()
 
 # ---- two at once
+host, h = begin("windows", stream_mode=["wait until it says Ready", "press Tab", "type hello"], focus=["say: all set"])
+h.window, at, told, do = "Ready", [7], [], host.do
+h.front, h.standing = lambda: at[0], lambda: {7, 9}
+host.do = lambda text, **more: (told.append(more.get("window")), do(text, **more))[1]
+gate = host.gates["press Tab"] = threading.Event(); h.begin("stream mode"); until(lambda: host.did)
+at[0] = 9; h.begin("focus"); until(lambda: h.running == {"stream mode"}); gate.set(); over(h)
+ok("starting another routine leaves the first one at the window it waited for", told == [7, 7], told); h.close()
+
 host, h = begin("two", stream_mode=FOUR, focus=["close Discord", "close Twitch"]); gate = host.gates["start the recording"] = threading.Event(); host.answers["start the recording"] = [LATE]
 h.begin("stream mode"); until(lambda: len(host.did) == 2); h.begin("focus"); until(lambda: h.running == {"stream mode"})
 until(lambda: h.state["course"]["how"] == "finished")

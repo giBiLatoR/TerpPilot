@@ -110,6 +110,40 @@ def coloured():
 def standing():
     """Green ones that were there from the start. The picture is put in, so no window is looked at."""
     import react
+    import numpy as np
+    image = np.zeros((60, 120, 3), np.uint8); image[10:46, 10:46] = image[10:46, 70:106] = (0, 255, 0)
+    image[18:38, 18:38] = (0, 0, 255); image[18:38, 78:98] = (255, 255, 255)
+    # The real capture has four physical pixels per sample used for detection.
+    image = image.repeat(2, axis=0).repeat(2, axis=1)
+    spots = [q["spot"] for q in react.React.shapes((image, (0, 0)), "green")]
+    check("a red target over the middle of a green one is left alone, white writing is fine", spots == [(175, 55)], spots)
+    square = np.zeros((24, 24, 3), np.uint8)
+    square[:] = (0, 0, 255)
+    from unittest.mock import patch
+    import strokes
+    r = react.React(Fake(terppilot=Fake(check=lambda: None)))
+    taps = []
+    page = Fake(at=dict(window_id=3), doc=0, tap=lambda *xy, **kw: taps.append(xy))
+    with patch.object(strokes, "picture", return_value=(square, (-30, 40))), patch.object(react.pages, "box_of", return_value=(-30, 40, -6, 64)):
+        shot = r.shot(page)
+    r.shot = lambda p: shot
+    r.scene = lambda p: []
+    r.unchanged = lambda *a: True
+    r.rest = lambda *a: None
+    row, = r.shapes(shot, "red")
+    check("a negative-origin window maps back to the exact red pixel", row["spot"] == (-19, 51), row)
+    r.press(row, page, dict(colour="red"), clock())
+    check("the visible target accepts one tap", taps == [row["spot"]], taps)
+    # This stripe is invisible at half resolution. It covers the actual tap.
+    square[:, 11] = (255, 0, 0)
+    check("a narrow different colour under the tap disqualifies the patch", not list(r.shapes(shot, "red")))
+    def stayed():
+        try: r.press(row, page, dict(colour="red"), clock())
+        except react.Stop: return len(taps) == 1
+        return False
+    check("a stripe appearing after detection also prevents the tap", stayed(), taps)
+    square[:] = (255, 255, 255)
+    check("a vanished target is not white writing", stayed(), taps)
     q = lambda x, wide=60: dict(spot=(x + wide // 2, 130), at=(x, 100, x + wide, 100 + wide)); was = react.pages.depth, react.QUIET, react.EACH; react.pages.depth = lambda doc: 0; react.QUIET = .2
     def game(green, others=dict(red=[q(200), q(400)]), later=(), most=.8, **more):
         """What he hears, how long it took, and what was pressed. later: green ones that come up after a moment."""
