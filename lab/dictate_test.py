@@ -102,7 +102,8 @@ TALKED_ABOUT = {   # a mark that is only talked about, and a correction that is 
     "We need 5, no, 6 of those.": "We need 6 of those.", "Buy 5, no, 6 of the red ones.": "Buy 6 of the red ones.", "Meet Dr. Brown, no, make that Dr. Green.": "Meet Dr. Green.", "It's Tuesday \u2014 no, Wednesday.": "It's Wednesday.",
     "We need 5 dogs, uh, no, 6 dogs.": "We need 6 dogs.", "See you Monday, um, no, Tuesday.": "See you Tuesday.", "See you Monday, uh, wait, no, Tuesday.": "See you Tuesday.", "There were 5 dogs, uh, no cats.": "There were 5 dogs no cats.",
 }
-OWN_WITH_MARKS = ("Yavuz\nMV7+\nC++\nGPT-4o\nTerp & Co.\nAtlassian\n9/11\nacme = Acme Inc.\nat home = @home", {        # his word list, and the same: heard -> written
+OWN_WITH_MARKS = ("Yavuz\nBenny's\nMV7+\nC++\nGPT-4o\nTerp & Co.\nAtlassian\n9/11\nacme = Acme Inc.\nat home = @home", {        # his word list, and the same: heard -> written
+    "We eat at Benny's.": "", "Try benny’s.": "Try Benny's.", "This is Yavuz's bag.": "",
     "I use the MV7+.": "", "I use mv7 daily.": "I use MV7+ daily.", "We write C++ here.": "", "Vitamin C is good.": "", "I met Terp & Co. today.": "", "I work for acme.": "I work for Acme Inc.", "Acme Inc. called.": "", "I was at home.": "I was @home.",
     "He uses GPT-4o a lot.": "", "I met Yvuz a day ago.": "I met Yavuz a day ago.", "I work at Atlassian.": "", "Call 911 now.": "", "It was 9/11.": "",
 })

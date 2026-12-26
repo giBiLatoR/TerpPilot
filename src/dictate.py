@@ -287,7 +287,9 @@ def mended(text, own, ordinary):
             """How much these words sound like it, or 0 when they are not meant, and how long they are."""
             if text[parts[i].start()].casefold()[:1] not in ("_", key[0]):             # most words, and this runs at every reading
                 return 0, 0
-            was = re.sub(r"['’]s$", "", text[parts[i].start():parts[i + n - 1].end()])
+            was = text[parts[i].start():parts[i + n - 1].end()]
+            if not right.casefold().endswith(("'s", "’s")):        # the 's may be part of the name itself
+                was = re.sub(r"['’]s$", "", was)
             got = flat(was)
             if set(re.findall(r"[^\w\s'’-]", was)) - set(right) or not got:                  # not across a comma
                 return 0, 0
