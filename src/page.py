@@ -2987,8 +2987,13 @@ class Page(Window):
                 with self.held(minds=native.HANDS[1:5], stay=stay):
                     if his and units[1:]:
                         self.emoji(*units)
-                    else:
-                        taken = taken and all(u.SendMessageTimeoutW(hwnd, 0x102, x, 1, 2, 5000, c.byref(out)) for x in units)
+                    elif taken:
+                        for x in units:
+                            if not over and not 0xdc00 <= x <= 0xdfff and self.quit():       # never stop halfway through an emoji
+                                raise Stop("he said stop in the middle of the text")
+                            taken = u.SendMessageTimeoutW(hwnd, 0x102, x, 1, 2, 5000, c.byref(out))
+                            if not taken:
+                                break
             except (Deaf, Moved) as e:
                 if n and taken:
                     raise type(e)(f"{e}. Only the beginning of the text is there") from None
