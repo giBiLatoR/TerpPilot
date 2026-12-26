@@ -116,7 +116,7 @@ from desktop import Desktop
 from ears import Ears
 from likely import Around
 from hands import Ready as Hands
-from pilot import LOCAL_TURNS, Halt, TerpPilot, Stop, full
+from pilot import LOCAL_TURNS, Halt, TerpPilot, Stop, full, opened_app
 from memory import Memory
 from voice import ABOUT, CAN, EARS, helps, RUNS_ON, SLOWLY, VOICES, plainly
 
@@ -946,6 +946,7 @@ class Session:
         self.stilled = self.cut = self.near = 0.0               # when it stopped talking, by itself or because he cut in; how loud he is
         self.going, self.onset = None, 0.0                      # what the brain is thinking about or at work on, as long as he may go on with it; when his latest words began
         self.latest = None                                      # the last request that was carried out, and when he had said it
+        self.voice_app = None                                   # one verified app opening, for the very next spoken request
         self.no_head()
         self.news = []                          # answers of his agents that the voice was given and has not said yet
         self.promised = 0.0                     # when the voice was last told that the thinker has a question of his
@@ -1826,8 +1827,10 @@ class Session:
             return
         if earlier and not rest and (began - until < (1.6 if self.voice.kind == "chatgpt" and words.wants_advice(earlier + " " + text) else .8) + words.extra()
                         or (self.owed or words.trails(earlier)) and began - until < within() + 1 and words.goes_on(earlier, text)):
-            text, self.owed = earlier + " " + text, 0.0     # "I think we should ... go back": one sentence, and not a command
+            text, self.owed = words.continued(earlier, text), 0.0     # "I think we should ... go back": one sentence, and not a command
         self.piece = (text, ended)
+        if words.lead_only(text) or words.SHUT_IT.fullmatch(text):
+            return                              # never pass a bare lead or a tentative close ahead of the voice service
         if self.pending or self.active or self.trying or not self.jobs.empty() and not self.head or now - self.owed < 6:       # the job that waits may be the first half of this very sentence
             if self.head and not self.alone:
                 self.head.until = now + within()     # he goes on, so the voice waits as well
@@ -1920,6 +1923,8 @@ class Session:
         """He goes on after a pause that was long enough for his request to be passed on. It stays that one request as long as the brain is at it."""
         with self.lane:
             head = self.going
+            if head and words.SHUT_IT.fullmatch(text) and not self.quoting(began):
+                return False                    # wait for a verified opening, unless these words belong to a message
             if not head or self.pending or began < self.answered or self.terppilot.halted or began - head.ended > within() and not words.corrects(text) or self.far() or not words.goes_on(f"{head.text} {head.added}", text):
                 return False
             if reflex.shaped(reflex.gist(text)) and words.clean(text)[0] not in words.SMALL and not rest_of(f"{head.text} {head.added}"):
@@ -2103,6 +2108,7 @@ class Session:
         if self.ends(text):
             return self.enough(text)
         if words.is_stop(text) or talked and (words.is_enough(text) or words.says_no(text) and not words.offers(self.saying)) and not self.pending:
+            self.voice_app = None
             self.piece, self.recent = ("", 0.0), (self.recent + [("user", text)])[-8:]
             self.no_head()
             return                              # it only had to be quiet
@@ -2127,7 +2133,7 @@ class Session:
         if earlier and began - until < (8 if words.trails(earlier) else 2.5) + words.extra():
             if not words.trails(earlier) and not words.lacks(earlier):
                 self.breaths.append(began - until)
-            text = earlier + " " + text         # he only took a breath
+            text = words.continued(earlier, text)         # he only took a breath
         else:
             self.onset = began
             self.breaths.append(0.0)
@@ -2137,7 +2143,10 @@ class Session:
             epoch = self.epoch
             self.piece = (text, ended)
         self.push(t="heard", text=text, final=False)
-        quick = reflex.shaped(reflex.gist(text)) or words.is_complaint(text)
+        if words.lead_only(text):
+            self.later(8 + words.extra())        # match the continuation window above, without a model request
+            return True
+        quick = reflex.shaped(reflex.gist(text)) or words.is_complaint(text) or words.SHUT_IT.fullmatch(text)
         if epoch != self.epoch or self.piece != (text, ended):
             return True
         if self.head and (quick and not self.head.text or self.head.more(text)):
@@ -2251,6 +2260,8 @@ class Session:
             if epoch != self.epoch or self.state != "live" or self.pending:
                 return head and head.over(None)
             self.piece = ("", 0.0)
+        if words.lead_only(text):
+            return head and head.over(None)     # the opening expired without a request
         text = words.ended(text, " ".join(t for who, t in self.recent[-3:] if who == "user"))
         self.push(t="heard", text=text, final=True)
         self.log("heard", text=text)
@@ -2266,7 +2277,8 @@ class Session:
             if epoch != self.epoch or cut != self.speech_cut or self.state != "live":
                 return head and head.over(None)
             on = self.going
-            if on and not self.terppilot.halted and (not on.begun or (self.onset - on.ended < within() or words.corrects(text)) and words.goes_on(on.text, text)):       # it still belongs to what the brain is at
+            separate = on and words.SHUT_IT.fullmatch(text) and not self.quoting(self.onset)
+            if on and not separate and not self.terppilot.halted and (not on.begun or (self.onset - on.ended < within() or words.corrects(text)) and words.goes_on(on.text, text)):       # it still belongs to what the brain is at
                 if self.breaths and self.onset - on.ended < within():
                     self.breaths[-1] = max(self.breaths[-1], self.onset - on.ended)     # closed too early
                 on.added, on.ended = f"{on.added} {text}".strip(), ended
@@ -2550,7 +2562,7 @@ class Session:
         if time.perf_counter() - self.lined < 8 and self.line.about(text):
             return              # "skip that one", had where the words arrived: a second time it would be the next one
         settles = words.only_answer(text) and (self.pending or time.perf_counter() - self.answered < 8)
-        if not text or settles or words.is_stop(text):
+        if not text or settles or words.is_stop(text) or words.lead_only(text):
             return              # already dealt with where the words themselves arrive
         new, said, last = self.since + self.turn[self.taken:], words.clean(text), self.handed
         more = len(said) > len(last) > 0 and said[:len(last)] == last       # the last request, and then some
@@ -2648,7 +2660,7 @@ class Session:
     def overdue(self):
         """A request only the hands can do, that the voice should have passed on by now and did not. Otherwise nothing."""
         now, text = time.perf_counter(), self.without(self.unsaid())
-        if self.may_go_on() or self.state != "live" or self.pending or self.trying or not text or words.only_answer(text) or not (words.has_order(text) or words.has_change(text)):
+        if self.may_go_on() or self.state != "live" or self.pending or self.trying or not text or words.only_answer(text) or not (words.has_order(text) or words.has_change(text) or words.SHUT_IT.fullmatch(text)):
             return None
         if self.host.doing(text):               # it is on its way already: these words are spent
             self.taken, self.kept = len(self.turn), ""
@@ -2749,6 +2761,8 @@ class Session:
         cut = self.speech_cut
         if self.was_played(text):
             return
+        if words.is_stop(text):
+            self.voice_app = None
         if self.rung(text, began) or self.in_line(text, began):
             return
         if self.ends(text):
@@ -3582,6 +3596,10 @@ class Session:
             if errand and not errand.begin():
                 errand.put(dict(status="stopped", say="Stopped before it began."))
                 continue
+            speech = self.speech_cut
+            previous = getattr(self, "voice_app", None)
+            if goal:
+                self.voice_app = None           # even if this attempt fails, do not fall back to an older opening
             self.terppilot.gone = lambda epoch=epoch, errand=errand: epoch != self.epoch or bool(errand and (errand.late or errand.off))
             ours = None if errand or returning else self.takes(goal, early)          # what of it was done while he was still talking
             sent.BOOK.begin(goal)
@@ -3617,7 +3635,7 @@ class Session:
                             heard = head.text
                         if heard is None:
                             return None
-                        if horizon.status_only(heard, starting=True):
+                        if horizon.status_only(heard, starting=True) or words.SHUT_IT.fullmatch(heard):
                             self.terppilot.halted = self.terppilot.gone()
                             while True:
                                 heard, sure = self.all_said(head, heard, slow)
@@ -3646,6 +3664,7 @@ class Session:
                     if about and not page:          # what was wanted for that window is not done in another one
                         return dict(status="error", say="The window this was for is gone, so I did nothing.")
                     return self.terppilot.run(goal, page, turns, self.desktop, [f"{who}: {t}" for who, t in talk if t], early, **(dict(went=went) if went else {}), **(dict(begun=ours) if ours else {}),
+                                           **(dict(voice_app=previous) if previous and not (errand or returning or ours or early) else {}),
                                            **(dict(returning=returning) if returning else {}),
                                            **(dict(head=lambda known: self.all_said(head, known, slow)) if ahead else {}), **(dict(late=lambda: self.went_on(more)) if more else {}),
                                            **(dict(second=lambda: self.right_words(more)) if more and not self.alone and (head or upto == "whole") else {}))
@@ -3747,6 +3766,11 @@ class Session:
             if not (errand or returning):        # a background change must not keep his microphone open
                 self.moved = time.time()
             self.latest = (goal, more.ended if more else self.asked[0]) if r["status"] in ("done", "unproven", "unverified", "answer") and not stopped and not errand else None
+            self.voice_app = None
+            if not (stopped or errand or returning):
+                def still(epoch=epoch, speech=speech):
+                    return self.state == "live" and epoch == self.epoch and speech == self.speech_cut
+                self.voice_app = opened_app(r, getattr(self.terppilot, "window", None), still)
             self.goals += r.get("calls") != 0           # what needed no model left nothing in the planner's memory. A clean one has to read all its instructions again
             if r["status"] != "turn":
                 self.host.noted(goal, dict(r, steps=went.steps + r["steps"]) if went else r)

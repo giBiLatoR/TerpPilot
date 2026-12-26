@@ -52,6 +52,7 @@ def renewed(calls, sent=0, times=30, goals=0):
     class Over(BaseException): pass
     class Session(Fake):
         begun = None                    # each request arrives whole
+        speech_cut, voice_app = 0, None
         takes = app.Session.takes
 
         def log(self, kind, **fields):

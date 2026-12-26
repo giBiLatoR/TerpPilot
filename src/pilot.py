@@ -1016,6 +1016,25 @@ AGAIN = 30000       # characters of changes and talk after which a brain gets th
 LARGE, PARTS = 8000, 8          # a quick brain is told only the changes of a window with more characters than this, and not more often than this before it gets all of it again
 
 
+def opened_app(result, window, still):
+    """A single successful local open. Never match a title, a browser or a planner's guess."""
+    steps = result.get("steps") or ()
+    if result.get("status") != "done" or result.get("calls") != 0 or len(steps) != 1 or steps[0].get("do") != "open":
+        return None
+    name = steps[0].get("name") or ""
+    app = (getattr(window, "app", "") or "").casefold()
+    at = getattr(window, "at", {})
+    hwnd, pid = at.get("window_id"), at.get("pid")
+    if not (hwnd and pid and app and name) or app in reflex.BROWSERS or app.removesuffix(".exe").replace(" ", "") != name.casefold().replace(" ", ""):
+        return None
+    expires = time.perf_counter() + 10
+
+    def same(page):
+        return (page and page.at.get("window_id") == hwnd and page.at.get("pid") == pid and (getattr(page, "app", "") or "").casefold() == app
+                and time.perf_counter() < expires and not native.popups(hwnd) and owner(hwnd) == pid and native.u.GetForegroundWindow() == hwnd and still())
+    return reflex.Reflex("close", dict(window_id=hwnd, same_opening=same), name)
+
+
 def full(l):
     """Is it time for a clean conversation? At home every 1000 tokens of talk make the next window about 80 ms slower. But a clean one has to read the whole window again, so with a big window that waits until it pays."""
     most = l.brain.long
@@ -2541,7 +2560,7 @@ class TerpPilot:
         """Is the brain done with the answer it was asked for last?"""
         return bool(self.lines) and any(kind != "step" for kind, _ in list(self.lines.queue))
 
-    def run(self, goal, window, turns=5, desktop=None, talk=(), quick=False, second=None, head=None, late=None, went=None, begun=None, returning=None):
+    def run(self, goal, window, turns=5, desktop=None, talk=(), quick=False, second=None, head=None, late=None, went=None, begun=None, returning=None, voice_app=None):
         """Carry out one goal. With a desktop, the brain may also change windows, open apps and answer questions.
         With quick, only what needs no model is done; otherwise nothing happens and nothing is returned. With quick="part" only what begun.KINDS names: this is the first part of
         a longer request, and he is still saying the rest.
@@ -2631,6 +2650,8 @@ class TerpPilot:
 
         def quickly(goal):
             """What needs no model. Gives how it ended, or nothing if there is something left for the brain."""
+            if words.SHUT_IT.fullmatch(goal):
+                return None if quick else self.close_opened(None if "?" in goal else voice_app, desktop, start)
             left = spared(goal)
             done = hurried(left) if not already or words.clean(left) else dict(status="done", say=f"Done: {begun.done[len(already) - 1].name[:60]}.", steps=self.steps, calls=0, repairs=0, first_action_ms=None, total_ms=0, focus_ms=0, quick=True, proof=["seen"])
             if done and odd and done["status"] == "done":
@@ -3978,6 +3999,19 @@ class TerpPilot:
         self.taken = None
         return None
 
+    def close_opened(self, opened, desktop, start):
+        """A settled 'shut it down' can only ask the same app to close normally. Never guess, force quit or power down."""
+        spent = lambda: round(1000 * (time.perf_counter() - start))
+        def end(status, say, **extra):
+            undo.finished(self)
+            return dict(status=status, say=say, steps=self.steps, calls=0, repairs=0, first_action_ms=self.first, total_ms=spent(), focus_ms=0, **extra)
+        if opened and self.window:
+            self.roll.stop()
+            done = self.later(opened, self.window, desktop, end, spent)
+            if done:
+                return done
+        return end("ask", "Which app should I close?")
+
     def later(self, hit, page, desktop, end, spent):
         """The short commands that take more than one press, or are about whole windows. Each one is seen to have worked, or says it did not."""
         kind, value, name = hit
@@ -4096,6 +4130,10 @@ class TerpPilot:
                         raise Stop(f"{row['label']} did not change")
                     text += ", and something else in the window changed with it" * more
             elif kind == "close":
+                if same := value.get("same_opening"):
+                    self.check()
+                    if not same(page):
+                        return None
                 step, pressed, known = dict(do="pc", act="close"), True, (self.past.count, name)
                 pc.frame("close", value["window_id"])
             elif kind == "close tab":
