@@ -48,7 +48,7 @@ GETS = dict(
     checkout="check this order before I buy|what's in my cart|are there any hidden fees",
     formcheck="what's still missing in this form|scroll to the first missing field|show me the next error|why won't it submit",
     webstate="is this site down|why won't this page load|the page is blank",
-    tabkeeper="how many tabs do I have open|close the other tabs|close everything except my mail and this one|close the tabs to the right|open a new tab",
+    tabkeeper="how many tabs do I have open|close the other tabs|close everything except my mail and this one|close the tabs to the right|open a new tab|new tab",
     surf="find refund policy on this page|zoom in|scroll to the refund policy", react="only press the green ones|press the green ones, not the red ones")
 for part, some in GETS.items():
     wrong = [(t, got) for t in some.split("|") for got in [who(t)] if got[0] != part]
@@ -69,7 +69,7 @@ HALF = ("sort by|sort by price and then|only show|only show the|close the|close 
 wrong = [(t, got) for t in HALF.split("|") for got in [who(t)] if got[0] in NEW]
 check("never on half a sentence, nor on two in one", not wrong, wrong)
 # He may only be taking a breath. What such a step would change is not done before his usual pause
-GOES_ON = "open the cheapest one under twenty|open the best rated one under 100|compare the first two|clear all filters|remove the filter|only the blue ones|sort by price|go to page two|close the other tabs|close the YouTube tabs|search this site for red shoes|open the first three results|open a new tab"
+GOES_ON = "open the cheapest one under twenty|open the best rated one under 100|compare the first two|clear all filters|remove the filter|only the blue ones|sort by price|go to page two|close the other tabs|close the YouTube tabs|search this site for red shoes|open the first three results|open a new tab|new tab|new tab in Chrome"
 wrong = [(t, step) for t in GOES_ON.split("|") for _, step in [who(t)] if not (step and step.get("more"))]
 check("the rest of the sentence is waited for", not wrong, wrong)
 

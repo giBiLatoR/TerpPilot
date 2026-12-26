@@ -1271,9 +1271,21 @@ def local_files(text):
 _KEPT = (r"(?:files?|folders?|documents?|docs?|pdfs?|spreadsheets?|sheets?|downloads|desktop|computer|pc|laptop|(?:hard |usb |external )?(?:drives?|disks?)|e ?mails?|mails?|inbox|messages?|texts|dms?|chats?|conversations?|"
          r"notes?|photos?|pictures?|screenshots?|recordings?|calendar|contacts|history|bookmarks|tabs?|code|repo|repository|project|page|clipboard|"
          r"statements?|tax returns?|medical records?|blood tests?|diary|passports?|passwords?|(?:credit|debit) cards?|insurance details|account numbers?|routing numbers?|social security numbers?)")
+
+
+def _scope(places):
+    # A folder or vault name can span several words. Never cross the "for" in "search Google for ...".
+    named = r"(?:(?!(?:for|in|on|across) )\w+ )*(?:folders?|vaults?)"
+    place = rf"(?:(?:(?:all|of|my|the|our|this) )*{places}|{named})"
+    return re.compile(rf"search (?:(?:through|across|in|on) )?{place} for .+|(?:search|look) for .+ (?:in|on|across) {place}|"
+                      r"(?:search|look) for (?:my|our) (?:obsidian|markdown) note\b.*")
+
+
+# A folder or vault is a location even without "my". Other words can be topics, like "great moments in history".
+_STORE = r"(?:local files?|obsidian|(?:obsidian|markdown) notes?)"
+STORE_SCOPE = _scope(_STORE)
+PRIVATE_SCOPE = _scope(rf"(?:{_KEPT}|{_STORE})")
 # More places to look in, but "the man in the window" and "food on the table" are none
-_LOCAL_PLACE = rf"(?:(?:all|of|my|the|our|this) )*{_KEPT}"
-PRIVATE_SCOPE = re.compile(rf"search (?:(?:through|across|in|on) )?{_LOCAL_PLACE} for .+|(?:search|look) for .+ (?:in|on|across) {_LOCAL_PLACE}")
 _SPOT = rf"(?:(?!the (?:windows?|table|net)\b){_MINE} (?:\w+ )?(?:{_KEPT}|web|internet|net|site|website|phone|channel|server|notepad|windows?|app|list|table|settings))"
 # What is his, or here on this PC, and any other place that is not the box in front. In the search box of the site he happens to be on, his words would only be shown to strangers
 PRIVATE = re.compile(rf"(?:(?:all|through|across|in|inside|on|of) )*(?:{_SPOT}|files|documents|downloads|messages|e ?mails?|mails?) for .+|.+ (?:in|on|inside|from|under|through|across) (?:(?:all|of) )*(?:{_SPOT}|documents|downloads)|"
@@ -1331,7 +1343,7 @@ def hunt(text, page, look, tabs, recent, desktop):
         return None                                 # "busca vuelos en internet": the web, or part of the title. The page in front is no safe guess
     if not site and tongue.code != "en" and (web := re.fullmatch(r"(?:en|por|em|na|no|sur|dans|su|in) (?:la |le |l'|el )?(?:internet|web|red|rede|rete) (.+)", what)):
         site, what = "google", web[1]               # "busca en internet un fontanero"
-    if not site and (PRIVATE.fullmatch(what) or tongue.code != "en" and THEIRS.search(what) or said.startswith("look for my ")):
+    if not site and (STORE_SCOPE.fullmatch(said) or PRIVATE.fullmatch(what) or tongue.code != "en" and THEIRS.search(what) or said.startswith("look for my ")):
         return None                                 # that is for who can look there: "search my files for the lease", "search Discord for the address"
     if not exact and (not site and ELSE_SITE.fullmatch(what) and not re.match(rf"(?:search|look) for (?:{NAMES}) for ", said) or (not site or m[8]) and ADDRESSED.search(text)):
         return None

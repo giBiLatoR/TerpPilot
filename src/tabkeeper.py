@@ -24,7 +24,7 @@ from pilot import Unsure
 undo.QUIET["tabs"] = None                   # what can go back is noted here, tab by tab
 
 # ---- his words ----------------------------------------------------------------
-NEW = re.compile(r"(?:(?:can|could|would) you )?(?:please,? )?open (?:up )?(?:a )?(?:new|fresh|blank) "
+NEW = re.compile(r"(?:(?:(?:can|could|would) you )?(?:please,? )?open (?:up )?(?:a )?(?:new|fresh|blank)|new) "
                  r"(?:(?:google )?chrome tab|tab(?: in (?:google )?chrome)?)(?:,? please)?[.!?]*")
 
 

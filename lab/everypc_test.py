@@ -677,6 +677,10 @@ def local_filenames():
         assert "off the web" in ask('Search all of my files for "Budget" on YouTube')
         assert "off the web" in ask('Search for "Budget" on my computer on Google')
         assert "off the web" in ask('Search through my downloads for "Budget" on Google')
+        with patch.object(files, "filenames", unavailable):
+            for request in ('Search my Documents folder for "Budget" on Google', 'Search for "Budget" in my Downloads folder on YouTube',
+                            'Search my Obsidian vault for "Budget" on Google', 'Search my local files for "Budget" on Google'):
+                assert "off the web" in ask(request)
         assert "Budget 42.xlsx" in ask('Search for "Budget 42.xlsx" on my computer')
         assert "No matching filename" in ask('Search my computer for "Budget on Google"')
         assert not system.reflex.local_files('"Search my computer for Budget"')

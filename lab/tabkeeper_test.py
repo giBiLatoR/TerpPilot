@@ -17,7 +17,8 @@ def check(what, ok, more=""):
 
 
 CHROME = Fake(tap=1, app="chrome.exe", at=dict(window_id=1))
-OPEN = ("Open a new tab", "Open a fresh Chrome tab", "Open a new tab in Chrome")
+OPEN = ("Open a new tab", "New tab")
+IN_CHROME = ("Open a fresh Chrome tab", "Open a new tab in Chrome", "New tab in Chrome")
 C = lambda which, **more: dict(do="tabs", act="close", which=which, **more)
 SAID = {
     "How many tabs do I have open?": dict(act="count"), "how many tabs are open right now": dict(act="count"), "Count my tabs please": dict(act="count"), "How many YouTube tabs do I have open?": dict(act="count", which=["youtube"]),
@@ -35,6 +36,7 @@ ALONE = ("close this tab", "close the tab", "close the YouTube tab", "close the 
          "close all the other tabs and tell me the news", "close the YouTube tabs then go to Reddit", "how many tabs can Chrome handle", "how many tabs", "how many tabs is too many", "how many guitar tabs are on this site", "how many tabs are there on this page", "close the other tabs on this page", "how many tabs are", "close everything except this one and Discord and", "what tabs should I close", "what is a tab", "what tabs", "which tab is playing music", "go to the tab with the invoice",
          "open the new tab", "open the YouTube tab", "open the first tab", "next tab", "switch tabs", "move this tab to the other window", "pin this tab", "mute the other tabs", "bookmark all tabs", "don't close the other tabs", "should I close the other tabs", "I closed the other tabs", "why are so many tabs open", "press tab", "press control shift tab",
          "open a new tab and search for cats", "don't open a new tab", "never open a fresh Chrome tab", "open two new tabs", "open a new tab in Chrome and close this one", "open a new tab.txt", "open the file new tab", "search for open a new tab", 'open "a new tab"', '"Open a new tab in Chrome"', "open a new tab on this page",
+         "new tab and search for cats", "new tab.txt", "type new tab", '"New tab"', "new tab in Chrome and close this one",
          "close the settings and the tab bar", "close the table", "close the tablet app", "open the last tab", "show me my tabs", "save my tabs", "reload all tabs", "close the new tabs", "group my tabs", "open all the tabs in a new window", "undo that", "bring back the page", "restore the window", "close the tabs in the sidebar on Figma", "how do I close duplicate tabs", "close the Reddit and not the YouTube tabs", "close the Reddit tabs and not the YouTube tabs", "close not the YouTube tabs", "close Reddit and leave the YouTube tabs", "please don't close the YouTube tabs", "never close the YouTube tabs", "sort my tabs", "compare these two tabs", "close the other tabs in all windows", "open that again")
 
 
@@ -224,22 +226,24 @@ def fresh():
             try: return K.serve(step, current), keys
             except (tk.Trouble, tk.Unsure, pilot.Halt) as e: return type(e), keys
 
-    for said in OPEN:
+    for said in OPEN + IN_CHROME:
         got = try_it(said)
         check(said, got == ("Opened a new tab.", [(7, "ctrl+t")]), got)
-    for said in OPEN[1:]:
+    for said in IN_CHROME:
         got = try_it(said, "msedge.exe")
         check("Chrome even with Edge in front: " + said, got == ("Opened a new tab.", [(7, "ctrl+t")]), got)
-    got = try_it(OPEN[0], "msedge.exe")
-    check("the current browser when none named", got == ("Opened a new tab.", [(9, "ctrl+t")]), got)
-    for fault in ("ambiguous", "absent", "private", "no strip", "reused", "changed", "other app", "stop", "late", "background"):
-        got = try_it(OPEN[2], "notepad.exe", fault)
-        check(f"Chrome from another app: {fault}", got == (pilot.Halt if fault == "stop" else tk.Trouble, [(7, "ctrl+t")] if fault in ("late", "background") else []), got)
-    for whole in ("Open a new tab and search for cats", '"Open a new tab"', "Never open a new tab", "How many tabs are open?"):
+    for said in OPEN:
+        got = try_it(said, "msedge.exe")
+        check("the current browser when none named: " + said, got == ("Opened a new tab.", [(9, "ctrl+t")]), got)
+    for said in IN_CHROME:
+        for fault in ("ambiguous", "absent", "private", "no strip", "reused", "changed", "other app", "stop", "late", "background"):
+            got = try_it(said, "notepad.exe", fault)
+            check(f"{said} from another app: {fault}", got == (pilot.Halt if fault == "stop" else tk.Trouble, [(7, "ctrl+t")] if fault in ("late", "background") else []), got)
+    for whole in ("Open a new tab and search for cats", '"Open a new tab"', "Never open a new tab", "How many tabs are open?", "New tab and search for cats", '"New tab"'):
         for target in ("", None):
             got = try_it(OPEN[0], whole=whole, browser=target)
             check(f"the whole request counts even with browser={target!r}: {whole}", got == (tk.Unsure, []), got)
-    for asked, target in ((OPEN[2], ""), (OPEN[0], "chrome.exe")):
+    for asked, target in (("Open a new tab in Chrome", ""), ("New tab in Chrome", ""), ("New tab", "chrome.exe"), (OPEN[0], "chrome.exe")):
         got = try_it(OPEN[0], "msedge.exe", whole=asked, browser=target)
         check("the planner cannot change the browser he asked for", got == (tk.Unsure, []), got)
 
@@ -333,7 +337,7 @@ def pages_too():
         r = go("close the tabs to the right", g); right = len(names()); check("to the right", right < n and asked, names())
         r = go("close the other tabs", g); check("the others", len(names()) == 1 and names()[0].startswith("Invoice"), names())
         r = go("undo that", g); check("undo that", len(names()) == right, names())
-        for said in OPEN if lab.APP.casefold() == "chrome.exe" else OPEN[:1]:
+        for said in OPEN + IN_CHROME if lab.APP.casefold() == "chrome.exe" else OPEN:
             before = {t["id"] for t in g.glance().tabs}
             r = go(said, g)
             now = g.glance().tabs
