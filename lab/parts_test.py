@@ -320,6 +320,7 @@ def short_ones(Steps):
     for name, wrote, want in [
         ("mixed with JSON", 'click 3\n{"do":"set","id":8,"value":"Ada"}\ndone shows "Ada" "ok"', [a, b, c]), ("in a code block, with words", 'Sure.\n```\nclick 3\nset 8 "Ada"\ndone shows "Ada" say "ok"\n```\nThat is all.', [a, b, c]),
         ("written a little differently", 'click [3]\nset 8 = Ada\ndone [{"shows":"Ada"}] "ok"', [a, b, c]), ("a line break inside the quotes", 'set 8 "one\ntwo"\nclick 3', [dict(do="set", id=8, value="one\ntwo"), a]),
+        ("a click in a text", 'type "one\nclick 3\ntwo"\nclick 3', [dict(do="type", text="one\nclick 3\ntwo"), a]),
         ("a comma too many behind the last check", 'click 3\nset 8 "Ada"\ndone shows "Ada",\n', [a, b, dict(do="done", expect=[dict(shows="Ada")])]),
         ("words that only look like a step", "Click the button, then look around.\nDone with that.\nclick 3", [a])]:
         for size in (1, 7, 1000):

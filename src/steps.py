@@ -14,7 +14,7 @@ FORMS = "click|set|add|menu|key|point|scroll|type|look|done|ask|fail|answer|thin
 KEY = re.compile(r"(?i)(?:(?:ctrl|control|alt|shift|win|cmd)\+)*(?:enter|return|tab|esc|escape|space|backspace|delete|del|home|end|insert|page_?up|page_?down|up|down|left|right|f\d{1,2}|\S)")
 LINE = re.compile(rf"^[ \t`>*-]*({FORMS})\b(?!\s*[:,.'’]?\s*$|['’-])(?=\s)|^[ \t`>*-]*(look|done)[ \t`.]*$", re.M)
 OBJECT = re.compile(r"""[ \t`>*-]*\{\s*(["']?)(?:do|action)\1\s*:""")          # a step as JSON begins here
-UNQUOTED = re.compile(r'(?:[^"\n]++|"(?:[^"\\]|\\.)*+")*+', re.S)              # up to the end of the line, not counting line breaks inside quotes
+UNQUOTED = re.compile(r'(?:[^"\n]++|"(?:[^"\\]|\\.)*+")*', re.S)              # up to the end of the line, not counting line breaks inside quotes
 TOKEN = re.compile(r""""(?:[^"\\]|\\.)*+"?|'(?:[^'\\\n]|\\.)*+'(?=\s*[\]},:])|[\[\]{}]|\n\s*""", re.S)
 
 
