@@ -90,6 +90,12 @@ def list_():
     box.mark, box.stamp, box.read_at, real = (NOW - 86400, NOW), None, -99.0, box.read; box.read = lambda since: (box.forget(), real(since))[1]; check("forgotten in the middle of a look: no error", isinstance(box.news("Mum", NOW - 60), list)); box.read = real
     check("off: the settings file is broken or empty", [((h.data / "settings.json").write_text(t, "utf-8"), box.on())[1] for t in ("", "[]", "{", '{"inbox": 1}', '{"inbox": "yes"}')] == [False] * 5); h.choose(inbox=True)
     h.terppilot.guest = 1; check("another program gets nothing", said(box, "what did I miss").startswith("trouble") and box.around() == ""); h.terppilot.guest = None
+    pending = inbox.Inbox(Host(), Board(ROWS)); before = pending.board.read; pending.board.read = lambda *a: (before(*a), pending.host.choose(inbox=True, skip="WhatsApp"))[0]
+    said(pending, "who wrote about the lamp?", step=dict(do="inbox", ask="who wrote"))
+    check("list changed while Windows looked: nothing from that app goes to the model", "bring the lamp" not in str(pending.host.sent))
+    waiting = inbox.Inbox(Host(), Board(ROWS)); waiting.host.brain = lambda kind: Fake(ask=lambda text: waiting.host.choose(inbox=True, skip="WhatsApp") or dict(final="The lamp"))
+    said(waiting, "who wrote about the lamp?", step=dict(do="inbox", ask="who wrote"))
+    check("list changed while the model answered: the answer stays unread", not waiting.host.said_ and not waiting.last[2])
     slow = inbox.Inbox(Host(), Board(ROWS)); read = slow.board.read; slow.board.read = lambda *a: (read(*a), slow.stop())[0]
     said(slow, "what did I miss"); said(slow, "who wrote about the lamp?", step=dict(do="inbox", ask="who wrote"))
     check("stopped while Windows looked: nothing read out, counted as read or sent to the model", not slow.host.said_ and not slow.asked_at and not slow.last[2] and not slow.host.sent)

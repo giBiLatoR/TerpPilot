@@ -218,7 +218,9 @@ class Inbox:
         return self.shut(chosen)
 
     def read(self, since):
-        return self.board.read(since, self.excluded())
+        found, nameless = self.board.read(since, self.excluded())
+        shut = self.excluded()                  # Windows can take seconds, and he can change the list meanwhile
+        return [e for e in found if not shut(e["app"], e["who"])], nameless
 
     # ---- what he can say ---------------------------------------------------
     def quick(self, text, window):
@@ -259,6 +261,10 @@ class Inbox:
 
     def tell(self, text, found, turn=None, asked_at=None):
         chosen = self.chosen()
+        if found:
+            shut = self.shut(chosen)
+            if chosen.get("inbox") is not True or any(shut(e["app"], e["who"]) for e in found):
+                raise Trouble("the notification settings changed while I was waiting for the answer")
         if turn is not None and self.turn != turn:
             raise Trouble("stopped")
         if asked_at is not None:
