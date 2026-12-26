@@ -174,6 +174,19 @@ def flat(s):
     return " ".join(re.sub(r"[\u2018\u2019]", "'", re.sub(r"[\u201c\u201d]", '"', str(s))).split()).casefold()
 
 
+class _Receipt(threading.Event):
+    """One add, on one monitor. The page counts parts accepted for drawing."""
+    seq = screen = total = 0
+    accepted = False
+
+    def confirm(self, reply):
+        if (not self.is_set() and self.total > 0
+                and type(reply.get("screen")) is int and reply["screen"] == self.screen
+                and type(reply.get("n")) is int and reply["n"] == self.total):
+            self.accepted = True
+            self.set()
+
+
 class Draw:
     DO = {"draw"}
     PAGE = ("draw ready", "draw done", "draw empty", "draw bar", "draw clear", "shell up")            # what ui/overlay.html tells, the bar, and the shell when the monitors changed: host.clicked(d) passes it to clicked()
@@ -214,13 +227,15 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
 
     # ---- orders -----------------------------------------------------------
     def serve(self, step, window):
+        if words.post_drawing(getattr(self.host, "goal", "") or ""):
+            # The planner may offer its own shapes or topic. Only the post the
+            # user asked about goes to the chart, and only this step to history.
+            step.clear()
+            step.update(do="draw", diagram="this post", about="post")
         if step.get("clear"):
             return self.clear()
         if step.get("undo") or step.get("erase"):
             return self.erase(step.get("erase"))
-        if (step.get("diagram") or step.get("explain") or step.get("topic") or step.get("picture")) and words.post_drawing(getattr(self.host, "goal", "") or ""):
-            # The planner may have said "explain" without "about", or passed only "this tweet".
-            step = dict(do="draw", diagram="this post", about="post")
         if step.get("explain") or step.get("topic"):
             return self.explain(str(step.get("explain") or step["topic"]), str(step.get("about") or "") in ("screen", "window", "page"), window, step.get("title"), step)
         if step.get("diagram") or step.get("change"):
@@ -306,6 +321,16 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
         isolated = bool(post or change and self.script.get("isolated"))
         self.host.shown = time.time() + 14
         draft = self.sheet = ready or Draft(self.host, what, change, self.script["script"] if change else "", post=post, isolated=isolated)
+        if post:
+            # Don't show a rejected draft or erase the previous drawing.
+            self.wait(draft.over, draft)
+            if not draft.over.is_set():
+                draft.stop()
+                raise pc.Trouble("I ran out of time drawing that post.")
+            if not draft.picture:
+                if draft.why == "the diagram labels didn't match the post":
+                    raise pc.Trouble("I couldn't match a diagram to that post. Select the part you want explained and try again.")
+                raise pc.Trouble("I couldn't draw that post. Try selecting a shorter passage.")
         at = self.place(step, window, self.script["batch"] if change else None)
         s, W, H = at["scale"], at["w"], at["h"]
         bh = min(H - 130 * s, .86 * H)
@@ -321,20 +346,21 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
 
         def onto(groups, final=False):
             """On the board, but never after a stop: that is looked at and drawn in one go."""
-            receipt = threading.Event() if final else None
+            receipt = _Receipt() if final else None
             with self.lock:
                 self.going(draft)
                 ids = self.put(groups, at, batch=batch, receipt=receipt)
-                seq = self.seq
             if receipt:                         # a board or a title alone is not a diagram
                 try:
                     self.wait(receipt, draft, seconds=2)
-                    if not receipt.is_set():
-                        with self.lock:
+                    with self.lock:
+                        self.going(draft)
+                        if not receipt.accepted:
                             self.drop([m for m in self.made if m["batch"] == batch])
-                        raise pc.Trouble("the drawing window did not answer")
+                            raise pc.Trouble("the drawing window did not answer for the whole diagram")
                 finally:
-                    self.acks.pop(seq, None)
+                    with self.lock:
+                        self.acks.pop(receipt.seq, None)
             return ids
         plate = lambda: onto([dict(id="board", k="board", under=True, parts=[pen.plate(x, y, bw, bh)])])
         self.wait(draft.titled if not change else draft.over, draft, plate if not change else None)
@@ -398,9 +424,12 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
             headline(extra["title"] or extra["sub"], extra["sub"] if extra["title"] else "")
         body, place, long = lay(draft.picture, 1.75, 0 if there or not change else 350, final=True)
         rest, long = sheet.groups([e for e in body if e["stage"] >= 90], *place, first=max(long, 280 if there else 0))
-        onto(rest)
+        if rest:                              # late arrows and the key count too
+            onto(rest, final=True)
         self.trim(batch, pad)
-        self.script = dict(script=draft.text, title=extra["title"] or what, batch=batch, isolated=isolated)
+        with self.lock:
+            self.going(draft)
+            self.script = dict(script=draft.text, title=extra["title"] or what, batch=batch, isolated=isolated)
         self.wait(None, draft, seconds=long / 1000 + .3)
         self.host.shown = time.time() + 3
         self.host.log("diagram", topic=(what or change)[:80], pieces=len(there) + len(rest), where="screen")
@@ -510,7 +539,7 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
 
     def put(self, groups, at, still=False, wait=False, gap=110, start=0, batch=None, here=False, receipt=None, **more):
         """Send placed shapes to the page of that monitor, and remember them. here: their places are right as they are, also when the drawing has gone to another screen."""
-        sent = []
+        items = []
         with self.lock:
             self.screens()
             for src, first, last, by, to in self.bends if not here else ():         # what this belongs to has gone to another screen meanwhile
@@ -523,25 +552,38 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
                 item = dict(id=g.get("same") or f"{self.n}", name=g["id"], k=g.get("k"), screen=at["id"], batch=batch or self.batch, glue=g.get("glue"), raw=g.get("raw"), dx=g.get("dx", 0), dy=g.get("dy", 0), show=g.get("show", True), parts=g["parts"],
                             words=" ".join(p["v"] for p in g["parts"] if p["k"] == "text"), under=bool(g.get("under")), bare=bool(g.get("bare")), **more)
                 self.made = [m for m in self.made if m["id"] != item["id"]] + [item]
-                sent.append(dict(self.wire(item), at=g.get("at", start + gap * n)))
+                items.append((item, g.get("at", start + gap * n)))
             self.tell()
-            if wait or receipt:
-                self.acks[seq] = receipt or threading.Event()
             self.drawn_at = time.time()
         try:
             self.host.shell("show-overlay", screen=at["id"])        # the page tells when it is empty again, and the window goes away
-            self.host.push(t="draw", op="add", screen=at["id"], seq=seq, still=still, glide=any(g.get("same") for g in groups), groups=sent)
-            if wait and not self.acks[seq].wait(2):
+            with self.lock:
+                # A shell callback can renumber or resize the monitor, or clear the drawing.
+                # Send the current parts and register their receipt together, then wait outside the lock.
+                screen = items[0][0]["screen"] if items else at["id"]
+                live = {id(m) for m in self.made if m["screen"] == screen}
+                if any(id(m) not in live for m, _ in items):
+                    raise Stop("the drawing was cleared or replaced")
+                sent = [dict(self.wire(m), at=when) for m, when in items]
+                if wait or receipt:
+                    receipt = receipt or _Receipt()
+                    receipt.seq, receipt.screen = seq, screen
+                    receipt.total = sum(len(g["parts"]) for g in sent)
+                    self.acks[seq] = receipt
+                self.host.push(t="draw", op="add", screen=screen, seq=seq, still=still, glide=any(g.get("same") for g in groups), groups=sent)
+            if wait:
+                receipt.wait(2)
                 with self.lock:
-                    ids = {s["id"] for s in sent}
-                    self.made = [m for m in self.made if m["id"] not in ids]
-                self.tell()
-                raise pc.Trouble("the drawing window did not answer")
+                    if not receipt.accepted:
+                        raise pc.Trouble("the drawing window did not answer for every part")
+                    self.acks.pop(seq, None)
         except Exception:
-            self.acks.pop(seq, None)
+            with self.lock:
+                self.acks.pop(seq, None)
+                if wait:
+                    mine = {id(m) for m, _ in items}
+                    self.drop([m for m in self.made if id(m) in mine])
             raise
-        if wait:
-            self.acks.pop(seq, None)
         return [s["id"] for s in sent]
 
     @staticmethod
@@ -562,8 +604,10 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
             return self.clear()
         if d["t"] == "draw bar":                                # it was opened again
             return self.tell(True)
-        if d["t"] == "draw done" and d.get("n") and (receipt := self.acks.get(d.get("seq"))):
-            receipt.set()
+        if d["t"] == "draw done":
+            with self.lock:
+                if type(d.get("seq")) is int and (receipt := self.acks.get(d["seq"])):
+                    receipt.confirm(d)
         elif d["t"] == "shell up":
             self.here()
         elif d["t"] == "draw ready":                            # it was opened again: it gets back what belongs on it
@@ -621,6 +665,10 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
                 x.stop()
         with self.lock:
             self.made = []
+            for receipt in self.acks.values():
+                receipt.accepted = False
+                receipt.set()
+            self.acks.clear()
         self.bends, self.went = [], None
         for s in self.screens():
             self.host.push(t="draw", op="gone", screen=s["id"], ids="*")
@@ -1075,6 +1123,8 @@ More: big text, arrows and shapes anywhere, charts, math, colours, change the di
         if (m := self.CARRY.fullmatch(text)) and any(not x["glue"] for x in self.made):
             return dict(do="draw", to=monitors.word(m[1]))
         if words.post_drawing(text):
+            if (goal := getattr(self.host, "goal", "")) and not words.post_drawing(goal):
+                return None                     # this could be one quoted or dictated part of another request
             return dict(do="draw", diagram="this post", about="post")
         if what := asked(text, window):
             return dict(do="draw", diagram=what)

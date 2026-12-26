@@ -743,7 +743,9 @@ DRAWING = re.compile(r"(?<!do you )(?<!did you )(?<!\bi )(?<!the )(?<!a )(?<!\bm
 
 _POST = r"(?:this|that|the) (?:open |selected |highlighted )?(?:tweet|(?:x |twitter )?post)"
 _PICTURE = r"(?:a )?(?:simple |quick )?(?:diagram|drawing|picture|sketch|flow ?chart)"
-POST_DRAWING = re.compile(rf"(?:(?:please|can you|could you|would you) )*(?:(?:draw|sketch|make|show|create)(?: me)? {_PICTURE} (?:explaining|to explain|that explains|of|for|about) {_POST}|"
+_EXPLAINS = r"(?:explaining|to explain|that explains)"
+POST_DRAWING = re.compile(rf"(?:(?:please|can you|could you|would you|will you) )*(?:(?:draw|sketch)(?: me)? something (?:simple |quick )?{_EXPLAINS} {_POST}(?: to me)?|"
+                          rf"(?:draw|sketch|make|show|create)(?: me)? {_PICTURE} (?:{_EXPLAINS}|of|for|about) {_POST}|"
                           rf"explain {_POST}(?: to me)? (?:with|using|in) {_PICTURE})(?: for me| please)?")
 
 
