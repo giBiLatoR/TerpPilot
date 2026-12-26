@@ -247,15 +247,23 @@ class Inbox:
             raise Trouble("his notifications are not for other programs")
         self.host.private()                     # other people's words: nothing for a log
         self.outcome, self.turn = "", self.turn + 1
+        turn = self.turn
         act = step.get("act") if isinstance(step, Sure) else "ask"        # what a model wrote is only ever a question
         if act == "leave":
             return self.leave(step["name"])
         if not self.on():
             return OFF
-        self.tell(*dict(missed=self.missed, read=self.again, ask=self.ask).get(act, self.of)(step))
+        now = time.time() if act == "missed" else None
+        result = self.ask(step, turn) if act == "ask" else dict(missed=self.missed, read=self.again).get(act, self.of)(step)
+        self.tell(*result, turn, now)
 
-    def tell(self, text, found):
-        self.last = time.time(), text, found, self.chosen().get("skip")
+    def tell(self, text, found, turn=None, asked_at=None):
+        chosen = self.chosen()
+        if turn is not None and self.turn != turn:
+            raise Trouble("stopped")
+        if asked_at is not None:
+            self.asked_at = asked_at
+        self.last = time.time(), text, found, chosen.get("skip")
         aloud = self.host.live and not self.host.s.mode
         self.outcome = "Read out your notifications." if aloud else text         # in writing, or in the quiet, he reads it
         self.host.quote(text, secret=True)
@@ -272,7 +280,6 @@ class Inbox:
         else:
             since, when = now - BACK, "in the last eight hours"
         new, nameless = self.read(since)
-        self.asked_at = now
         return summary(new, nameless, when), new
 
     def again(self, _):
@@ -294,15 +301,17 @@ class Inbox:
             return f"Nothing from {who.title()} among your notifications of the last day.", []
         return (f"The last 3 of {len(hits)}. " if len(hits) > 3 else "") + " ".join(f"At {clock(e['at'])}, {line(e, 300)}" for e in hits[-3:]), hits
 
-    def ask(self, step):
+    def ask(self, step, turn):
         """Anything else about them. The model that reads them can only answer."""
-        goal, turn = str(getattr(self.host.terppilot, "goal", "") or self.host.said), self.turn
+        goal = str(getattr(self.host.terppilot, "goal", "") or self.host.said)
         if tongue.code == "en" and not MEANT.search(self.host.said) and time.time() - self.last[0] > 300:
             raise Trouble("he did not ask about his notifications, so they stay unread")
         found, _ = self.read(time.time() - DAY)
         if not found:
             return "There are no notifications from the last day.", []
         rows = "\n".join(json.dumps([time.strftime("%a %H:%M", time.localtime(e["at"])), e["app"], short(e["who"], 100), short(e["text"], 260)], ensure_ascii=False) for e in found[-60:])
+        if self.turn != turn:                # Windows may have taken seconds to answer
+            raise Trouble("stopped")
         self.asking = True
         try:
             out = self.host.brain("fast").ask(
@@ -315,8 +324,6 @@ class Inbox:
             raise
         finally:
             self.asking = False
-        if self.turn != turn:
-            raise Trouble("stopped")
         return tidy(re.sub(r"\*\*|`", "", out)), found
 
     def leave(self, name):
