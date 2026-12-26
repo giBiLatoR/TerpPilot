@@ -342,9 +342,9 @@ class Shut(pc.Trouble):
 
 class Written:
     """One message that a model writes for him: what it comes from and where it goes, from his words until it is sent."""
-    def __init__(self):
+    def __init__(self, since):
+        self.since, self.change = since, ""     # the last look at the apps before his words; what he wants changed
         self.of, self.convs, self.homes, self.apps, self.jobs = {}, {}, [], set(), set()      # the chats that it comes from, those that it goes to by his names for them, projects of T3 Code, apps and agents, new threads as (project, model)
-        self.shut = False                       # something of that was seen to be private. It stays so, also if that is over a moment later
 
     def chats(self):
         """Every chat of it. One that it goes to may be found only when its app is open again."""
@@ -395,6 +395,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         self.writing = set()                    # briefings that are being written or asked about
         self.showing = threading.Lock()         # held while one of the messages that were worked out for him is on the screen
         self.composing, self.draft = set(), None        # which messages are being worked out for him or shown to him; the last one that he has seen, as long as it is not sent
+        self.looks, self.hidden = 0, {}         # how often the apps were looked at meanwhile, and at which look something was private last
         self.kept, self.partly = [], None       # messages for chats that are closed; what a send that worked only in part has delivered
         self.file = file or (None if hub else Path(host.data) / "agents_open.json")      # what is not finished outlives this program
         self.was = self.left()                  # what the last run left open. Read now: later the file also holds what he asked since the start, and that would be waited for twice
@@ -470,11 +471,8 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             if pending is not None:
                 pending.clear()
             return [dict(app=n, ok=False, why="the private list changed", rows=[]) for n in asked]
-        d = self.draft
-        for m in {*self.composing, *([d["mine"]] if d else [])}:
-            self.spoiled(m, [r for a in got if a["ok"] for r in a["rows"]])
-        if d and d["mine"].shut:
-            self.sent_off(d)
+        if self.composing or self.draft:
+            self.note_private(got, t3)
         for a in got:
             if not a["ok"] or self.private(a["app"]):
                 a.update(ok=False, rows=[])
@@ -485,6 +483,19 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         if not only and pending is None:
             self.known, self.fresh, self._listed_under = got, time.time(), rules
         return got
+
+    def note_private(self, got, t3):
+        """While a message is written for him: which apps are private, and what is in all that they have just given. See spoiled()."""
+        now = {("app", n) for n in APPS if self.private(n)} | {(r["app"], r["id"]) for a in got if a["ok"] for r in a["rows"] if self.digest_private(r)}
+        if any(a["app"] == "t3" and a["ok"] for a in got):
+            try:
+                t3 = t3 or self.hub["t3"]
+                now |= {("project", p["id"]) for p in t3.projects() if self.private("t3", p["title"])} | {("agent", p) for p, by in t3.usual().items() if self.private(by)}
+            except Exception as e:              # a look goes on without it; right before anything goes out all of it is asked again
+                self.host.log("note", text=f"agents.note_private: {e!r}"[:200])
+        with self.lock:
+            self.looks += 1
+            self.hidden.update(dict.fromkeys(now, self.looks))
 
     @staticmethod
     def digest_target(text):
@@ -1017,9 +1028,9 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
     def compose(self, step, window=None):
         """"Write Codex a proper prompt for ...": a model makes a whole message of his few words, with what is known about the work. He sees all of it before it goes out, and can have it changed."""
-        mine, writer = Written(), None
+        writer = None
         with self.lock:                         # from here on "stop" ends this one
-            self.composing.add(mine)
+            self.composing.add(mine := Written(self.looks))
         try:
             told, writer = self.composer(step, window, mine)
             if writer:
@@ -1073,18 +1084,21 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         with self.lock:
             if mine not in self.composing:
                 return "Stopped", None
-            if key in self.writing or old and not change and {old["mine"], old.get("again")} & self.composing:         # said twice: one message, one question
+            busy = {old["mine"], old["again"]} & self.composing if old else set()        # its card, and the one that takes its place already
+            if key in self.writing or busy and not change:          # said twice, also under another name of that chat: one message, one question
                 return "I am at that message already", None
-            if old and self.draft is not old:       # it went out while this one was looked up, or something in it was private for a moment
+            if old and (old["out"] or self.drafted(1800) is not old):       # it went out while this one was looked up, or something in it was private for a moment
                 raise pc.Trouble("I have no message here any more")
+            if old and old["again"] in busy and old["again"].change:        # "shorter", and a moment later "and leave the tests alone": both
+                change = f"{old['again'].change}\n{change}"
             self.writing.add(key)
-            self.composing.discard(old and old["mine"])          # a yes on the card that this one takes the place of sends nothing any more
-            if old and not change:
-                old["again"] = mine             # said once more, under another name of that chat: still one message
+            self.composing -= busy              # a yes on the card that this one takes the place of sends nothing any more
+            if old:
+                old["again"], mine.change = mine, change
 
         def still():
             """Each of these can take a while: a model that starts, a card that waits for him. By then he may have let go of it, or have made something private that it comes from or goes to."""
-            if mine in self.composing and (not self.unchanged(mine) or mine.shut):
+            if mine in self.composing and not self.unchanged(mine):
                 raise pc.Trouble("I could not verify that chat again, so nothing was sent")
             if mine not in self.composing:
                 raise pc.Declined("he let go of it")
@@ -1095,12 +1109,15 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             def out():
                 """The same after his yes, right before it goes out."""
                 still()
-                draft["out"] = True
+                with self.lock:
+                    if mine not in self.composing:
+                        raise pc.Declined("he let go of it")
+                    draft["out"] = True         # from here on it cannot be changed any more
             try:
                 got, more = (old["got"], []) if old and not change else self.worded(text, change, old, convs, names, where, said, still)
                 with self.showing:              # one after the other: "shorter" is about the one that he sees
                     still()
-                    draft = dict(step=step, names=names, text="\n".join(filter(None, (text, change))), got=got, at=time.time(), mine=mine)
+                    draft = dict(step=step, names=names, text="\n".join(filter(None, (text, change))), got=got, at=time.time(), mine=mine, again=None, out=False)
                     with self.lock:
                         if mine not in self.composing:
                             return
@@ -1120,11 +1137,13 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             except (pc.Trouble, ConnectError) as e:
                 if draft and (LATER in str(e) or self.partly and self.partly[0] == draft["got"] and self.partly[1]):
                     self.sent_off(draft)        # some have it, or get it later: then his next word does not send it again
+                elif draft:
+                    draft["out"] = False        # nobody has it
                 if mine in self.composing:
                     self.host.say(f"The message: {plain(e)}.")
             except Exception as e:
                 self.host.log("note", text=f"agents.compose: {e!r}"[:200])
-                if gone := draft and draft.get("out"):      # it may be there: then his next word does not send it again
+                if gone := draft and draft["out"]:      # it may be there: then his next word does not send it again
                     self.sent_off(draft)
                 if mine in self.composing:
                     self.host.say("I do not know whether the message arrived. Look in that chat before you send it again." if gone else "The message did not work out, so nothing was sent.")
@@ -1169,11 +1188,9 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                     raise pc.Trouble("I do not know which chat that is any more")
                 now[key] = r
         homes = [there.get(p["id"]) for p in m.homes]
-        if any(self.private("t3", p["title"]) for p in homes if p):
-            m.shut = True
         for app, _ in keys - set(now):
             raise pc.Trouble(next((f"{APPS[app]}: {a['why']}" for a in got if a["app"] == app and not a["ok"]), "I do not see that chat any more"))
-        if self.spoiled(m, now.values()) or not all(homes):
+        if self.spoiled(m) or not all(homes):
             raise pc.Trouble("that is private, or not there any more")
         return now, homes
 
@@ -1185,14 +1202,12 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             return False
         return there == m.homes and all(self.digest_identity(r) == self.digest_identity(now[k]) for k, r in m.chats().items())
 
-    def spoiled(self, m, rows=()):
-        """Is something in that message private, as far as is known, or in these rows that an app has just given? Then it is not used any more."""
-        chats, homes = m.chats(), {p["id"] for p in m.homes}
-        chats = [*chats.values(), *(r for r in rows if (r["app"], r["id"]) in chats)]
-        titles = [p["title"] for p in m.homes] + [r.get("place") or "" for r in rows if r.get("_project") in homes]
-        if any(map(self.digest_private, chats)) or any(map(self.private, list(m.apps))) or any(self.private("t3", x) for x in titles):
-            m.shut = True                       # and never False again: several threads look at the same time
-        return m.shut
+    def spoiled(self, m):
+        """Is something in that message private, or was it at any look at the apps since he asked for it? Then it is not used any more, also if that was only for a moment."""
+        chats = m.chats()
+        apps = {*list(m.apps), *(a for a, _ in chats), *(["t3"] if m.homes else [])}
+        parts = {*chats, *(("app", a) for a in apps), *(("project", p["id"]) for p in m.homes), *(("agent", p) for p, model in m.jobs if not model)}
+        return any(map(self.private, apps)) or any(map(self.digest_private, chats.values())) or any(self.private("t3", p["title"]) for p in m.homes) or any(self.hidden.get(x, 0) > m.since for x in parts)
 
     def drafted(self, most):
         """The last message that was written for him and did not go out, if nothing in it is private as far as is known."""

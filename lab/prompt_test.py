@@ -113,6 +113,12 @@ def changes():
     a, h, g = made(ASK); h.yes = lambda: len(h.cards) > 1 or bool(says(lambda: a.serve(again, g))); a.serve(FIX, g); done(a, h); check("asked for once more while the card is up: one message", len(sent()) == 1 and len(h.cards) == 1, (sent(), h.cards))
     a, h, g = made(ASK); up, looked, yes = threading.Event(), threading.Event(), threading.Event(); h.yes = lambda: up.set() or yes.wait(9); a.serve(FIX, g); up.wait(9); after(a, lambda: (looked.set(), until(lambda: a.draft is None)))
     later = threading.Thread(target=lambda: h.known.append(says(lambda: a.serve(again, g)))); later.start(); looked.wait(9); yes.set(); later.join(20); quiet(a); check("asked for once more, and it goes out while that is looked up: one message", len(sent()) == 1 and len(h.cards) == 1 and "no message here any more" in str(h.known), (sent(), h.cards, h.known))
+    for more in ({}, dict(change="friendlier")):
+        a, h, g = made(ASK, GOOD, yes=False); a.serve(FIX, g); done(a, h); h.yes, real, at, there, on = True, a.afresh, iter(range(9)), threading.Event(), threading.Event()
+        def slow(m): got = real(m); next(at) == 1 and (there.set(), on.wait(9)); return got           # the second time is right before the card
+        a.afresh = slow; a.serve(dict(again, **more), g); there.wait(9); a.serve(dict(again, change="and leave the tests alone"), g); on.set(); quiet(a); asked = h.mind.got[-1]
+        check(f"{'one change more' if more else 'a change'} while the one before is not shown yet: one message, and it has {'both' if more else 'it'}", len(sent()) == 1 and len(h.cards) == 2 and "leave the tests alone" in asked and ("friendlier" in asked) == bool(more), (len(sent()), h.cards, asked[-300:]))
+    a, h, g = made(ASK_CODEX, plain=True); x = a.hub["codex"]; real = x.send; x.send = lambda *z, **y: (h.known.append(says(lambda: a.serve(dict(again, change="shorter")))), real(*z, **y))[1]; a.serve(CODEX); quiet(a); x.send = real; check('"shorter" after his yes, while it is on its way: too late, and he hears that', len(x.sent) == len(h.cards) == len(h.mind.got) == 1 and "no message here any more" in str(h.known), (x.sent, h.cards, h.known)); a.stop()
     a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); h.yes = lambda: bool(h.known.append(says(lambda: a.serve(dict(again, to=["login page in T3 Code"]), g)))) or True; a.serve(again, g); quiet(a); check("asked for twice, by two names of the same chat: one message", len(sent()) == 1 and len(h.cards) == 2 and "already" in str(h.known), (sent(), h.cards, h.known))
     a, h, g = made(ASK, GOOD, "This one is for the Firefox thread and nobody has seen it.", second); more = lambda: (a.serve(dict(FIX, to=["the firefox menu thread"]), g), until(lambda: len(h.mind.got) == 2), time.sleep(.1), "Keep the session" in a.around() and "nobody has seen it" not in a.around() and h.known.append("first"))
     h.yes = lambda: len(h.cards) == 1 and more() and False; a.serve(FIX, g); quiet(a); check("a second one is ready while he still looks at the first: \"shorter\" is about the first", h.known == ["first"] and len(h.cards) == 2, (h.known, h.cards))
@@ -188,9 +194,9 @@ def fresh():
     a, h, g = made("start a new codex chat with a proper prompt to fix it", plain=True); h.yes = lambda: hide("Codex") or True; a.serve(dict(NEW, app="Codex")); quiet(a); shown(); check("Codex is private by the time he says yes: no new chat in it", len(h.cards) == 1 and not a.hub["codex"].talk, h.cards)
 
 
-def moment(a, project=False):
-    """It has a private name, somebody looks at the apps, and it has its old name again."""
-    x = W.projects[1] if project else W.threads[0]; was = x["title"]; x["title"] = "Diary"; a.look(); x["title"] = was
+def moment(a, what="chat"):
+    """It is private, somebody looks at the apps, and it is as before again."""
+    x, key, now = dict(chat=(W.threads[0], "title", "Diary"), project=(W.projects[1], "title", "Diary"), agent=(W.projects[1], "defaultModelSelection", dict(instanceId="codex", model="gpt-6.3")))[what]; was = x.get(key); x[key] = now; a.look(); x[key] = was
 
 
 def wrong():
@@ -215,16 +221,25 @@ def wrong():
     for step in ({}, dict(change="shorter")):
         a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); hide("Diary"); h.yes, n = True, len(h.mind.got); after(a, lambda: moment(a))
         got = says(lambda: a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"], **step), g)); quiet(a); shown(); check(f"it had a private name for a moment while {'a change' if step else 'another chat for it'} was looked up: it was dropped, and stays so", len(h.mind.got) == n and not sent() and len(h.cards) == 1 and "no message here any more" in got, (got, sent()))
-    for when in ("before the model gets it", "while it is written", "while he is asked"):
-        for step in (FIX, NEW, dict(act="ask", proper=True, to=["the firefox menu thread"], change="shorter")):
-            a, h, g = made(ASK if step is FIX else "start a new thread in the weather notes project with a proper prompt to show the wind too"); W.threads[1]["projectId"], kept = "p2", W.threads[1]["projectId"]; where = step is NEW; h.yes = False
-            if "change" in step: a.serve(FIX, g); done(a, h)
-            hide("Diary"); h.yes, n, m = True, len(h.mind.got), len(h.cards); now = lambda: moment(a, where)
-            if "gets" in when: h.mind.first = now
+    said, W.projects[1]["defaultModelSelection"], standing = "start a new thread in the weather notes project with a proper prompt to show the wind too", dict(instanceId="claudeAgent", model="opus[1m]"), W.projects[1].get("defaultModelSelection")
+    for when in ("while it is looked up", "before the model gets it", "while it is written", "while he is asked"):
+        for who, what, step in (("a chat that it goes to", "chat", FIX), ("the first of two that it goes to", "chat", dict(FIX, to=["the login page thread", "the firefox menu thread"])), ("the chat that it was first for", "chat", dict(act="ask", proper=True, to=["the firefox menu thread"], change="shorter")),
+                                ("the chat that gets it instead", "chat", dict(act="ask", proper=True, to=["the login page thread"], change="shorter")), ("the project", "project", NEW), ("the project that it was first for", "project", dict(act="ask", proper=True, to=["the firefox menu thread"], change="shorter")),
+                                ("the usual agent of the project", "agent", NEW)):
+            a, h, g = made(ASK if what == "chat" else said, yes=False); find, project, now = a.find, a.project, lambda: moment(a, what)
+            if "change" in step: a.serve(NEW if what == "project" else dict(FIX, to=["the firefox menu thread"]) if "instead" in who else FIX, g); done(a, h)
+            hide("Codex" if what == "agent" else "Diary"); h.yes, n, m, first = True, len(h.mind.got), len(h.cards), [now]; once = lambda got: (first and first.pop()(), got)[1]
+            if "looked" in when: a.find, a.project = (lambda *z, **y: once(find(*z, **y))), (lambda *z, **y: once(project(*z, **y)))
+            elif "gets" in when: h.mind.first = now
             elif "written" in when: h.mind.meanwhile = now
             else: h.yes = lambda: now() or True
-            a.serve(step, g); quiet(a); left = "is not sent" in a.around(); shown(); W.threads[1]["projectId"] = kept
-            check(f"{'the project' if where else 'a chat that it goes to' if step is FIX else 'the chat that it was first for'} has a private name for a moment {when}: it goes no further", not sent() and len(h.cards) - m == ("asked" in when) and len(h.mind.got) - n == ("gets" not in when) and not left and "could not verify" in h.spoken[-1], (sent(), h.cards, h.spoken))
+            got = says(lambda: a.serve(step, g)); quiet(a); left = "is not sent" in a.around(); shown()
+            check(f"{who} is private for a moment {when}: it goes no further", not sent() and len(h.cards) - m == ("asked" in when) * (1 + ("two" in who)) and len(h.mind.got) - n == ("written" in when or "asked" in when) and left == ("instead" in who and "asked" not in when) and any(x in f"{got} {h.spoken[-1:]}" for x in ("could not verify", "no message here any more", "that is private")), (got, sent(), h.cards, h.spoken))
+    W.projects[1]["defaultModelSelection"] = standing
+    a, h, g = made("no, to the login page thread", yes=False); a.serve(dict(FIX, to=["the firefox menu thread"]), g); done(a, h); hide("Diary"); moment(a); h.yes = True; a.serve(dict(act="ask", proper=True, to=["the login page thread"]), g); quiet(a); shown(); check("the other chat was private before he spoke of it, and is not any more: that one gets it", [x[0] for x in sent()] == ["a1"], (sent(), h.spoken))
+    a, h, g = made(said, yes=False); a.serve(NEW, g); done(a, h); W.projects[1]["deletedAt"], h.yes, n = "2026-12-27T00:00:00Z", True, len(h.mind.got); told = a.around(); got = says(lambda: a.serve(dict(act="ask", proper=True, to=["the login page thread"], change="shorter"), g)); quiet(a); W.projects[1]["deletedAt"] = None; check("the project is gone since he said no: the brain is not told, and it is not used for another chat", "is not sent" not in told and "not there any more" in got and len(h.mind.got) == n and not sent(), (told, got, sent()))
+    a, h, g = made(said, yes=False); a.serve(NEW, g); done(a, h); h.yes = lambda: hide("weather notes") or True; a.serve(dict(act="ask", proper=True, folder="lamp-shop"), g); quiet(a); shown(); check("begun in another project instead, and the first one is private by the time he says yes: nothing goes there", len(h.cards) == 2 and "lamp" in h.cards[-1][0] and not sent(), (h.cards, sent()))
+    a, h, g = made(ASK_CODEX, plain=True, yes=False); a.hub["codex"].down = agents.NotOpen("codex: Codex is not open"); a.look(); a.serve(CODEX); done(a, h); h.yes = lambda: hide("Codex") or True; a.serve(dict(act="ask", proper=True, to=["Video edit in Claude"])); quiet(a); shown(); check("it was for Codex, which is closed, and private by the time he says yes to another one: that one does not get it", len(h.cards) == 2 and not a.hub["claude"].sent, (h.cards, a.hub["claude"].sent))
     a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); W.threads.append(None); h.yes, n = True, len(h.mind.got); got = [says(lambda: a.serve(dict(act="ask", proper=True, **x), g)) for x in ({}, dict(change="shorter"))]; quiet(a); told = a.around(); W.threads.pop(); check("T3 Code answers in a way that nobody knows: he hears that, and nothing goes out", all("a way I do not know" in x for x in got) and len(h.mind.got) == n and not sent() and "is not sent" not in told, (got, sent()))
     a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); hide("Diary"); h.yes = lambda: W.threads[0].update(title="Diary") or True; a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"]), g); quiet(a); shown(); check("it gets one while he is asked whether another chat gets it instead: that one does not", len(h.cards) == 2 and not sent(), (h.cards, sent()))
     a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); a.forget(0); check("forgotten with the rest", a.draft is None and "is not sent" not in a.around()); a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); a.forget(time.time() + 1); check("but not what was before that", bool(a.draft))
@@ -247,7 +262,7 @@ def wrong():
     for flag in ("TRUE", ["true"], 1, "false", False, None, "no"):
         his = "Fix the login without changing the layout."; a, h, g = made(f"tell codex to {his}", his, plain=True); a.serve(dict(CODEX, text=his, proper=flag)); quiet(a); proper = flag in ("TRUE", 1) or flag == ["true"]; check(f"proper={flag!r}: it is {'written and shown, also if the model only repeats his words' if proper else 'sent as he said it'}", len(h.mind.got) == len(h.cards) == proper and len(a.hub["codex"].sent) == 1, (h.mind.got, h.cards))
     a = agents_test.made()[0]; check("what a model at home carries stays short", len(a.SHORT) < 900 and "proper prompt" in a.SHORT, len(a.SHORT)); check("and it gets the rest when he asks for one", all(a.WHEN.search(x) for x in ("write codex a proper prompt to fix the menu", "turn that into a good prompt for claude", "give the login page thread detailed instructions")) and not a.WHEN.search("open the command prompt"))
-    check("while it is written there is something to stop", not a.summing() and (a.composing.add(agents.Written()), a.summing())[1] and (a.letgo(), not a.summing())[1])
+    check("while it is written there is something to stop", not a.summing() and (a.composing.add(agents.Written(0)), a.summing())[1] and (a.letgo(), not a.summing())[1])
 
 
 def real(use):
