@@ -343,6 +343,10 @@ class T3Adapter(Adapter):
         return {"app": "t3", "id": got["threadId"], "title": name or "(untitled)", "by": "", "status": "running", "state": WORKING, "updated": time.time(),
                 "steps": 0, "extra": where["folder"], "place": where["title"], "seen": 0.0, "_project": where["id"], "receipt": receipt}
 
+    def usual(self) -> dict:
+        """Whose agent works in a new thread of each project, where the project itself says it."""
+        return {p["id"]: self._by({"modelSelection": p["defaultModelSelection"]}) for p in self._shell(5).get("projects") or [] if p.get("id") and p.get("defaultModelSelection")}
+
     def worker(self, project: str, want: Optional[str] = None) -> str:
         """Whose agent would work in a new thread there, by the names used here. "" if only T3 Code knows."""
         where = next((p for p in self._shell().get("projects") or [] if p.get("id") == project), {})        # as it is now
