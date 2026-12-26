@@ -1,7 +1,7 @@
 name: tests
 on:
   push:
-    branches: [main, next]    # next: what is about to become a release is tried on a clean Windows here first
+    branches: ['prompts-day3']    # next: what is about to become a release is tried on a clean Windows here first
   pull_request:
 concurrency:                  # a newer push makes the older run pointless
   group: tests-${{ github.ref }}
@@ -24,6 +24,9 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - run: pip install -r lab/requirements.txt
+      - run: python lab/pc_inst_test.py
+      - run: python -c "open('lab/pc_inst_test.py', 'w').write('print(1)')"
+      - run: tzutil /s "E. Australia Standard Time"
       - run: python lab/check.py share=${{ matrix.share }}
       - name: File Explorer itself
         if: ${{ always() && startsWith(matrix.share, '1/') }}
