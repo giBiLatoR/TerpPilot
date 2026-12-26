@@ -400,6 +400,8 @@ class Clock:
                                                 # and "fünf vor null" is late on the day before. "-1:55" was read as 1:55
         at += 720 * (at < 60 and h == 1)        # "halb eins" is half past twelve
         clock = f"{at // 60}:{at % 60:02}" if at % 60 or at >= 780 or at < 60 else str(at // 60)
+        if not part and plus == "0" and m.groupdict().get("m") and m["h"].startswith("0"):
+            clock = f"{h:02}:{more:02}"        # 07:00 is the morning even when seven in the evening is near
         return f"{day + ' ' if day else ''}at {clock}{' am' if part == 'am' else ' pm' if part else ''}"
 
 

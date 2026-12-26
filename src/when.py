@@ -366,7 +366,7 @@ def clock(at, day=True, now=None):
     """"6:10 PM", with the day if that is not today."""
     t, today = dt.datetime.fromtimestamp(at), dt.datetime.fromtimestamp(time.time() if now is None else now).date()
     days = (t.date() - today).days * day
-    return (t.strftime("%I:%M %p").lstrip("0") if tongue.code == "en" else f"{t.hour}:{t.minute:02}") + ("" if days == 0 else " tomorrow" if days == 1 else t.strftime(" on %A" if -7 < days < 7 else f" on %B {t.day}" + ("" if t.year == today.year else ", %Y")))
+    return (t.strftime("%I:%M %p").lstrip("0") if tongue.code == "en" else f"{t.hour:02}:{t.minute:02}") + ("" if days == 0 else " tomorrow" if days == 1 else t.strftime(" on %A" if -7 < days < 7 else f" on %B {t.day}" + ("" if t.year == today.year else ", %Y")))
 
 
 def told(t, now=None):

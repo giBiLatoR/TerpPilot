@@ -335,6 +335,14 @@ def tongues():
                 yield (text, str(now)), step and step["at"] == f"{hour:02}:{m:02}" and step.get("days") == days and (days or step["on"] == want.date().isoformat()) and bool(step.get("alarm")) == alarm, (english, step)
     for code, L in TONGUES.items():
         many(f"{tongue.ALL[code]['english']}: the same days and minutes", all_of(code, L), 200)
+        early = dict(de="um {}", es="a las {}", fr="à {}", pt="às {}", it="alle {}")[code]
+        now = EDGES[0].replace(hour=17, minute=30)
+        got = [said(code, L["wake"].format(early.format(t)), now)[1] for t in ("07:00", "07:15")]
+        ok(f"{code}: 07:00 and 07:15 are in the morning even just before seven in the evening", [(s["at"], s["on"]) for s in got if s] == [("07:00", "2026-12-24"), ("07:15", "2026-12-24")], got)
+        tongue.code = code
+        clock = when.clock(now.replace(hour=2, minute=30).timestamp(), False, now.timestamp())
+        tongue.code = "en"
+        ok(f"{code}: the hour of 02:30 stays clear when he says it back", (said(code, L["wake"].format(f"{list(L['days'])[1]} {early.format(clock)}"), now)[1] or {}).get("at") == "02:30", clock)
         late, early = EDGES[0].replace(hour=22), EDGES[0]; t = lambda h: L["full"][0].format(h=h); tomorrow = list(L["days"])[1]
         ok(f"{tongue.ALL[code]['english']}: to wake up at 5 to 11 is the morning, and tomorrow at 3 is a question", all((said(code, L["wake"].format(t(h)), late)[1] or {}).get("at") == f"{h:02}:00" for h in range(5, 12)) and said(code, L["wake"].format(f"{tomorrow} {t(3)}"), early)[1] is None and said(code, L["wake"].format(f"{tomorrow} {t(4)}"), early)[1]["at"] == "04:00",
            [said(code, L["wake"].format(t(h)), late) for h in range(5, 12)])
