@@ -207,8 +207,12 @@ def remedy(c):
             return dict(open=who, text="Get it", say=f"Your {accounts.NAMES[who]} plan is reached through it. The maker's page shows how to install it")
     if "environment variables" in fix:
         return dict(open="keys", text="Open variables")
-    if name.startswith(("Model server at ", "It has ", "Brain, ", "Thinker, ", "Fast enough")):
-        return dict(go="thinker" if name.startswith("Thinker") else "brain", text="Choose another", **(dict(say="Start that program, or choose another model") if name.startswith("Model server") else dict(say="That model is not there") if name.startswith("It has") else {}))
+    if name.startswith("Model server at "):
+        return dict(go="brain", text="Brain settings")   # keep the doctor's instructions for this server
+    if name.startswith("It has "):
+        return dict(go="brain", text="Brain settings", say="The server answered. Check the model name against the server's list")
+    if name.startswith(("Brain, ", "Thinker, ", "Fast enough")):
+        return dict(go="thinker", text="Thinker settings") if name.startswith("Thinker") else dict(go="brain", text="Brain settings")
     if "speech server" in name:
         return dict(go="voice" if "voice" in name else "ears", text="Choose another")
     if at := next((at for words, at in (("Microphone", "microphone"), ("Speech", "speech"), ("Proxy", "proxy"), ("Sound", "sound"), ("Storage", "storage")) if re.search(rf"Windows Settings, [^:.]*\b{words}\b", fix)), ""):
@@ -416,7 +420,7 @@ def fitted(m, plans=True, halt=None):
 def why(e):
     text = str(e) if isinstance(e, No) else brains.plainly(e)
     if text.startswith("My brain stopped"):
-        text = f"It did not answer: {str(e)[:160]}"
+        text = "I couldn't test that connection. Run Check in Settings to see which part failed."
     return re.sub(r"\bsk[-_]\S+", "(a key)", text).replace(parts.FILE.name + ": ", "")
 
 
@@ -1155,7 +1159,7 @@ class Choices:
         except Exception as e:
             self.tried[mark] = dict(wrong=why(e), of=of, field=getattr(e, "field", ""))
             s = self.server.session
-            s and s.log("note", text=f"settings, {mark}: {e!r}"[:300])
+            s and s.log("note", text=f"settings, {what}: {type(e).__name__}")   # the address and server error may contain a key
         finally:
             self.doing = None
             self.one.release()
@@ -1274,7 +1278,11 @@ class Choices:
             a["leave_out"] = [n for n in ADDONS if n in out and n != id or n == id and not on]
         else:
             if on:
-                folder = extras.find(id)
+                try:
+                    folder = extras.find(id)
+                except extras.Bad as e:
+                    # The lookup failed before we could read the manifest. Don't echo a supplied path.
+                    raise No("There is no add-on called that in addons or data/addons. Check its folder for addon.toml.") from e
                 now = extras.prints(folder)
                 extras.manifest(folder)
                 if "seal" in d and d["seal"] != seal(now):

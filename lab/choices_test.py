@@ -324,6 +324,7 @@ def rules():
     page.asked(dict(do="use", what="addons", id="media", on=True)); check("and on again", "media" in parts.addons(choices.ADDONS, parts.read()) and not parts.read()["addons"].get("leave_out"), FILE.read_text("utf-8"))
     write('[addons]\nuse = ["draw"]\n'); page.asked(dict(do="use", what="addons", id="draw", on=False)); check("the last one off is none, not all", parts.addons(choices.ADDONS, parts.read()) == ["privacy"], parts.read()["addons"])
     page.asked(dict(do="use", what="addons", id="nobody", on=True)); check("an add-on that is not there", "no add-on called" in w.last["last"]["wrong"], w.last["last"])
+    check("the missing add-on points to its manifest instead of the model connection", "addon.toml" in w.last["last"]["wrong"] and "connection" not in w.last["last"]["wrong"], w.last["last"])
     write('[ears]\nuse = "off"\n'); page.asked(dict(do="use", what="voice", id="local", name="Zira")); check("the voice on this PC switches its ears on", (parts.read()["voice"], parts.read()["ears"]["use"]) == (dict(use="local", name="Zira"), "auto"), FILE.read_text("utf-8"))
     page.asked(dict(do="use", what="ears", id="off")); check("and they cannot be taken from it", "needs this PC's ears" in w.last["last"]["wrong"] and parts.read()["ears"]["use"] == "auto", w.last["last"])
     # a call goes on, a mistake in the file is said
@@ -410,6 +411,11 @@ def mend():
     tied_ = []; choices.tied = lambda p: tied_.append(p) or p; popen.says = "print('{}')"; page.asked(dict(do="get", what="ears", id="large")); page.asked(dict(do="check")); choices.tied = real_tied; page.health = {}
     check("a download and a health check end with the program, however that ends", put_ == [("job", 7)] and len(tied_) == 2, (put_, len(tied_))); started.clear()
     # the health check
+    start = "Open LM Studio, load your model, and switch the server on in its Developer tab"
+    button = choices.remedy(dict(name="Model server at http://127.0.0.1:1234/v1", fix=start, ok=False, seen="nothing answers"))
+    check("the server's own startup instructions survive the settings button", button.get("go") == "brain" and button.get("say", start) == start and "another" not in button["text"], button)
+    hidden = choices.why(RuntimeError("Bearer synthetic-secret-value"))
+    check("an unknown failure gives a check to run without repeating server text", "Settings" in hidden and "synthetic-secret-value" not in hidden, hidden)
     popen.says = f"import json; print(json.dumps(dict(ok=False, checks={CHECKS!r}))); raise SystemExit(1)"; page.asked(dict(do="check")); h = w.last["health"]; do = {c["name"]: c.get("do") for c in h.get("checks", [])}
     check("the health check is the one of the terminal, and only looks", started[-1][0][1:] == [str(parts.HERE / "doctor.py"), "--json"], started[-1][0]); check("while it looks the page says so", any(x.get("health") == dict(busy=True) for x in w.out))
     check("what he can put right has the button for it", (do["Signed in to Claude"]["who"], do["Codex"]["open"], do["Key in OPENAI_API_KEY"]["open"], do["Programs may use the microphone"]["open"], do["It has big-one"]["go"], do["Python packages"]["open"]) == ("claude", "chatgpt", "keys", "microphone", "brain", "folder"), do)
