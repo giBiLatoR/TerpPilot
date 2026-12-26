@@ -51,6 +51,77 @@ def play(w):
     return [dict(do="click", id=w.buttons.index(PLAY[n]) + 1), dict(do="look")]
 
 
+class NoteSources(unittest.TestCase):
+    request = "Use my Obsidian notes to answer this"
+
+    def rig(self, kind):
+        from across import Across
+        w = Stage()
+        p, d = planner(w, lambda _: [dict(do="ask", say="What else?")])
+        h = p.host = Fake(desktop=d, terppilot=p, owner=lambda do: None)
+        h.across = Across(h)
+        d.shy = lambda hwnd: kind == "private"
+        if kind in ("active", "replaced"):
+            w.app, w.url = "obsidian.exe", ""
+        vault = dict(window_id=w.at["window_id"], pid=w.at["pid"], app_name="Obsidian.exe", title="Private vault")
+        calls = []
+        def windows(age=2):
+            calls.append(age)
+            if kind == "gone":
+                raise OSError("cannot enumerate")
+            if kind == "missing":
+                return [dict(vault, app_name="Notepad.exe", title="Obsidian Notes")]
+            if kind == "ambiguous":
+                return [dict(vault, window_id=n) for n in (21, 22)]
+            if kind == "changed" and len(calls) > 1 or kind == "replaced" and len(calls) > 2:
+                return [dict(vault, pid=88)]
+            return [vault]
+        d.windows, d.at = windows, Mock(side_effect=AssertionError("wrong window"))
+        return w, p, d, calls
+
+    def test_named_source_or_clarification_before_planning(self):
+        import across
+        for kind in ("missing", "ambiguous", "private", "gone", "changed", "different app", "replaced"):
+            with self.subTest(kind=kind):
+                w, p, d, _ = self.rig(kind)
+                got = p.run(self.request, w, pilot.LOCAL_TURNS, d)
+                self.assertEqual((got["status"], got["say"], got["steps"]), ("ask", across.NOTE_QUESTION, []))
+                self.assertEqual(p.brain.prompts, [])
+                self.assertFalse(w.did or p.chess_question)
+                d.at.assert_not_called()
+
+    def test_short_note_prefix_waits_for_the_named_app(self):
+        import across
+        for prefix in ("Use my notes", self.request):
+            w, p, d, reads = self.rig("missing")
+            def final(known):
+                self.assertFalse(reads or w.did)
+                return self.request, True
+            got = p.run(prefix, w, pilot.LOCAL_TURNS, d, head=final)
+            self.assertEqual((got["status"], got["say"]), ("ask", across.NOTE_QUESTION))
+            self.assertFalse(w.did or p.brain.prompts)
+            d.at.assert_not_called()
+
+    def test_corrected_note_app_is_checked_before_answering(self):
+        import across
+        for which in ("late", "second"):
+            w, p, d, _ = self.rig("missing")
+            got = p.run("Use my notes to answer this", w, pilot.LOCAL_TURNS, d,
+                        **{which: Mock(side_effect=[self.request, None])})
+            self.assertEqual((got["status"], got["say"]), ("ask", across.NOTE_QUESTION))
+            self.assertFalse(w.did or p.brain.prompts)
+            d.at.assert_not_called()
+
+    def test_matching_foreground_and_ordinary_questions_still_plan(self):
+        for text in (self.request, "What is this?"):
+            w, p, d, reads = self.rig("active")
+            got = p.run(text, w, pilot.LOCAL_TURNS, d)
+            self.assertEqual((got["status"], got["say"]), ("ask", "What else?"), got)
+            self.assertEqual(len(p.brain.prompts), 1)
+            self.assertEqual(reads, [0, 0, 0] if text == self.request else [])
+            d.at.assert_not_called()
+
+
 class Turns(unittest.TestCase):
     def test_incomplete_session_status_cannot_authorize_management(self):
         for partial in (True, False):

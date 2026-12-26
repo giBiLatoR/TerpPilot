@@ -2612,6 +2612,24 @@ class TerpPilot:
         if self.gone() or self.guest and self.guest.now and self.guest.now.halted:        # it can be over before it begins
             self.halted = True
         self.served, self.typed, self.prior, self.meant = 0, None, {}, None
+        import across
+        # A source can arrive at the end of "use my notes ... from Obsidian".
+        # Don't speculate on an earlier app or plan from an incomplete source.
+        if desktop and not self.guest and (head or quick or second or late) and across.defer_notes(goal):
+            if quick:
+                return None
+            while head:
+                goal, sure = head(goal)
+                if not goal or self.halted:
+                    return None
+                if sure:
+                    head = None
+            heard, second = second and second(), None
+            if late and not heard:
+                heard = late()
+                if heard is None:
+                    late = None
+            goal = heard or goal
         spoken = goal + " " + " ".join(t for t in talk if t.startswith("user:"))    # his words, not ours or a page's
         self.saves, self.kept = {}, None
         self.anew = {}
@@ -2671,6 +2689,17 @@ class TerpPilot:
             return not self.guest and (self.chess_question and horizon.advice_reply(text)
                                        or horizon.requires_approval(text, self.window, talk))
 
+        source = {}
+
+        def notes(text):
+            source.clear()
+            if not (text and desktop and not self.guest and across.note_apps(text)):
+                return ""
+            reason = door.ask(self.host, "across", "note_question", text, self.window,
+                              named=dict(source=source), other=across.NOTE_QUESTION, right=door.text)
+            source["question"] = across.NOTE_QUESTION  # only a successful read can clear it
+            return reason or ("" if source.get("windows") else across.NOTE_QUESTION)
+
         def pause_chess(text, calls=0, suggest=False):
             # An instruction to ask belongs to the user. A planner, saved
             # shortcut or reply to another question cannot supply the move.
@@ -2690,6 +2719,13 @@ class TerpPilot:
                            "I haven't played it. Name the move if you want me to play it.")
                 else:
                     msg = "I couldn't confirm a suggestion for this position. I haven't made a move. Which move should I play?"
+            return clarify(msg, calls, paused=True)
+
+        def clarify(msg, calls, paused=False):
+            if not paused:
+                self.chess_question = False
+                self.open = True
+                self.roll.stop()
             stopped = self.halted or self.gone()
             if stopped:
                 self.open = self.chess_question = False
@@ -2738,7 +2774,7 @@ class TerpPilot:
 
         def hurried(goal):
             nonlocal second
-            if local and horizon.watching(goal):
+            if source or local and horizon.watching(goal):
                 return None
             told, armed = len(already), getattr(getattr(self.host, "teach", None), "armed", None)
             if self.shy and (armed or self.recollect("starts", begun.text if begun else goal)):
@@ -2782,6 +2818,8 @@ class TerpPilot:
             return pause_chess(goal, suggest=local and not (went or begun or returning))
         if not (self.guest or quick or head or returning) and goal:
             self.chess_question = False
+        if not head and (question := notes(goal)):
+            return clarify(question, 0)
         if desktop and not self.guest and not head and not went:
             done = quickly(goal)
             if done or quick:
@@ -2852,7 +2890,15 @@ class TerpPilot:
 
         def beside():
             """The other window he speaks of, read along with this one, so that one answer can work in both."""
-            said, self.near = door.ask(self.host, "across", "beside", goal, self.window, bool(head), wait=15, other=("", {}), lets=(Halt,), right=lambda x: isinstance(x, tuple) and len(x) == 2)       # without it the brain goes there itself, as it always could
+            # Reconfirm the same window and process at the read. A timeout or
+            # stale source must not send an ordinary prompt without the notes.
+            check = dict(source, question=across.NOTE_QUESTION) if source else None
+            reply = door.ask(self.host, "across", "beside", goal, self.window, bool(head),
+                             named=dict(source=check) if check else None, wait=15, other=None, lets=(Halt,),
+                             right=lambda x: isinstance(x, tuple) and len(x) == 2)
+            if check:
+                source["question"] = check["question"] if reply else across.NOTE_QUESTION
+            said, self.near = reply or ("", {})
             for other in self.near.values():
                 met(other, here=False)
             return said
@@ -2929,6 +2975,9 @@ class TerpPilot:
                 return pause_chess(real, calls, suggest=local and not (went or begun or returning))
             if not self.guest and real:
                 self.chess_question = False
+            if question := notes(real):
+                self.drop()
+                return clarify(question, calls)
             done = quickly(real)
             if done:
                 self.drop()
@@ -3052,6 +3101,8 @@ class TerpPilot:
         while calls < turns:
             if self.halted or progress and self.gone() or left_target():
                 return finish("stopped", "")
+            if source.get("question"):
+                return clarify(source["question"], calls)
             if (mode == "sessions" and not (head or went or begun or calls or self.steps)
                     and (horizon.status_only(goal) or getattr(returning, "partial_notice", False)) and not said_more()):
                 # Still use the normal session handoff for cancellation,
@@ -3079,7 +3130,7 @@ class TerpPilot:
                 done = said_all(real) if sure else None
                 if done:
                     return done
-                if real != goal or already != aware or self.ahead or self.window is not was:         # he went on talking: it starts over with all of it. Or he pointed into another window, and what it writes now has the numbers of this one
+                if real != goal or already != aware or self.ahead or self.window is not was or sure and across.defer_notes(goal):         # he went on talking: it starts over with all of it. Or he pointed into another window, and what it writes now has the numbers of this one
                     misheard, fresh, kept = real, False, self.drop()
                     calls -= 1
             while True:
@@ -3310,6 +3361,8 @@ class TerpPilot:
                 basis = None                # the window is told anew below
             if (misheard or more) and consent(misheard or more):
                 return pause_chess(misheard or more, calls)
+            if (misheard or more) and not head and (question := notes(misheard or more)):
+                return clarify(question, calls)
             if misheard:                    # nothing was done for it yet, so it simply starts over with the right words
                 if goal:
                     self.emit("repair", why=f"heard {goal!r}, it was {misheard!r}"[:300])
@@ -3366,6 +3419,8 @@ class TerpPilot:
                 tries.clear()               # those were about the first half of it
                 self.spoken, self.goal = "" if self.guest else spoken, goal
                 manual += "" if self.guest or not desktop else ahead()
+                if source and not fresh:
+                    manual += beside()
                 self.emit("repair", why=f"he went on: {goal!r}"[:300])
             if glance and not trouble and not more and len(self.steps) == had:
                 ending = ending or glance
