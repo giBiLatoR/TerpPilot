@@ -511,7 +511,8 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             if pending is not None:
                 pending.clear()
             return [dict(app=n, ok=False, why="the private list changed", rows=[]) for n in asked]
-        self.note_private({("app", n) for n in APPS if self.private(n)} | {(r["app"], r["id"]) for a in got if a["ok"] for r in a["rows"] if self.digest_private(r)} if self.writes() else ())
+        if self.writes():
+            self.note_private({("app", n) for n in APPS if self.private(n)} | {(r["app"], r["id"]) for a in got if a["ok"] for r in a["rows"] if self.digest_private(r)})
         for a in got:
             if not a["ok"] or self.private(a["app"]):
                 a.update(ok=False, rows=[])
