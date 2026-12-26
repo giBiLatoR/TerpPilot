@@ -43,6 +43,12 @@ def boxes(b):
     check("with Windows speaking and ElevenLabs listening, the voice row says where his sound goes", "ElevenLabs" in voice() and "No sound leaves" not in voice(), voice())
     g.evaluate("C.ears='auto';draw()"); check("only with his own ears as well does the sound stay here", "No sound leaves" in voice(), voice())
     g.evaluate("C=null;draw()")
+    g.fill("#own", "acme = Acme Inc."); g.fill("#sentence", "acme"); g.wait_for_function("out.some(m=>m.t==='try words')", timeout=3000)
+    got = g.evaluate("out.filter(m=>m.t==='set'||m.t==='try words')"); check("trying a spelling before it is saved", len(got) == 1 and got[0]["words"] == "acme = Acme Inc." and got[0]["text"] == "acme", got)
+    g.evaluate("on({...out.find(m=>m.t==='try words'),text:'Acme Inc.'})"); check("the spelling beside the sentence", g.inner_text("#spelling") == "Acme Inc.")
+    g.evaluate("on({t:'veil',why:'sharing'});on({t:'veil',why:''});on({...out.find(m=>m.t==='try words'),text:'Late'})")
+    check("screen sharing clears the sample and a late reply stays gone", g.evaluate("!$('sentence').value&&!$('spelling').textContent&&!out.some(m=>m.t==='set')"))
+    g.focus("#own"); g.focus("#skip"); check("leaving both boxes saves just the words", g.evaluate("out.filter(m=>m.t==='set')") == [dict(t="set", words="acme = Acme Inc.")])
     for box in ("own", "skip", "own-phrase"):
         for late in ("{t:'obs',say:'OBS is open',has:true,port:4455}", "{t:'skills',rows:[],more:0}", "{t:'agenda',rows:[]}", "{t:'agent',do:'hook',on:false}"):
             g.evaluate("()=>{set.words=set.skip=set.phrase='';draw();out.length=0}"); g.focus("#" + box); g.keyboard.type("Siob"); g.evaluate(f"on({late})"); g.wait_for_timeout(150); g.keyboard.type("han")
