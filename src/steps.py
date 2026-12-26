@@ -480,7 +480,7 @@ class Steps:
                 return out
             body = done[m.start():]
             try:
-                step, size = JSON.raw_decode(body)
+                step, size = JSON.raw_decode(self.text[m.start():])       # also over several lines, the last bracket is enough
             except (ValueError, RecursionError):            # the second: a model that writes nothing but brackets
                 size = self.reach(body)
                 if not last and size is None:
