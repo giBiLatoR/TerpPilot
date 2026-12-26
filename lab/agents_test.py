@@ -140,6 +140,24 @@ def stop_by_task():
                 fails(send, "Which one", "Claude", "Codex")
             # Neither a model-supplied app nor the 80 visible rows decide which task.
             narrow = lambda: a.serve(dict(step, to="the login bug thread in Claude", text="Stop"))
+            gone, saved = threading.Event(), dict(name="Unrelated message")
+            with patch.object(a, "open", {"other": dict(conv=dict(app="codex", id="other"), gone=gone)}), \
+                    patch.object(a, "kept", [saved]), patch.object(a, "hook") as hook, patch.object(a, "watch") as watch:
+                for act in ("drop", "hook", "watch", "new"):
+                    fails(lambda: a.serve(dict(step, act=act)), "Nothing was sent")
+                with patch.object(h, "order", raw[:-1] + " when the tests pass", create=True):
+                    fails(lambda: a.serve(dict(step, act="drop")), "Nothing was sent")
+                assert a.kept == [saved] and not gone.is_set() and not hook.called and not watch.called
+            before = claude.rows, codex.rows
+            claude.rows = [("c1", "Document login bug", WORKING, 30, "busy")]
+            codex.rows = [("x1", "Fix login bugs", WORKING, 10, "active")]
+            for route in (send, narrow):
+                fails(route, "working session")
+            assert not h.asked and not any(app.sent for app in apps.values())
+            assert a.working_on("login bug")["id"] == "c1"    # "working on" alone does not say "fixing"
+            codex.rows = [("x1", "Fixing the login bug", WORKING, 10, "active")]
+            fails(send, "Which one", "Claude", "Codex")
+            claude.rows, codex.rows = before
             with patch.object(h, "order", raw[:-1] + " immediately.", create=True):
                 fails(narrow, "Which one", "Claude", "Codex")
                 claude.rows, codex.rows = [login], [report]
@@ -1027,4 +1045,13 @@ def two_helpers():
 
 
 if __name__ == "__main__":
-    live(sys.argv[2:]) if sys.argv[1:2] == ["live"] else (first_words(), long_work(), two_helpers(), offline(), queue_recovery(), queue_writes(), waiting_chat(), chief(), on_it())
+    if sys.argv[1:2] == ["live"]:
+        live(sys.argv[2:])
+    else:
+        groups = {"sessions": (first_words, long_work, two_helpers, offline, queue_recovery, queue_writes, waiting_chat, chief),
+                  "on_it": (on_it,)}
+        for group in sys.argv[1:] or groups:
+            if group not in groups:
+                raise SystemExit(f"Unknown agents test group: {group}")
+            for test in groups[group]:
+                test()

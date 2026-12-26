@@ -745,7 +745,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         return out
 
     # ---- the steps --------------------------------------------------------
-    def working_on(self, topic):
+    def working_on(self, topic, *, fixing=False):
         """One live session by its title. Neither a near spelling nor recency settles a request to stop work."""
         def terms(text):
             return spelled(re.sub(r"(?i)\blog[ -]in\b", "login", text))
@@ -753,6 +753,21 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         want = terms(topic)
         if not set(want) - FILLER - LOOSE - SMALL:
             raise pc.Trouble("Which task do you mean? Say the session title and the app.")
+
+        def describes(title):
+            if not fixing:
+                return any(title[i:i + len(want)] == want for i in range(len(title)))
+            # "Document login bug" can make a choice ambiguous. It cannot
+            # establish that this session is fixing the bug.
+            if title == [*want, "fix"]:
+                return True
+            if title[:1] == ["please"]:
+                title = title[1:]
+            if title and title[0] in ("fix", "fixing"):
+                start = 2 if title[1:2] == ["the"] else 1
+                return title[start:start + len(want)] == want
+            return False
+
         fits, working = [], False
         requested = set(self.hub.apps)
         got = self.look(exhaustive=True)
@@ -767,7 +782,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                 title = terms(row["title"])
                 if row["status"] != "closed" and set(want) <= set(title) and title_numbers(want, title):
                     fits.append(row)
-                    if row["state"] == WORKING and row.get("id") and any(title[i:i + len(want)] == want for i in range(len(title))):
+                    if row["state"] == WORKING and row.get("id") and describes(title):
                         working = True
         # Codex only checks the state of recent threads. An idle label on
         # another matching title is not enough to disambiguate a stop.
@@ -783,7 +798,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         text = f"Stop {task['work']}."       # still scoped to that task if the app queues it
 
         def target():
-            row = self.working_on(task["topic"])
+            row = self.working_on(task["topic"], fixing=task["work"].startswith("fixing "))
             if (self.hub is not hub or self.veiled(row) or self.off.is_set() or self.turn != turn
                     or getattr(getattr(self.host, "terppilot", None), "halted", False)):
                 raise pc.Trouble("The session changed or you stopped me. Nothing was sent.")
@@ -812,10 +827,10 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
 
     def serve(self, step, window=None):
         act = step.get("act")
-        # A plan can paraphrase the message or name one app on its own.
-        # Resolve the owner's description across apps even on that path.
-        if act in ("send", "ask", "new", "compare", "brief"):
-            original = getattr(self.host, "order", None) or self.host.said or ""
+        # A planner can first check status. It cannot narrow the target,
+        # clear unrelated waits with "drop", or substitute another action.
+        if act not in ("status", "waiting", "doing"):
+            original = getattr(self.host, "order", None) or getattr(self.host, "said", "") or ""
             if task := self.stop_task(original):
                 if act not in ("send", "ask") or step.get("pack") or step.get("from"):
                     raise pc.Trouble("I can only ask the matching session to stop. Nothing was sent.")
