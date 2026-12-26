@@ -425,6 +425,7 @@ def queue_recovery():
     try:
         assert file.read_bytes() == before and not a.save()
         assert a.forget(now - 600)[1] and json.loads(file.read_text("utf-8")) == dict(kept=[old], open=[])
+        a.resume()                             # a slow startup finishing after Forget still cannot take up the old queue
         assert not a.kept and not a.open and not any(x.sent for x in apps.values())
     finally:
         a.close()
@@ -438,6 +439,72 @@ def queue_recovery():
             assert not a.save() and not a.forget(now - 600)[1] and file.read_bytes() == damaged
         finally:
             a.close()
+
+
+def queue_writes():
+    """No receipt or delivery before a durable save. Only an explicit reopen recovers a held queue."""
+    from unittest.mock import patch
+    old = dict(app="claude", id="c1", name="Pricing", title="Pricing confidential", place="private", text="earlier", answer=True, at=time.time())
+    file, before = object(), json.dumps(dict(kept=[old], open=[])).encode()
+    with (patch.object(agents.parts, "stays", return_value=True),
+          patch.object(agents.agentlog, "Turn", return_value=SimpleNamespace(shut=False)),
+          patch.object(Agents, "veiled", return_value=False),
+          patch.object(pc, "bytes_of", side_effect=pc.Busy("held")) as read,
+          patch.object(pc, "keep") as write):
+        a, _, apps = desk(file=file)
+        try:
+            def resolve(name, **kw):
+                if name == "Claude":
+                    raise agents.Shut("claude", "Claude is not open")
+                return apps["codex"].list()[0]
+            sent = []
+            a.find, a.allow = resolve, lambda *args: False
+            a.deliver = lambda conv, *args, **kw: sent.append(conv["id"]) or "has it"
+            step = dict(do="agent", act="send", to=["Claude", "Codex"], text="recent")
+            for _ in range(2):
+                why = fails(lambda: a.serve(step), "did not queue", "reopen TerpPilot", "Billing in Codex")
+                assert agents.LATER not in why
+                read.side_effect, read.return_value = None, before  # readable now, but no automatic retry
+                a.resume()
+            assert sent == ["x1"] and not a.kept and not a.keeper
+            assert read.call_count == 1 and not write.called
+        finally:
+            a.close()
+
+        b, _, apps = desk(file=file)
+        try:
+            b.keeper = SimpleNamespace(is_alive=lambda: True)   # an existing worker can see kept at any time
+            b.resume()
+            assert [k["text"] for k in b.kept] == ["earlier"] and b.kept[0]["ask"] and not write.called
+            assert (b.kept[0]["title"], b.kept[0]["place"]) == (old["title"], old["place"])
+            apps["claude"].door("c1", "closed")
+            conv = apps["claude"].list()[0]
+            def blocked(path, data):
+                assert path is file and [k["text"] for k in b.kept] == ["earlier"]
+                raise pc.Busy("held")
+            write.side_effect = blocked
+            why = fails(lambda: b.deliver(conv, "recent", False), "did not queue", "file access")
+            assert agents.LATER not in why and b.left()["kept"] == [old] and not apps["claude"].sent
+            assert [k["text"] for k in b.kept] == ["earlier"]
+            write.side_effect = lambda path, data: setattr(read, "return_value", data.encode())
+            try:
+                b.deliver(conv, "recent", False)
+            except NotOpen as e:
+                assert agents.LATER in str(e)
+            else:
+                raise AssertionError("the chat is still closed")
+            assert [k["text"] for k in b.left()["kept"]] == ["earlier", "recent"]
+        finally:
+            b.close()
+
+        c, _, apps = desk(file=file)
+        try:
+            c.keeper = SimpleNamespace(is_alive=lambda: True)
+            c.resume()
+            assert [(k["text"], k["ask"]) for k in c.kept] == [("earlier", True), ("recent", True)]
+            assert not any(x.sent for x in apps.values()) and write.call_count == 2
+        finally:
+            c.close()
 
 
 def waiting_chat():
@@ -880,14 +947,41 @@ def first_words():
 def long_work():
     """After its message an agent works for an hour. By then the message stands before the part that was read, so the answer never counted as one and he waited for ever."""
     from agent_connect.adapters.agy import AgyAdapter
-    from agent_connect.adapters.agy_client import normalize
+    from agent_connect.adapters.agy_client import Agy
     step = lambda kind, **more: dict(type="CORTEX_STEP_TYPE_" + kind, **more)
     steps = [step("USER_INPUT", userInput=dict(userResponse="Did the tests pass?")), *[step("RUN_COMMAND", runCommand=dict(commandLine="pytest"))] * 100, step("PLANNER_RESPONSE", plannerResponse=dict(response="All 41 passed."))]
-    ad = AgyAdapter(); ad._agy = type("Agy", (), dict(raw_steps=lambda self, id, since: steps, summary=lambda self, id: dict(status="IDLE"),
-                                            read=lambda self, id, last, full: dict(steps=[normalize(s, i, full) for i, s in enumerate(steps)][-last:])))()
+    ad, reads = AgyAdapter(), []
+    client = ad._agy = Agy.__new__(Agy)
+    client.conversations = lambda: [dict(id="a1", title="Build", status="IDLE")]
+    client.raw_steps = lambda cid, offset=0: reads.append(cid) or steps
     for more in dict(base=9), {}:                                                       # in a chat that was there, and in a new one
         got = ad.answer(dict(id="a1"), receipt_for("Did the tests pass?", **more))
         assert got["seen"] and got["done"] and got["text"] == "All 41 passed.", got
+    assert reads and set(reads) == {"a1"}
+
+    # The selected conversation vanishes between listing it and reading it.
+    # Its ID can still be a useful search term, never permission to read a sibling.
+    selected = ad.resolve("Build")
+    for sibling in (dict(id="a10", title="Other"), dict(id="b2", title="Report about a1")):
+        client.conversations = lambda: [sibling]
+        assert ad.resolve("a1")["id"] == sibling["id"]
+        client.new = lambda *args, **kwargs: dict(id="a1")
+        created = ad.new("Please check the build")
+        assert created["id"] == "a1" and created["title"] != sibling["title"]
+        reads.clear()
+        try:
+            ad.read(selected, full=True)
+        except ConnectError as e:
+            assert "disappeared" in str(e) and not reads
+        else:
+            raise AssertionError("a missing conversation matched a different chat")
+    client.read = lambda *args, **kw: dict(conversation=sibling, steps=[dict(role="user", text="wrong chat")])
+    try:
+        ad.read(selected)
+    except ConnectError as e:
+        assert "changed" in str(e)
+    else:
+        raise AssertionError("the adapter accepted a transcript from a different chat")
     print("long work: all good")
 
 
@@ -911,4 +1005,4 @@ def two_helpers():
 
 
 if __name__ == "__main__":
-    live(sys.argv[2:]) if sys.argv[1:2] == ["live"] else (first_words(), long_work(), two_helpers(), offline(), queue_recovery(), waiting_chat(), chief(), on_it())
+    live(sys.argv[2:]) if sys.argv[1:2] == ["live"] else (first_words(), long_work(), two_helpers(), offline(), queue_recovery(), queue_writes(), waiting_chat(), chief(), on_it())

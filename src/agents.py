@@ -357,6 +357,7 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         self.kept, self.partly = [], None       # messages for chats that are closed; what a send that worked only in part has delivered
         self.file = file or (None if hub else Path(host.data) / "agents_open.json")      # what is not finished outlives this program
         self.was = self.left()                  # what the last run left open. Read now: later the file also holds what he asked since the start, and that would be waited for twice
+        self.can_resume = self.was is not None  # a later Forget can read the file, but must never activate its messages
         self.lock, self.number, self.keeper = threading.RLock(), 0, None
         self.known, self.fresh = [], 0.0        # the last list
         self.meant = None                       # (the conversation that was spoken of last, when): that is where "go there" leads
@@ -881,8 +882,12 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         jobs = [(k, c, self.pool.submit(self.deliver, c, text, act != "send", team=team, said=said, asked=asks[k])) for k, c in found.items() if k not in had]
         good, bad, failed, there = [f"{self.name(found[k])} has it already" for k in had if k in found], [], [], set(had)
         for n, e in shut.items():
-            self.keep(e.app, n, None, text, act != "send", ask=asked[n])     # his yes was for the app; which chat it will be shows only when it opens
-            bad.append(f"{e}. {LATER}")
+            try:
+                self.keep(e.app, n, None, text, act != "send", ask=asked[n])     # his yes was for the app; which chat it will be shows only when it opens
+            except pc.Trouble as why:
+                bad.append(f"{e}. {why}")       # still collect the other receipts so a retry can't send twice
+            else:
+                bad.append(f"{e}. {LATER}")
         for k, c, j in jobs:
             try:
                 good.append(f"{self.name(c)} {j.result()}")
@@ -1492,19 +1497,30 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         # A helper of T3 on its own doesn't tell us the name of its project.
         return self.veiled(r) or r.get("kind") in self.T3S or r.get("by") in APPS and self.private(r["by"])
 
+    @staticmethod
+    def digest_identity(row):
+        # A title can move to another app. An ID can outlive its project or process.
+        return tuple(row.get(k) for k in ("app", "id", "title", "place", "extra", "by", "_project", "_pid", "_uri"))
+
     def same_chats(self, rows):
-        """Recheck the live identities and full titles together, including after a wait for the model."""
+        """Recheck live identities and titles, including after a wait for the model."""
         if self.off.is_set() or any(map(self.digest_private, rows)):
             return False
         if not rows:
             return True
-        got = self.look(only=list(dict.fromkeys(r["app"] for r in rows)))
-        fresh = {(r["app"], r["id"]): r for a in got if a["ok"] for r in a["rows"] if not self.digest_private(r)}
-        for row in rows:
-            now = fresh.get((row["app"], row["id"]))
-            if not now or any(now.get(k) != row.get(k) for k in ("title", "place", "extra", "by", "_project", "_pid")):
-                return False
-        return True
+        wanted = {(r["app"], r["id"]): self.digest_identity(r) for r in rows}
+        for a in self.look(only=list(dict.fromkeys(r["app"] for r in rows))):
+            if not a["ok"]:
+                continue
+            for r in a["rows"]:
+                key = (r["app"], r["id"])
+                if key in wanted:
+                    # Mark it seen. A second row under this key is ambiguous,
+                    # even if the last one in the list happens to match.
+                    if self.digest_private(r) or wanted[key] != self.digest_identity(r):
+                        return False
+                    wanted[key] = None
+        return not any(wanted.values())
 
     def catch_up(self, step, window=None):
         """What was said in his chats in the time that he names, in a few sentences. Without a time: in one chat since his own last words there, in all of them for the last hour."""
@@ -1532,7 +1548,10 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             raise pc.Trouble("how far back? Say the last hour, or since lunch")
         # A step from the planner can omit the chat or broaden the time. A
         # generic "catch me up" is not permission to send every app's history.
-        said = reflex.plain(reflex.smooth(getattr(self.host, "order", "") or self.host.said or "")).replace("'", "")
+        raw = getattr(self.host, "order", "") or self.host.said or ""
+        if catchup.ambiguous_duration(raw):
+            raise pc.Trouble("how far back? Say the last half hour, or the last two days")
+        said = reflex.plain(reflex.smooth(raw)).replace("'", "")
         asked = self.went_on(said, window)
         explicit = asked and (asked["to"] or re.search(r"\b(?:my|our) (?:ai )?agents\b", said))
         if asked and (asked["to"] != names or asked["since"] != his):
@@ -1542,23 +1561,62 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         # out to identify one chat. That never authorizes an older transcript.
         if not his and not (len(targets) == 1 and not targets[0][1]):
             his, span = "the last hour", catchup.span("the last hour")
-        if not explicit or getattr(self.host, "by_phone", False):
-            what = privacy.scrub(", ".join(names)) if names else "all your agents' chats"
-            if not what.strip() or len(what) > 120 or any(not n.isprintable() for n in names):
-                raise pc.Trouble("Give me a shorter list of chats so I can confirm each one")
+        ask = not explicit or getattr(self.host, "by_phone", False)
+        if ask and names and (len(", ".join(names)) > 120 or any(not n.isprintable() for n in names)):
+            raise pc.Trouble("Give me a shorter list of chats so I can confirm each one")
+
+        # A single chat is never a provider-wide grant. In particular, None
+        # is also what ordinary chats without a T3 provider return from get("by").
+        apps = {app for _, app in targets if app}
+        def sources():
+            # Resolve descriptions such as "this thread" before asking, using
+            # metadata only. Copy rows because adapters may update them in place.
+            named = {}
+            for n, app in targets:
+                if not app:
+                    r = dict(self.find(n, window=window, digest=True))
+                    if self.digest_private(r):
+                        raise pc.Trouble("I cannot read that chat")
+                    key = (r["app"], r["id"])
+                    if key in named and self.digest_identity(named[key]) != self.digest_identity(r):
+                        raise pc.Trouble("That chat changed. Please ask again")
+                    named[key] = r
+            rows = dict(named)
+            got = [] if names and not apps else self.look()
+            seen = set()
+            for a in got:
+                if not a["ok"]:
+                    continue
+                for r in a["rows"]:
+                    if names and a["app"] not in apps and r.get("by") not in apps:
+                        continue
+                    key = (r["app"], r["id"])
+                    if key in seen or key in named and self.digest_identity(named[key]) != self.digest_identity(r):
+                        raise pc.Trouble("I cannot confirm which chat that is")
+                    seen.add(key)
+                    if not self.digest_private(r) and (when(r.get("updated")) >= span[0] or r["state"] in (WORKING, NEEDS_YOU)):
+                        rows[key] = dict(r)
+            return named, rows, got
+
+        named, selected, got = sources()
+        if ask:
+            labels = [f"all {APPS[app]} chats" for app in sorted(apps)]
+            labels.extend(f"“{privacy.scrub(r['title'])}” in {APPS[r['app']]}" for r in named.values())
+            what = ", ".join(labels) if names else "all your agents' chats"
+            if len(what) > 120 or not what.isprintable() or len(set(labels)) != len(labels):
+                raise pc.Trouble("I cannot safely confirm those chat names. Try one shorter name")
             period = catchup.within(his) if his else "since you last wrote there"
             if not self.host.approve(f"Send excerpts from {what} {privacy.scrub(period)} to your model for a summary"):
                 raise pc.Declined("Nothing was sent for a summary")
-        # A single named chat has no provider-wide grant. None is also what
-        # ordinary chats without a T3 provider return from r.get("by").
-        apps = {app for _, app in targets if app}
-        rows = list({self.key(r): r for n, app in targets if not app for r in [self.find(n, window=window, digest=True)]}.values())
-        if any(map(self.digest_private, rows)):
-            raise pc.Trouble("I cannot read that chat")
-        one = len(rows) == 1 and not apps
-        got = [] if names and not apps else self.look()
-        rows += [r for a in got if a["ok"] for r in a["rows"] if not self.digest_private(r) and (not names or a["app"] in apps or r.get("by") in apps) and (when(r.get("updated")) >= span[0] or r["state"] in (WORKING, NEEDS_YOU))]
-        rows = list({self.key(r): dict(r) for r in rows}.values())
+            now, current, got = sources()
+            # Compare the named choices as well as the complete set. They
+            # might both be members of a provider requested alongside them.
+            def identities(group):
+                return {k: self.digest_identity(r) for k, r in group.items()}
+            if identities(named) != identities(now) or identities(selected) != identities(current):
+                raise pc.Trouble("The chats changed while I was asking. Please ask again")
+        rows = list(selected.values())
+        one = len(named) == 1 and not apps
         rows.sort(key=lambda r: -when(r.get("updated")))
         lost = [f"{APPS[a['app']]}: I could not check its chats" for a in got if self.missing_source(a) and (not names or a["app"] in apps or a["app"] == "t3")]
         return rows, his, span, one, lost, not names
@@ -1669,23 +1727,26 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
             self.read_up(mine)
 
     # ---- what is not finished ---------------------------------------------
-    def save(self, *, prune=True):
+    def save(self, *, prune=True, adding=None):
         """Open messages and answers, so that a restart loses none. Gone from the disk as soon as nothing is open."""
-        if not self.file or self.off.is_set():
-            return
         with self.lock:
+            if not self.file or self.off.is_set():
+                return False
             if self.was is None:
                 return False                    # a held or damaged queue is not an empty one
             old = {k: [x for x in self.was[k] if not prune or time.time() - x[at] < KEEP] for k, at in (("kept", "at"), ("open", "since"))}      # not taken up yet
             now = dict(kept=old["kept"] + self.kept, open=old["open"] + [dict({k: x.get(k) for k in ("conv", "receipt", "since", "owed")}, shut=x["turn"].shut) for x in self.open.values() if x["what"] == "answer"])
+            if adding is not None:
+                now["kept"].append(adding)
             try:
                 if now["kept"] or now["open"]:
                     pc.keep(self.file, json.dumps(now, ensure_ascii=False, default=str))
                 else:
                     self.file.unlink(missing_ok=True)
                 return True
-            except (OSError, pc.Trouble, RuntimeError) as e:    # RuntimeError: an app wrote into its receipt just now
+            except (OSError, pc.Trouble, RuntimeError, TypeError, ValueError) as e:    # RuntimeError: an app wrote into its receipt just now
                 self.host.log("note", text=f"agents.save: {e!r}"[:200])
+                return False
 
     def left(self):
         return self.saved(self.file)
@@ -1705,7 +1766,9 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                     if not isinstance(x, dict) or type(x.get(at)) not in (int, float) or not math.isfinite(x[at]):
                         return None
                     if key == "kept":
-                        if not all(isinstance(x.get(k), str) for k in ("app", "name", "text")) or "id" not in x or "answer" not in x:
+                        if (not all(isinstance(x.get(k), str) for k in ("app", "name", "text"))
+                                or any(not isinstance(x.get(k, ""), str) for k in ("title", "place"))
+                                or "id" not in x or "answer" not in x):
                             return None
                     elif not (isinstance(x.get("conv"), dict) and all(isinstance(x["conv"].get(k), str) for k in ("app", "id"))
                               and isinstance(x.get("receipt"), dict) and isinstance(x["receipt"].get("text"), str)):
@@ -1717,10 +1780,15 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
     def resume(self):
         rows = {(r["app"], r["id"]): r for a in self.known for r in a["rows"]}
         with self.lock:                         # nothing is saved in between, or a program that ends right here would lose them
-            if self.was is None:
+            if not self.can_resume or self.was is None or self.off.is_set():
                 return
-            was, self.was = self.was, dict(kept=[], open=[])
+            self.can_resume = False
+            # follow() can call save() under this same lock. Leave the complete
+            # file alone until every saved row has been accounted for.
+            was, self.was = self.was, None
             self.take_up(was, rows)
+            self.was = dict(kept=[k for k in was["kept"] if k["app"] not in self.hub.apps],
+                            open=[x for x in was["open"] if x["conv"]["app"] not in self.hub.apps])
 
     def take_up(self, was, rows):
         young = lambda t: time.time() - t < KEEP
@@ -1733,19 +1801,31 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
                             turn=self.book(c, x["receipt"]["text"], True, at=x["since"], windows=agentlog.BEFORE[bool(x.get("shut"))]))
         for k in was["kept"]:
             if k["app"] in self.hub.apps:
-                self.keep(k["app"], k["name"], k, k["text"], k["answer"], at=k["at"], ask=True, shut=bool(k.get("shut")))
+                self._hold(dict({key: k[key] for key in ("app", "name", "id", "text", "answer", "at")},
+                                title=k.get("title") or k["name"], place=k.get("place") or "",
+                                ask=True, shut=bool(k.get("shut"))), restored=True)
 
     def keep(self, app, name, conv, text, answer, **more):
         """A message for a chat that is not open now. ask: he is asked before it goes out, because it comes from the disk or he has not seen for which chat it is."""
         whole = {x: (conv or {}).get(x) or name * (x == "title") for x in ("title", "place")}         # its name is only the start of that, and the word that makes it private can stand behind it
         k = dict(dict(app=app, name=name, id=conv and conv["id"], text=text, answer=answer, at=time.time(), shut=agentlog.Turn(text).shut), **whole, **more)
+        self._hold(k, restored=False)
+
+    def _hold(self, k, *, restored):
+        def key(x):
+            return x["app"], x["id"] or x["name"], x["text"]
         with self.lock:
-            if not any((x["app"], x["id"] or x["name"], x["text"]) == (app, k["id"] or name, text) for x in self.kept):
+            if self.off.is_set() or (self.was is None and not restored):
+                raise pc.Trouble("I could not check the saved messages. I did not queue this one. Reopen TerpPilot and check what is waiting before trying again.")
+            if not any(key(x) == key(k) for x in self.kept):
+                # An existing worker reads kept without taking this lock. Publish
+                # only after the complete replacement is safely on disk.
+                if self.file and not restored and not self.save(adding=k):
+                    raise pc.Trouble("I could not save this message. I did not queue it. Check disk space and file access before trying again.")
                 self.kept.append(k)
             if not (self.keeper and self.keeper.is_alive()):
                 self.keeper = threading.Thread(target=self.hand_over, daemon=True)
                 self.keeper.start()
-        self.save()
 
     def still_open(self, conv):
         """A yes for a waiting message belongs to the chat and project he saw. Use its current connection."""
