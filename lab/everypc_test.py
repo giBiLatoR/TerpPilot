@@ -580,6 +580,53 @@ def folder_of(name):
 check("his D drive, however it is said", lambda: all(folder_of(x) == [str(Path("D:\\"))] for x in ("D:", "D drive", "my D: drive", "drive D", "d:\\")))
 check("  a drive that is not there, and a letter alone, are no folder", lambda: all("do not know a folder" in said(lambda: folder_of(x)) for x in ("E:", "D", "drive")))
 
+def local_filenames():
+    """A computer search still works with no planner, without sending terms anywhere or reading files."""
+    import host, pilot, threading
+    from unittest.mock import Mock
+    unavailable = Mock(side_effect=AssertionError("no model or external action"))
+    job = pilot.TerpPilot(None, Fake(ask=unavailable), unavailable)
+    job.host = owner = object.__new__(host.Host)
+    owner.s = Fake(terppilot=job)
+    files = object.__new__(system.Files)
+    files.lock, files.dirty, files.rest, files.ready, files.halt = threading.RLock(), set(), {}, {}, False
+    rows = [(n, "xlsx", 300, 1, 1) for n in ("Budget 42.xlsx", "Budget 142.xlsx", ".Budget 42.xlsx", "Private.xlsx")]
+    files.dirs = {str(HOME / "Accounts"): rows + [("Budget 42", "folder", 0, 1, 1)]}
+    app = mine(host=owner, files=files, found=["stale"], every=["stale"])
+    owner.addons = {"system": app}
+    def ask(text):
+        r = job.run(text, None, desktop=Fake(), talk=("user: previous request",))
+        assert r["status"] == "done" and r["calls"] == 0 and len(r["steps"]) == 1 and r["steps"][0]["act"] == "filenames"
+        return r["say"]
+    with patch.object(files, "find", unavailable), patch.object(files, "fresh", unavailable), patch.object(app, "open", unavailable), \
+            patch.object(tidy, "index", unavailable), patch.object(tidy.Reader, "look", unavailable), patch.object(os, "scandir", unavailable):
+        hit = ask("Search my computer for Budget 42.xlsx.")
+        assert hit.count("Budget") == 1 and "Budget 42.xlsx in Accounts" in hit and not app.found and not app.every
+        assert "off the web" in ask('Search my computer for "Budget" on Google')
+        assert "off the web" in ask('Search all of my files for "Budget" on YouTube')
+        assert "off the web" in ask('Search for "Budget" on my computer on Google')
+        assert "off the web" in ask('Search through my downloads for "Budget" on Google')
+        assert "Budget 42.xlsx" in ask('Search for "Budget 42.xlsx" on my computer')
+        assert "No matching filename" in ask('Search my computer for "Budget on Google"')
+        assert not system.reflex.local_files('"Search my computer for Budget"')
+        assert not system.reflex.local_files('Search for "music on my computer" on Google')
+        files.dirty.add("changed")
+        miss = ask("Search my PC for the lease")
+        assert "File Explorer" in miss and "incomplete" in miss
+        files.dirty.clear()
+        files.dirs = {"Desktop": rows[:1] * 6}
+        limited = ask("Search my files for Budget")
+        assert limited.count("Budget") == 5 and "incomplete" in limited
+        files.dirs = {"Desktop": rows[-1:] * 50_000 + rows[:1]}
+        assert files.filenames("budget") == ([], True)
+        files.stopped = True
+        assert "Stopped" in said(lambda: files.filenames("budget"))
+        job.spoken = ""
+        assert "Ask to search" in said(lambda: app.serve(dict(do="sys", act="filenames", words="Private"), None))
+        unavailable.assert_not_called()
+    return True
+check("search my computer stays local and bounded with the planner offline", local_filenames)
+
 def again(title, name="Taxes", program="explorer.exe", app=None):
     """He opens what is open already. Windows brings its window up again, and there is no new one."""
     s, front = mine(), []; s.windows, s.front = lambda: [(7, 1, program, title), (8, 1, "notes.exe", "Notes")], front.append; "." in name or (HOME / name).mkdir(exist_ok=True)
