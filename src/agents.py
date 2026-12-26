@@ -458,7 +458,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             if not a["ok"] or self.private(a["app"]):
                 a.update(ok=False, rows=[])
                 continue
-            if (d := self.draft) and any((r["app"], r["id"]) in d["of"] and self.veiled(r) for r in a["rows"]):
+            if (d := self.draft) and any((r["app"], r["id"]) in self.within(d) and self.digest_private(r) for r in a["rows"]):
                 self.sent_off(d)                # it was written from a chat that he has made private since
             twice = self.T3S if self.private("t3") or any(x["app"] == "t3" and x["ok"] for x in (got if "t3" in free else self.known)) else ()
             a["rows"] = [r for r in a["rows"] if r.get("kind") not in self.HIDDEN and r.get("kind") not in twice and not self.veiled(r)]
@@ -762,7 +762,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
     # ---- the steps --------------------------------------------------------
     def serve(self, step, window=None, convs=None, still=None):
-        """convs: the chats that some of the names stand for, when that is settled. still: asked right before it goes out, and raises if it may not any more."""
+        """convs: the chats that some of the names stand for, when that is settled; the others are put in too. still: asked right before it goes out, and raises if it may not any more."""
         act = step.get("act")
         if act == "status":
             return self.status(observe=getattr(step, "observe", None))
@@ -823,11 +823,11 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         text = "\n\n".join(x for x in (text, quoted) if x)
         if not text:
             raise pc.Trouble("there is nothing to send yet; what should I tell them?")
-        convs = convs or {}
+        convs = {} if convs is None else convs
         found, shut, unclear = {(c["app"], c["id"]): c for c in convs.values()}, {}, []       # all known before any is written to
         for n in [n for n in names if n not in convs]:
             try:
-                c = self.find(n, reach=True, window=window)
+                convs[n] = c = self.find(n, reach=True, window=window)
                 found[c["app"], c["id"]] = c
             except Shut as e:
                 shut[str(n)] = e
@@ -1038,8 +1038,8 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                     convs[n] = self.find(n, reach=True, window=window)
                 except Shut:
                     pass                        # that one gets it when its app is open again
-        rows = [*convs.values(), *(self.now(old["of"]).values() if old else ())]        # every chat that something in it comes from
-        apps = {a for n in names for a, how in CALLED.items() if re.search(rf"\b(?:{how})\b", n.lower())} | (old["apps"] if old else set())
+        rows = [*convs.values(), *(self.now(self.within(old)).values() if old else ())]        # every chat that something in it comes from
+        apps = {a for n in [*names, str(step.get("with") or "")] for a, how in CALLED.items() if re.search(rf"\b(?:{how})\b", n.lower())} | (old["apps"] if old else set())
         key = "prompt", text, change, *names
         with self.lock:
             if mine not in self.composing:
@@ -1086,8 +1086,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                     self.host.say(f"The message: {plain(e)}.")
             except Exception as e:
                 self.host.log("note", text=f"agents.compose: {e!r}"[:200])
+                if draft:                       # it may be there: then his next word does not send it again
+                    self.sent_off(draft)
                 if mine in self.composing:
-                    self.host.say("The message did not work out, so nothing was sent.")
+                    self.host.say("I do not know whether the message arrived. Look in that chat before you send it again." if draft else "The message did not work out, so nothing was sent.")
             finally:
                 self.composed(mine)
                 self.writing.discard(key)
@@ -1128,12 +1130,17 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         except pc.Trouble:
             return False
 
+    @staticmethod
+    def within(d):
+        """Every chat that something in that message comes from, or that it goes to. One of those may have been found only when its app was open again."""
+        return {**d["of"], **{(c["app"], c["id"]): c for c in list(d["convs"].values())}}
+
     def drafted(self, most):
         """The last message that was written for him and did not go out, if nothing in it is private as far as is known."""
         d = self.draft
         if not d or time.time() - d["at"] > most:
             return None
-        if any(map(self.digest_private, d["of"].values())) or any(map(self.private, d["apps"])) or any(self.private("t3") or self.private("t3", p["title"]) for p in d["homes"]):
+        if any(map(self.digest_private, self.within(d).values())) or any(map(self.private, d["apps"])) or any(self.private("t3") or self.private("t3", p["title"]) for p in d["homes"]):
             self.sent_off(d)
             return None
         return d
@@ -1144,8 +1151,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         if not d:
             return ""
         try:                                    # a chat can have got a private name since the last look. Nearly always there is no such message, so nobody waits for this
-            self.pool.submit(lambda: (self.now(d["of"]), self.homes(d["homes"]))).result(.5)
+            self.pool.submit(lambda: (self.now(self.within(d)), self.homes(d["homes"]))).result(.5)
         except Exception:                       # it has one, or that is not known in time
+            return ""
+        if self.drafted(600) is not d:          # forgotten or sent in the meantime
             return ""
         return (f"A message for {clear(' and '.join(map(self.name, d['convs'].values())) or ' and '.join(d['names']), 80)} was shown to him and is not sent: {json.dumps(d['got'][:1500], ensure_ascii=False)}. "
                 'To change it: {"do":"agent","act":"ask","proper":true,"change":"what he wants different"}. If he wants it sent after all: the same without change.')
@@ -1309,16 +1318,18 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
     def seen(self, conv, receipt, wait):
         """Is it in the chat? A busy one gets a moment more: it often looks busy because of this very message. It is handed over already, so an app that cannot say it now does not mean that it failed."""
-        start, got = time.time(), ""
+        start, got, odd = time.time(), "", None
         while got != "landed" and time.time() - start < (min(1.2, wait) if got else wait):
             try:
                 got = self.hub[conv["app"]].landed(conv, receipt) or got
             except NotOpen:                     # whether it arrived shows when the app is back
                 return got
-            except ConnectError:
-                pass
+            except Exception as e:              # no answer, or a file that something else has open
+                odd = e
             if got != "landed":
                 time.sleep(.1)
+        if odd and not isinstance(odd, ConnectError):
+            self.host.log("note", text=f"agents.seen: {odd!r}"[:200])
         return got
 
     def new(self, step, window=None, still=None):

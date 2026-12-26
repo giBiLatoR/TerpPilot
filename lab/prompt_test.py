@@ -109,6 +109,11 @@ def changes():
     a, h, g = made("write codex and the video edit chat in claude a proper prompt to fix the test", plain=True); x, c = a.hub["codex"], a.hub["claude"]; real = c.send; c.send = lambda *_, **__: (_ for _ in ()).throw(agents.ConnectError("claude: no answer")); both = dict(CODEX, to=["Codex", "Video edit in Claude"])
     a.serve(both); done(a, h); c.send = real; got = says(lambda: a.serve(dict(again))); check("one of two has it: his next word does not send it there again", len(x.sent) == 1 and "what should the agent do" in got and "no answer" in h.spoken[-1], (x.sent, got, h.spoken))
     a, h, g = made(ASK_CODEX, plain=True); x = a.hub["codex"]; x.landed = lambda *_: (_ for _ in ()).throw(agents.ConnectError("codex: no answer")); a.serve(CODEX); done(a, h); check("it took the message and then does not answer: it is out, and is not sent again", len(x.sent) == 1 and "checking that it arrives" in h.spoken[-1] and "what should the agent do" in says(lambda: a.serve(dict(again))), (x.sent, h.spoken)); a.stop()
+    for landed, why in ((PermissionError(13, "in use"), "it cannot read there whether it arrived"), (None, "something else goes wrong after that")):
+        a, h, g = made(ASK_CODEX, plain=True); x = a.hub["codex"]; push = a.push
+        if landed: x.landed = lambda *_: (_ for _ in ()).throw(landed)
+        else: a.push = lambda what, *_, **k: (_ for _ in ()).throw(RuntimeError("x")) if what == "sent" else push(what, *_, **k)
+        a.serve(CODEX); done(a, h); check(f"{why}: he hears that, and it is not sent again", len(x.sent) == 1 and ("checking that it arrives" if landed else "do not know whether the message arrived") in h.spoken[-1] and "what should the agent do" in says(lambda: a.serve(dict(again))), (x.sent, h.spoken)); a.push = push; a.stop()
     a, h, g = made(ASK_CODEX, plain=True); x = a.hub["codex"]; real = x.send; x.send = lambda *_, **__: (_ for _ in ()).throw(agents.ConnectError("codex: no answer")); a.serve(CODEX); done(a, h); x.send, n = real, len(h.spoken); a.serve(again); done(a, h, n + 1); check("nobody has it, because the app did not take it: he can send it after all", len(x.sent) == 1 and x.sent[0][1] == GOOD, (x.sent, h.spoken))
 
 
@@ -132,6 +137,7 @@ def fresh():
         elif "asked" in when: h.yes = named
         else: a.serve(NEW, g); done(a, h); h.yes = named
         a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"]) if "instead" in when else NEW, g); quiet(a); check(f"the project gets a private name {when}: it goes no further", not sent() and len(h.cards) == ("asked" in when) + 2 * ("instead" in when) and len(h.mind.got) == ("model" not in when) and "is not sent" not in a.around(), (sent(), h.cards, h.spoken)); W.projects[1]["title"] = called; shown()
+    a, h, g = made("start a new thread in the weather notes project with codex and a proper prompt to show the wind too", text); h.yes = lambda: hide("Codex") or True; a.serve(dict(NEW, **{"with": "Codex"}), g); quiet(a); shown(); check("Codex is to work in it, and is private by the time he says yes: the same", len(h.cards) == 1 and "with Codex" in h.cards[0][0] and not sent(), (h.cards, sent(), h.spoken))
     a, h, g = made("start a new codex chat with a proper prompt to fix it", plain=True); h.yes = lambda: hide("Codex") or True; a.serve(dict(NEW, app="Codex")); quiet(a); shown(); check("Codex is private by the time he says yes: no new chat in it", len(h.cards) == 1 and not a.hub["codex"].talk, h.cards)
 
 
@@ -158,6 +164,15 @@ def wrong():
     a, h, g = made(ASK_CODEX, plain=True); x = a.hub["codex"]; h.yes = lambda: setattr(x, "down", agents.ConnectError("codex: no list")) or True; a.serve(CODEX); done(a, h); x.down = None; check("the app does not say what it is called now: nothing goes out, and he can still send it", not x.sent and not a.kept and "could not verify" in h.spoken[-1] and a.draft, (x.sent, h.spoken))
     a, h, g = made(ASK_CODEX, plain=True); x = a.hub["codex"]; row, x.down = x.rows[0], agents.NotOpen("codex: Codex is not open"); a.look(); hide("Diary"); h.mind.meanwhile = lambda: setattr(x, "down", None); h.yes = lambda: x.rows.__setitem__(0, (row[0], "Diary", *row[2:])) or True; a.serve(CODEX); quiet(a); shown()
     check("its app opens while it is written, and the chat gets a private name while he is asked: nothing goes there", len(h.cards) == 1 and not x.sent and not a.kept, (h.cards, x.sent, h.spoken))
+    for named in ("while the card is up", "after he said no"):
+        a, h, g = made("write codex and the video edit chat in claude a proper prompt to fix the test", plain=True, yes=False); x = a.hub["codex"]; row, x.down = x.rows[0], agents.NotOpen("codex: Codex is not open"); a.look(); hide("Diary"); h.mind.meanwhile = lambda: setattr(x, "down", None); name = lambda: x.rows.__setitem__(0, (row[0], "Diary", *row[2:]))
+        if "card" in named: h.yes = name
+        a.serve(CODEX); done(a, h); "card" in named or name(); there, n = a.around(), len(h.mind.got); got = [says(lambda: a.serve(dict(act="ask", proper=True, to=["Video edit in Claude"], **more))) for more in (dict(change="shorter"), {})]; quiet(a); shown()
+        check(f"its app opened while it was written, and that chat gets a private name {named}: the brain is not told, and it goes to no other one", len(h.cards) == 1 and "is not sent" not in there and len(h.mind.got) == n and not a.hub["claude"].sent and not x.sent, (h.cards, there, got))
+    model = W.threads[0]["modelSelection"]; W.threads[0]["modelSelection"] = dict(instanceId="claudeAgent", model="opus[1m]"); a, h, g = made(ASK, yes=False); hide("Codex"); h.yes = lambda: W.threads[0].update(modelSelection=model) or True; a.serve(FIX, g); quiet(a); there = a.around(); got = says(lambda: a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"], change="shorter"), g)); quiet(a); shown()
+    check("Codex is private, and works in that thread by the time he says yes: it goes nowhere, and the brain is not told", len(h.cards) == 1 and not sent() and "is not sent" not in there and len(h.mind.got) == 1, (sent(), there, got))
+    for what, now in dict(forget=lambda a: a.forget(0), stop=lambda a: a.stop()).items():
+        a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); real = a.now; a.now = lambda *z: (real(*z), now(a))[0]; check(f"{what} while the brain is being told: it is not told", "is not sent" not in a.around() and a.draft is None)
     a, h, g = made(ASK_CODEX, plain=True, yes=False); a.hub["codex"].down = agents.NotOpen("codex: Codex is not open"); a.look(); a.serve(CODEX); done(a, h); there = "is not sent" in a.around(); hide("Codex"); check("Codex is closed, and private since he said no: the brain is not told", there and "is not sent" not in a.around(), a.around()); shown()
     a, h, g = made(ASK); hide("Diary"); h.yes = lambda: (W.threads[0].update(title="Diary"), h.known.append(a.around()))[0]; a.serve(FIX, g); quiet(a); shown(); check("it gets a private name while the card is up: the brain is not told, also before the next look", len(h.known) == 1 and "Keep the session" not in h.known[0], h.known)
     for what in ("stop", "letgo", "forget"):
