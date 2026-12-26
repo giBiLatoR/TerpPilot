@@ -729,6 +729,8 @@ For a question about the text use page."""
         want = {(at[0] + 1 + y, at[1] + x): plain(v) for y, r in enumerate(rows) for x, v in enumerate(r) if v is not None}
         if not want or len(want) > MOST:
             raise Trouble(f"that is more than the {MOST} cells I type into in one go" if want else "there is nothing to put there")
+        if ":" in str(step["at"]) and any(r > at[2] + 1 or c > at[3] for r, c in want):
+            raise Trouble(f"those values would go outside {called(at)}, so nothing was changed")
         place = called((min(r for r, _ in want) - 1, min(c for _, c in want), max(r for r, _ in want) - 1, max(c for _, c in want)))
         key, was = self.fits(window), self.walk(window, want)
         new = {c: v for c, v in want.items() if not held(v, was[c])}

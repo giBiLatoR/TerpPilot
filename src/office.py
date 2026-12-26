@@ -1161,6 +1161,8 @@ They are checked here, so end with done and no checks. Answer questions about th
             wide = at[3] - at[1] + 1
             rows = [rows[0] * wide] * (at[2] - at[0] + 1)
         box = at[0], at[1], at[0] + len(rows) - 1, at[1] + wide - 1
+        if ":" in str(step["at"]) and (box[2] > at[2] or box[3] > at[3]):
+            raise Trouble(f"those values would go outside {called(at)}, so nothing was changed")
         new, was = [[cooked(v) for v in r + [None] * (wide - len(r))] for r in rows], app.formulas(box)
         pairs = [(str(old), v) for a, b in zip(was, new) for old, (v, _) in zip(a, b) if v is not None and str(old) != v]
         lost, empty, reaches = [old for old, v in pairs if old], [old for old, v in pairs if not BLANK.fullmatch(old) and BLANK.fullmatch(v)], [v for _, v in pairs if effects.reaches(v)]
