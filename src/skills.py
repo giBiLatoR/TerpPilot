@@ -169,6 +169,8 @@ def inside(folder):
     more = data(folder / ".claude-plugin/plugin.json").get("skills")
     for x in dict.fromkeys(["skills", *(y for y in ([more] if isinstance(more, str) else more if isinstance(more, list) else ()) if isinstance(y, str))]):
         try:
+            if "\0" in x:                       # older Python on Windows takes the part before it as the whole path
+                continue
             to = Path(os.path.realpath(folder / x))
             if to.is_relative_to(os.path.realpath(folder)):
                 yield from folders(to)
