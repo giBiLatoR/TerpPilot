@@ -122,10 +122,11 @@ def pretend():
         for key in ("value", "shows"):
             lack = plain.lacks(dict(id=1, **{key: "1234"}), dict(label="Account number", value="5678"))
             check(f"a private box gives away neither number ({key})", "1234" not in lack and "5678" not in lack, lack)
+        check("when there is no proof it does not say it did it", "I did it" not in plain.unseen("", "") + plain.unshown(""), (plain.unseen("", ""), plain.unshown("")))
         long = plain.why("the page says " + "word " * 60); check("cut between two words", long.endswith("word ...") and len(long) < 170, long)
         for code in tongue.ALL:
             tongue.code = code; texts = [plain.failed("he said no"), plain.stuck(dict(do="click", id=1), "Save", "'Save' is disabled", 2), plain.stuck(dict(do="menu", path=["File", "Save"]), "", "UIA failed", 0), plain.stuck(dict(do="click", id=1), "Save", "UIA timeout", 1), plain.stuck(dict(do="click", id=1), "Save", "I did not get that step right", 0), plain.why("the window did not react"), "I found no way to do the rest. Say it in other words, or tell me what to press.", plain.broke(0), plain.broke(1), plain.broke(3),
-                                          plain.unseen("pressed Save", plain.lacks("Saved"), ["Ready"]), plain.unseen("", plain.lacks(dict(id=1, selected=True), dict(label="Wi-Fi"))), plain.unshown(""), plain.declined("Press Save", 1), plain.declined("Press Save")]
+                                          plain.unseen("pressed Save", plain.lacks("Saved"), ["Ready"]), plain.unseen("", plain.lacks(dict(id=1, selected=True), dict(label="Wi-Fi"))), plain.unshown(""), plain.unshown("OK."), plain.declined("Press Save", 1), plain.declined("Press Save")]
             left = [t for t in map(tongue.say, texts) if re.search(r"\b(?:the|I|did|step|steps|went|you)\b", t.replace("I passi", "").replace("I 2 passi", ""))]; check(f"all of it in {code}", not left, left)
         tongue.code = "en"
     # nothing in the program says it the old way any more

@@ -311,6 +311,7 @@ for name, want, *how in (
     ("he also wanted something done", "unproven", "open the next one, tell me how many people live there and save the page", [B], "Rivertown has 48,210 people in the county of Marlow."),
     ("the page was read before it had changed", "done", "open the next one", [B, None], "Here it is.", 0, True)):
     got = run(*how); check(f"{name}: {want}", got[0] == want, got)
+    if want == "unproven": check(f"{name}: he hears the doubt before the claim", how[2] in got[1] and not got[1].startswith(how[2]), got)
 
 
 # ---- an address that leads to the page he is on already. It came, and nothing looks different: that was "the page is taking too long to load", 10 to 25 seconds later

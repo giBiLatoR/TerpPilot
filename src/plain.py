@@ -133,12 +133,12 @@ def lacks(check, row=None):
 def unseen(did, lack, new=()):
     """All steps ran, and nobody knows whether it worked."""
     says = " / ".join(json.dumps(short(t, 60), ensure_ascii=False) for t in new)
-    return " ".join(tongue.say(x) for x in (f"I {did or 'did it'}, but {tongue.say(lack or 'I cannot see that it changed anything')}.", f"It says {says} now." if says else "", "Tell me if that is not what you wanted.") if x)
+    return " ".join(tongue.say(x) for x in (f"I {did or 'tried'}, but {tongue.say(lack or 'I cannot see that it changed anything')}.", f"It says {says} now." if says else "", "Tell me if that is not what you wanted.") if x)
 
 
 def unshown(say):
     """It ran, the brain says that it is done, and the window has no sign of it."""
-    return f"{say or tongue.say('I did it.')} {tongue.say('The window does not show it, though.')}"
+    return tongue.say(f"I cannot verify this from the window: {say}" if say else "I cannot tell from the window whether it worked. Check the result before trying again.")
 
 
 def broke(ran):
