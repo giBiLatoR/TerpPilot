@@ -340,6 +340,17 @@ class Shut(pc.Trouble):
         self.app = app
 
 
+class Written:
+    """One message that a model writes for him: what it comes from and where it goes, from his words until it is sent."""
+    def __init__(self):
+        self.of, self.convs, self.homes, self.apps, self.jobs = {}, {}, [], set(), set()      # the chats that it comes from, those that it goes to by his names for them, projects of T3 Code, apps and agents, new threads as (project, model)
+        self.shut = False                       # something of that was seen to be private. It stays so, also if that is over a moment later
+
+    def chats(self):
+        """Every chat of it. One that it goes to may be found only when its app is open again."""
+        return {**self.of, **{(c["app"], c["id"]): c for c in list(self.convs.values())}}
+
+
 class Agents:
     DO = {"agent"}
     composing, draft = frozenset(), None        # nothing is being written for him, see compose()
@@ -459,12 +470,15 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             if pending is not None:
                 pending.clear()
             return [dict(app=n, ok=False, why="the private list changed", rows=[]) for n in asked]
+        d = self.draft
+        for m in {*self.composing, *([d["mine"]] if d else [])}:
+            self.spoiled(m, [r for a in got if a["ok"] for r in a["rows"]])
+        if d and d["mine"].shut:
+            self.sent_off(d)
         for a in got:
             if not a["ok"] or self.private(a["app"]):
                 a.update(ok=False, rows=[])
                 continue
-            if (d := self.draft) and any((r["app"], r["id"]) in self.within(d) and self.digest_private(r) for r in a["rows"]):
-                self.sent_off(d)                # it was written from a chat that he has made private since
             twice = self.T3S if self.private("t3") or any(x["app"] == "t3" and x["ok"] for x in (got if "t3" in free else self.known)) else ()
             a["rows"] = [r for r in a["rows"] if r.get("kind") not in self.HIDDEN and r.get("kind") not in twice and not self.veiled(r)]
         got += [dict(app=n, ok=False, why=privacy.CLOSED.format(self.private(n) or APPS.get(n, n)), rows=[]) for n in asked if n not in free]
@@ -856,7 +870,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         had = self.partly[1] if self.partly and self.partly[0] == text and time.time() - self.partly[2] < 60 else set()
         self.partly = None
         if still:
-            still(list(found.values()))
+            still()
         names = {k: self.name(c) for k, c in found.items() if k not in had}
         team = dict(text=text, names=names, convs=found, got={}, lost={}) if act == "compare" and len(names) > 1 else None
         jobs = [(k, c, self.pool.submit(self.deliver, c, text, act != "send", team=team, said=said, asked=asks[k])) for k, c in found.items() if k not in had]
@@ -1003,7 +1017,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
     def compose(self, step, window=None):
         """"Write Codex a proper prompt for ...": a model makes a whole message of his few words, with what is known about the work. He sees all of it before it goes out, and can have it changed."""
-        mine, writer = object(), None
+        mine, writer = Written(), None
         with self.lock:                         # from here on "stop" ends this one
             self.composing.add(mine)
         try:
@@ -1020,7 +1034,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
 
     def composer(self, step, window, mine):
         """(what he hears now, the thread that writes and shows it). A question about whom he means, or which project, comes at once and not after the writing."""
-        new, old, where, convs, homes, was = step["act"] == "new", None, None, {}, [], {}
+        new, old, where, convs = step["act"] == "new", None, None, {}
         to = new and step.get("app") or step.get("to") or step.get("app") or ""
         names = [str(n) for n in (to if isinstance(to, list) else [to]) if n]
         text, change = (privacy.scrub(str(step.get(k) or "").strip()) for k in ("text", "change"))
@@ -1028,10 +1042,10 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             old = self.drafted(1800)
             if not old:
                 raise pc.Trouble("I have no message here that I could change" if change else "what should the agent do?")
-            text, same, (was, homes) = old["text"], names in ([], old["names"]), self.again(old)
+            text, same, (mine.of, mine.homes) = old["text"], names in ([], old["names"]), self.afresh(old["mine"])
             step = {**old["step"], **{k: step[k] for k in ("folder", "with") if step.get(k)}, "act": old["step"]["act"] if same else step["act"]}
             new, names = step["act"] == "new", names or old["names"]
-            convs = {n: was[c["app"], c["id"]] for n, c in old["convs"].items()} if same else {}
+            convs = {n: mine.of[c["app"], c["id"]] for n, c in old["mine"].convs.items()} if same else {}
         if not names:
             raise pc.Trouble("which agent do you mean?")
         if new:
@@ -1039,7 +1053,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             if re.search(rf"\b(?:{CALLED['t3']})\b", names[0].lower()) or self.t3s(window):
                 where = self.project(step.get("folder"), False, window, text)[0]
                 step["folder"] = where["folder"]        # what he says next, "shorter", names no project any more
-                homes = [where, *homes]
+                mine.homes = [where, *mine.homes]
             elif not re.search(rf"\b(?:{CALLED['codex']}|{CALLED['agy']})\b", names[0].lower()):
                 raise pc.Trouble("I can start a new chat in Codex, Antigravity or T3 Code only")
         elif not convs:
@@ -1048,30 +1062,29 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                     convs[n] = self.find(n, reach=True, window=window)
                 except Shut:
                     pass                        # that one gets it when its app is open again
-        rows = [*convs.values(), *was.values()]         # every chat that something in it comes from
-        apps = {a for n in names for a, how in CALLED.items() if re.search(rf"\b(?:{how})\b", n.lower())}
+        mine.convs, apps = convs, {a for n in names for a, how in CALLED.items() if re.search(rf"\b(?:{how})\b", n.lower())}
         model = str(step.get("with") or "").strip() or next((APPS[a] for a in ("claude", "codex", "agy") if a in apps), None)         # as in new()
-        jobs = ({(where["id"], model)} if new and where else set()) | (old["jobs"] if old else set())
-        apps |= self.workers(jobs) | (old["apps"] if old else set())
-        for x in apps:
+        mine.jobs = ({(where["id"], model)} if new and where else set()) | (old["mine"].jobs if old else set())
+        mine.apps = apps | self.workers(mine.jobs) | (old["mine"].apps if old else set())
+        for x in mine.apps:
             if shut := self.private(x):
                 raise pc.Trouble(f"{APPS.get(x, x)}: {privacy.CLOSED.format(shut)}")
         key = "prompt", text, change, *names
         with self.lock:
             if mine not in self.composing:
                 return "Stopped", None
-            if key in self.writing or old and not change and old["mine"] in self.composing:         # said twice: one message, one question
+            if key in self.writing or old and not change and {old["mine"], old.get("again")} & self.composing:         # said twice: one message, one question
                 return "I am at that message already", None
             if old and self.draft is not old:       # it went out while this one was looked up, or something in it was private for a moment
                 raise pc.Trouble("I have no message here any more")
             self.writing.add(key)
             self.composing.discard(old and old["mine"])          # a yes on the card that this one takes the place of sends nothing any more
             if old and not change:
-                old["mine"] = mine              # said once more, under another name of that chat: still one message
+                old["again"] = mine             # said once more, under another name of that chat: still one message
 
-        def still(to=()):
-            """Each of these can take a while: a model that starts, a card that waits for him. By then he may have let go of it, or have made something private that it comes from or goes to. to: chats that were found just now."""
-            if mine in self.composing and not self.unchanged([*rows, *to], homes, jobs, apps):
+        def still():
+            """Each of these can take a while: a model that starts, a card that waits for him. By then he may have let go of it, or have made something private that it comes from or goes to."""
+            if mine in self.composing and (not self.unchanged(mine) or mine.shut):
                 raise pc.Trouble("I could not verify that chat again, so nothing was sent")
             if mine not in self.composing:
                 raise pc.Declined("he let go of it")
@@ -1079,20 +1092,15 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         def go(said=agentlog.wish(self.host)):
             agentlog.mine.said, draft = said, None          # by then he may have said something else
 
-            def out(to=()):
+            def out():
                 """The same after his yes, right before it goes out."""
-                still(to)
-                with self.lock:
-                    if mine not in self.composing:
-                        raise pc.Declined("he let go of it")
-                    if self.draft is not draft:     # something in it was private for a moment
-                        raise pc.Trouble("I could not verify that chat again, so nothing was sent")
-                    draft["out"] = True
+                still()
+                draft["out"] = True
             try:
                 got, more = (old["got"], []) if old and not change else self.worded(text, change, old, convs, names, where, said, still)
                 with self.showing:              # one after the other: "shorter" is about the one that he sees
                     still()
-                    draft = dict(step=step, names=names, convs=convs, of={(r["app"], r["id"]): r for r in rows}, homes=homes, apps=apps, jobs=jobs, text="\n".join(filter(None, (text, change))), got=got, at=time.time(), mine=mine)
+                    draft = dict(step=step, names=names, text="\n".join(filter(None, (text, change))), got=got, at=time.time(), mine=mine)
                     with self.lock:
                         if mine not in self.composing:
                             return
@@ -1137,12 +1145,12 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         except ConnectError as e:
             raise pc.Trouble(f"{APPS['t3']}: {plain(e)}")
 
-    def afresh(self, rows, homes, jobs, apps):
-        """(these chats, these projects of T3 Code) as they are now. Raises if one of them is gone or private, or one of the apps is, or an agent that would work there; that one is put in apps.
+    def afresh(self, m):
+        """(the chats, the projects of T3 Code) of that message as they are now. Raises if one of them is gone or private, or one of the apps is, or an agent that would work there; that one is put to the apps.
         T3 Code comes last and answers once, for all of it: with a second answer, one of them could have a private name in it that nobody looks at."""
-        keys = {(r["app"], r["id"]) for r in rows}
-        asked = {a for a, _ in keys} | ({"t3"} if homes or jobs else set())
-        if any(map(self.private, asked | apps)):        # then it is not even asked
+        keys = set(m.chats())
+        asked = {a for a, _ in keys} | ({"t3"} if m.homes or m.jobs else set())
+        if self.spoiled(m):                     # then nobody is asked
             raise pc.Trouble("that is private")
         got, now, there = self.look(only=sorted(asked - {"t3"})) if asked - {"t3"} else [], {}, {}
         if "t3" in asked:
@@ -1150,7 +1158,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 t3 = self.hub["t3"].once()
                 got += self.look(only=["t3"], t3=t3)
                 there = {p["id"]: p for p in t3.projects()}
-                apps.update(self.workers(jobs, t3))
+                m.apps |= self.workers(m.jobs, t3)
             except pc.Trouble:
                 raise
             except Exception as e:              # also when an update of the app changed something under us, as in the hub
@@ -1160,39 +1168,41 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 if key in now:                  # two of that name: nobody knows which one it is
                     raise pc.Trouble("I do not know which chat that is any more")
                 now[key] = r
+        homes = [there.get(p["id"]) for p in m.homes]
+        if any(self.private("t3", p["title"]) for p in homes if p):
+            m.shut = True
         for app, _ in keys - set(now):
             raise pc.Trouble(next((f"{APPS[app]}: {a['why']}" for a in got if a["app"] == app and not a["ok"]), "I do not see that chat any more"))
-        homes = [there.get(p["id"]) for p in homes]
-        if not all(homes) or any(self.private("t3", p["title"]) for p in homes) or any(map(self.digest_private, now.values())) or any(map(self.private, list(apps))):
+        if self.spoiled(m, now.values()) or not all(homes):
             raise pc.Trouble("that is private, or not there any more")
         return now, homes
 
-    def unchanged(self, rows, homes, jobs, apps):
-        """Are these chats and projects still there under the same name, and is none of them private, nor whoever works there?"""
+    def unchanged(self, m):
+        """Are its chats and projects still there under the same name, and is none of them private, nor whoever works there?"""
         try:
-            now, there = self.afresh(rows, homes, jobs, apps)
+            now, there = self.afresh(m)
         except pc.Trouble:
             return False
-        return there == homes and all(self.digest_identity(r) == self.digest_identity(now[r["app"], r["id"]]) for r in rows)
+        return there == m.homes and all(self.digest_identity(r) == self.digest_identity(now[k]) for k, r in m.chats().items())
 
-    @staticmethod
-    def within(d):
-        """Every chat that something in that message comes from, or that it goes to. One of those may have been found only when its app was open again."""
-        return {**d["of"], **{(c["app"], c["id"]): c for c in list(d["convs"].values())}}
+    def spoiled(self, m, rows=()):
+        """Is something in that message private, as far as is known, or in these rows that an app has just given? Then it is not used any more."""
+        chats, homes = m.chats(), {p["id"] for p in m.homes}
+        chats = [*chats.values(), *(r for r in rows if (r["app"], r["id"]) in chats)]
+        titles = [p["title"] for p in m.homes] + [r.get("place") or "" for r in rows if r.get("_project") in homes]
+        if any(map(self.digest_private, chats)) or any(map(self.private, list(m.apps))) or any(self.private("t3", x) for x in titles):
+            m.shut = True                       # and never False again: several threads look at the same time
+        return m.shut
 
     def drafted(self, most):
         """The last message that was written for him and did not go out, if nothing in it is private as far as is known."""
         d = self.draft
         if not d or time.time() - d["at"] > most:
             return None
-        if any(map(self.digest_private, self.within(d).values())) or any(map(self.private, list(d["apps"]))) or any(self.private("t3") or self.private("t3", p["title"]) for p in d["homes"]):
+        if self.spoiled(d["mine"]):
             self.sent_off(d)
             return None
         return d
-
-    def again(self, d):
-        """The chats and the projects of that message as they are now. Raises as afresh() does."""
-        return self.afresh(self.within(d).values(), d["homes"], d["jobs"], d["apps"])
 
     def about_draft(self):
         """He may want it changed."""
@@ -1200,12 +1210,12 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         if not d:
             return ""
         try:                                    # a chat can have got a private name since the last look. Nearly always there is no such message, so nobody waits for this
-            self.pool.submit(self.again, d).result(.5)
+            self.pool.submit(self.afresh, d["mine"]).result(.5)
         except Exception:                       # it has one, or that is not known in time
             return ""
         if self.drafted(600) is not d:          # forgotten or sent in the meantime
             return ""
-        return (f"A message for {clear(' and '.join(map(self.name, d['convs'].values())) or ' and '.join(d['names']), 80)} was written for him and is not sent: {json.dumps(d['got'][:1500], ensure_ascii=False)}. "
+        return (f"A message for {clear(' and '.join(map(self.name, d['mine'].convs.values())) or ' and '.join(d['names']), 80)} was written for him and is not sent: {json.dumps(d['got'][:1500], ensure_ascii=False)}. "
                 'To change it: {"do":"agent","act":"ask","proper":true,"change":"what he wants different"}. If he wants it sent after all: the same without change.')
 
     def worded(self, text, change, old, convs, names, where, said, still):

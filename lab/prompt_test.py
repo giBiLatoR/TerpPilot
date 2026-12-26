@@ -15,6 +15,7 @@ KEY = "ghp_" + "abcdefghij0123456789" * 2
 GOOD = "Make the three calls at the same time.\nKeep the session as it is.\nDone when the form shows sooner.\nTell me the times before and after."
 MADE_UP = "Fix it in src/other.js, please, and tell me."
 FIX, CODEX = dict(act="ask", proper=True, to=["the login page thread"], text="fix it"), dict(act="send", proper=True, to=["Codex"], text="fix the test")
+NEW = dict(act="new", proper=True, app="T3 Code", text="show the wind too")
 ASK, ASK_CODEX = "write the login page thread a proper prompt to fix it", "write codex a proper prompt to fix the test"
 
 
@@ -40,6 +41,13 @@ def made(said, *texts, yes=True, at="a1", plain=False):
     def brain(kind="fast", whose=None): h.owners.append(whose); return h.mind
     def approve(what, item="", many=()): h.cards.append((what, list(many) or [item])); return h.yes() if callable(h.yes) else h.yes
     h.brain, h.forget, h.approve = brain, h.over.append, approve; return a, h, g
+
+
+def after(a, then):
+    """Right after the next look at everything that a message comes from and where it goes."""
+    real = a.afresh
+    def once(m): a.afresh = real; got = real(m); then(); return got
+    a.afresh = once
 
 
 def done(a, h, n=1): return until(lambda: not a.writing and len(h.spoken) >= n)
@@ -103,7 +111,7 @@ def changes():
     a, h, g = made("write this thread a proper prompt to fix it"); g.url = ""; h.mind.meanwhile = lambda: setattr(g, "at", "b2"); a.serve(dict(FIX, to=["this thread"]), g); done(a, h); check('"this thread" is the one that he was in when he said it', [x[0] for x in sent()] == ["a1"], sent())
     a, h, g = made(ASK, GOOD, second); h.yes = lambda: len(h.cards) > 1 or bool(a.serve(dict(again, change="shorter"), g)); a.serve(FIX, g); quiet(a); check("a yes on the card that a newer one took the place of sends nothing", len(h.cards) == 2 and len(sent()) == 1 and second in sent()[0][1], (h.cards, sent()))
     a, h, g = made(ASK); h.yes = lambda: len(h.cards) > 1 or bool(says(lambda: a.serve(again, g))); a.serve(FIX, g); done(a, h); check("asked for once more while the card is up: one message", len(sent()) == 1 and len(h.cards) == 1, (sent(), h.cards))
-    a, h, g = made(ASK); real, up, looked, yes = a.again, threading.Event(), threading.Event(), threading.Event(); h.yes = lambda: up.set() or yes.wait(9); a.serve(FIX, g); up.wait(9); a.again = lambda d: (real(d), looked.set(), until(lambda: a.draft is None))[0]
+    a, h, g = made(ASK); up, looked, yes = threading.Event(), threading.Event(), threading.Event(); h.yes = lambda: up.set() or yes.wait(9); a.serve(FIX, g); up.wait(9); after(a, lambda: (looked.set(), until(lambda: a.draft is None)))
     later = threading.Thread(target=lambda: h.known.append(says(lambda: a.serve(again, g)))); later.start(); looked.wait(9); yes.set(); later.join(20); quiet(a); check("asked for once more, and it goes out while that is looked up: one message", len(sent()) == 1 and len(h.cards) == 1 and "no message here any more" in str(h.known), (sent(), h.cards, h.known))
     a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); h.yes = lambda: bool(h.known.append(says(lambda: a.serve(dict(again, to=["login page in T3 Code"]), g)))) or True; a.serve(again, g); quiet(a); check("asked for twice, by two names of the same chat: one message", len(sent()) == 1 and len(h.cards) == 2 and "already" in str(h.known), (sent(), h.cards, h.known))
     a, h, g = made(ASK, GOOD, "This one is for the Firefox thread and nobody has seen it.", second); more = lambda: (a.serve(dict(FIX, to=["the firefox menu thread"]), g), until(lambda: len(h.mind.got) == 2), time.sleep(.1), "Keep the session" in a.around() and "nobody has seen it" not in a.around() and h.known.append("first"))
@@ -124,7 +132,7 @@ def changes():
 
 def fresh():
     """A new chat, in the project he named."""
-    folder = Path(W.projects[1]["workspaceRoot"]); folder.mkdir(parents=True, exist_ok=True); (folder / "forecast.py").write_text("x", "utf-8"); (folder / ".secret").write_text("x", "utf-8"); NEW = dict(act="new", proper=True, app="T3 Code", text="show the wind too")
+    folder = Path(W.projects[1]["workspaceRoot"]); folder.mkdir(parents=True, exist_ok=True); (folder / "forecast.py").write_text("x", "utf-8"); (folder / ".secret").write_text("x", "utf-8")
     text = "Show the wind too.\nStart in forecast.py.\nLeave the rain as it is.\nTell me how you checked it."
     a, h, g = made("start a new thread in the weather notes project with a proper prompt to show the wind too", text, "Show the wind.\nOnly that.\nStart in forecast.py.\nTell me when it is done.", yes=False); a.serve(NEW, g); done(a, h); got = h.mind.got[0]
     check("what lies in its folder is known", len(h.mind.got) == 1 and "forecast.py" in got and ".secret" not in got and "knows nothing but this message" in got, got[-400:]); check("he sees where it goes", h.cards == [("Send this to a new chat in weather notes in T3 Code", text.split("\n"))], h.cards)
@@ -172,10 +180,17 @@ def fresh():
     for then in (claude, codex): W.projects[1]["defaultModelSelection"] = codex; a, h, g = made("start a new thread in the weather notes project with a proper prompt to show the wind too", text); h.yes = lambda: W.projects[1].update(defaultModelSelection=then) or True; a.serve(NEW, g); done(a, h); check("none of them is private: it begins there, also if another one works there by now", len(sent()) == 1, (sent(), h.spoken)); W.threads.pop()
     W.projects[1]["defaultModelSelection"] = standing
     for name in ("weather notes", "T3 Code", "Codex"):
-        W.projects[1]["defaultModelSelection"] = codex; a, h, g = made("start a new thread in the weather notes project with a proper prompt to show the wind too", text, yes=False); a.serve(NEW, g); done(a, h); real, there = a.again, "is not sent" in a.around()
-        a.again = lambda d: (real(d), hide(name))[0]; told = a.around(); shown(); check(f"{name} gets private while the brain is being told: it is not told", there and "is not sent" not in told and a.draft is None, told)
+        W.projects[1]["defaultModelSelection"] = codex; a, h, g = made("start a new thread in the weather notes project with a proper prompt to show the wind too", text, yes=False); a.serve(NEW, g); done(a, h); there = "is not sent" in a.around()
+        after(a, lambda: hide(name)); told = a.around(); shown(); check(f"{name} gets private while the brain is being told: it is not told", there and "is not sent" not in told and a.draft is None, told)
     W.projects[1]["defaultModelSelection"] = standing
+    a, h, g = made("start a new thread in the weather notes project with a proper prompt to show the wind too", text, yes=False); a.serve(NEW, g); done(a, h); hide("Diary"); named(); one = a.around(); W.projects[1]["title"] = called; two = a.around(); h.yes = True; got = says(lambda: a.serve(dict(act="ask", proper=True), g)); quiet(a); shown()
+    check("the project had a private name when the brain was to be told: that message is gone for good", "is not sent" not in one + two and "what should the agent do" in got and not sent(), (one, two, got, sent()))
     a, h, g = made("start a new codex chat with a proper prompt to fix it", plain=True); h.yes = lambda: hide("Codex") or True; a.serve(dict(NEW, app="Codex")); quiet(a); shown(); check("Codex is private by the time he says yes: no new chat in it", len(h.cards) == 1 and not a.hub["codex"].talk, h.cards)
+
+
+def moment(a, project=False):
+    """It has a private name, somebody looks at the apps, and it has its old name again."""
+    x = W.projects[1] if project else W.threads[0]; was = x["title"]; x["title"] = "Diary"; a.look(); x["title"] = was
 
 
 def wrong():
@@ -198,9 +213,18 @@ def wrong():
     tries = [says(lambda: a.serve(dict(act="ask", proper=True, **x), g)) for x in (dict(change="shorter"), dict(to=["the firefox menu thread"]), dict(to=["the firefox menu thread"], change="shorter"))]; quiet(a); shown(); check("private since he said no: it is not told, not changed and goes to no other one", not there and len(h.mind.got) == n and not sent() and all("Trouble" in str(x) for x in tries), (there, tries, sent()))
     a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); n = len(h.mind.got); hide("Diary"); W.threads[0]["title"] = "Diary"; got = says(lambda: a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"], change="shorter"), g)); quiet(a); shown(); check("it has a private name since: the same", len(h.mind.got) == n and not sent(), (got, sent()))
     for step in ({}, dict(change="shorter")):
-        a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); hide("Diary"); real, h.yes, n = a.again, True, len(h.mind.got); a.again = lambda d: (real(d), W.threads[0].update(title="Diary"), a.look(), W.threads[0].update(title="Login page"))[0]
+        a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); hide("Diary"); h.yes, n = True, len(h.mind.got); after(a, lambda: moment(a))
         got = says(lambda: a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"], **step), g)); quiet(a); shown(); check(f"it had a private name for a moment while {'a change' if step else 'another chat for it'} was looked up: it was dropped, and stays so", len(h.mind.got) == n and not sent() and len(h.cards) == 1 and "no message here any more" in got, (got, sent()))
-    a, h, g = made(ASK); hide("Diary"); h.yes = lambda: (W.threads[0].update(title="Diary"), a.look(), W.threads[0].update(title="Login page")) and True; a.serve(FIX, g); quiet(a); shown(); check("it had one for a moment while the card was up: it does not go out", len(h.cards) == 1 and not sent() and "could not verify" in h.spoken[-1], (sent(), h.spoken))
+    for when in ("before the model gets it", "while it is written", "while he is asked"):
+        for step in (FIX, NEW, dict(act="ask", proper=True, to=["the firefox menu thread"], change="shorter")):
+            a, h, g = made(ASK if step is FIX else "start a new thread in the weather notes project with a proper prompt to show the wind too"); W.threads[1]["projectId"], kept = "p2", W.threads[1]["projectId"]; where = step is NEW; h.yes = False
+            if "change" in step: a.serve(FIX, g); done(a, h)
+            hide("Diary"); h.yes, n, m = True, len(h.mind.got), len(h.cards); now = lambda: moment(a, where)
+            if "gets" in when: h.mind.first = now
+            elif "written" in when: h.mind.meanwhile = now
+            else: h.yes = lambda: now() or True
+            a.serve(step, g); quiet(a); left = "is not sent" in a.around(); shown(); W.threads[1]["projectId"] = kept
+            check(f"{'the project' if where else 'a chat that it goes to' if step is FIX else 'the chat that it was first for'} has a private name for a moment {when}: it goes no further", not sent() and len(h.cards) - m == ("asked" in when) and len(h.mind.got) - n == ("gets" not in when) and not left and "could not verify" in h.spoken[-1], (sent(), h.cards, h.spoken))
     a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); W.threads.append(None); h.yes, n = True, len(h.mind.got); got = [says(lambda: a.serve(dict(act="ask", proper=True, **x), g)) for x in ({}, dict(change="shorter"))]; quiet(a); told = a.around(); W.threads.pop(); check("T3 Code answers in a way that nobody knows: he hears that, and nothing goes out", all("a way I do not know" in x for x in got) and len(h.mind.got) == n and not sent() and "is not sent" not in told, (got, sent()))
     a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); hide("Diary"); h.yes = lambda: W.threads[0].update(title="Diary") or True; a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"]), g); quiet(a); shown(); check("it gets one while he is asked whether another chat gets it instead: that one does not", len(h.cards) == 2 and not sent(), (h.cards, sent()))
     a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); a.forget(0); check("forgotten with the rest", a.draft is None and "is not sent" not in a.around()); a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); a.forget(time.time() + 1); check("but not what was before that", bool(a.draft))
@@ -215,7 +239,7 @@ def wrong():
     model = W.threads[0]["modelSelection"]; W.threads[0]["modelSelection"] = dict(instanceId="claudeAgent", model="opus[1m]"); a, h, g = made(ASK, yes=False); hide("Codex"); h.yes = lambda: W.threads[0].update(modelSelection=model) or True; a.serve(FIX, g); quiet(a); there = a.around(); got = says(lambda: a.serve(dict(act="ask", proper=True, to=["the firefox menu thread"], change="shorter"), g)); quiet(a); shown()
     check("Codex is private, and works in that thread by the time he says yes: it goes nowhere, and the brain is not told", len(h.cards) == 1 and a.draft is None and not sent() and "is not sent" not in there and len(h.mind.got) == 1, (sent(), there, got))
     for what, now in dict(forget=lambda a: a.forget(0), stop=lambda a: a.stop(), private=lambda a: hide("Login"), closed=lambda a: hide("T3 Code")).items():
-        for name in ("afresh", "again"): a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); real = getattr(a, name); setattr(a, name, lambda *z: (real(*z), now(a))[0]); check(f"{what} while the brain is being told: it is not told", "is not sent" not in a.around() and a.draft is None); shown()
+        a, h, g = made(ASK, yes=False); a.serve(FIX, g); done(a, h); after(a, lambda: now(a)); check(f"{what} while the brain is being told: it is not told", "is not sent" not in a.around() and a.draft is None); shown()
     a, h, g = made(ASK_CODEX, plain=True, yes=False); a.hub["codex"].down = agents.NotOpen("codex: Codex is not open"); a.look(); a.serve(CODEX); done(a, h); there = "is not sent" in a.around(); hide("Codex"); check("Codex is closed, and private since he said no: the brain is not told", there and "is not sent" not in a.around(), a.around()); shown()
     a, h, g = made(ASK); hide("Diary"); h.yes = lambda: (W.threads[0].update(title="Diary"), h.known.append(a.around()))[0]; a.serve(FIX, g); quiet(a); shown(); check("it gets a private name while the card is up: the brain is not told, also before the next look", len(h.known) == 1 and "Keep the session" not in h.known[0], h.known)
     for what in ("stop", "letgo", "forget"):
@@ -223,7 +247,7 @@ def wrong():
     for flag in ("TRUE", ["true"], 1, "false", False, None, "no"):
         his = "Fix the login without changing the layout."; a, h, g = made(f"tell codex to {his}", his, plain=True); a.serve(dict(CODEX, text=his, proper=flag)); quiet(a); proper = flag in ("TRUE", 1) or flag == ["true"]; check(f"proper={flag!r}: it is {'written and shown, also if the model only repeats his words' if proper else 'sent as he said it'}", len(h.mind.got) == len(h.cards) == proper and len(a.hub["codex"].sent) == 1, (h.mind.got, h.cards))
     a = agents_test.made()[0]; check("what a model at home carries stays short", len(a.SHORT) < 900 and "proper prompt" in a.SHORT, len(a.SHORT)); check("and it gets the rest when he asks for one", all(a.WHEN.search(x) for x in ("write codex a proper prompt to fix the menu", "turn that into a good prompt for claude", "give the login page thread detailed instructions")) and not a.WHEN.search("open the command prompt"))
-    check("while it is written there is something to stop", not a.summing() and (a.composing.add(1), a.summing())[1] and (a.letgo(), not a.summing())[1])
+    check("while it is written there is something to stop", not a.summing() and (a.composing.add(agents.Written()), a.summing())[1] and (a.letgo(), not a.summing())[1])
 
 
 def real(use):
