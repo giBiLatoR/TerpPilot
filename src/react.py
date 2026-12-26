@@ -548,6 +548,10 @@ class React:
         n, _, boxes, middles = cv2.connectedComponentsWithStats(on)
         for (l, t, wide, high, many), (mx, my) in zip(boxes[1:].tolist(), middles[1:].tolist()):
             if many >= 60 and min(wide, high) * slim >= max(wide, high) and many > full * wide * high and (colour or 12 <= wide <= 100):       # 16 by 16. A frame, a line and a word are no targets
+                if colour and not on[round(my), round(mx)]:         # another target may cover the middle. White or black writing is fine
+                    _, saturation, value = part[round(my), round(mx)]
+                    if saturation >= 90 and value >= 70:
+                        continue
                 yield dict(spot=(x + round(2 * mx), y + round(2 * my)), at=(x + 2 * l, y + 2 * t, x + 2 * (l + wide), y + 2 * (t + high)))
 
     def gliding(self, page, box):

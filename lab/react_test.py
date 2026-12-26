@@ -87,6 +87,11 @@ def coloured():
 def standing():
     """Green ones that were there from the start. The picture is put in, so no window is looked at."""
     import react
+    import numpy as np
+    image = np.zeros((60, 120, 3), np.uint8); image[10:46, 10:46] = image[10:46, 70:106] = (0, 255, 0)
+    image[18:38, 18:38] = (0, 0, 255); image[18:38, 78:98] = (255, 255, 255)
+    spots = [q["spot"] for q in react.React.shapes((image, (0, 0)), "green")]
+    check("a red target over the middle of a green one is left alone, white writing is fine", spots == [(175, 55)], spots)
     q = lambda x, wide=60: dict(spot=(x + wide // 2, 130), at=(x, 100, x + wide, 100 + wide)); was = react.pages.depth, react.QUIET, react.EACH; react.pages.depth = lambda doc: 0; react.QUIET = .2
     def game(green, others=dict(red=[q(200), q(400)]), later=(), most=.8, **more):
         """What he hears, how long it took, and what was pressed. later: green ones that come up after a moment."""

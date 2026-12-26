@@ -73,6 +73,7 @@ host, h = begin("goes", stream_mode=["open OBS", "wait until it says Ready", "op
 h.window = "Loading"; say(h, "stream mode"); time.sleep(.2)
 ok("it waits for the text", host.did == ["open OBS"] and h.running)
 h.window = "OBS Ready"; over(h); ok("and goes on once it is there", host.did == ["open OBS", "open Twitch"], host.did)
+ok("after a wait the same routine is still found", (h.quick("stream mode") or {}).get("name") == "stream mode"); h.close()
 host, h = begin("retry", stream_mode=["open OBS", "if it says Offline, open Twitch, otherwise mute Discord", "say all set"])
 h.window = "you are Offline"; host.answers["open Twitch"] = [FAIL]; say(h, "stream mode"); over(h)
 ok("a condition that is true, and its request fails: it stops there", host.did == ["open OBS", "open Twitch"] and "stopped at step 2 of 3" in host.told[-1], host.told)
