@@ -3001,6 +3001,14 @@ class TerpPilot:
             if self.past.report and status != "stopped":
                 ok, back = self.past.report
                 status, say = ("ask" if back.endswith("?") else "answer") if status == "done" and not ok else status, back if all(s["do"] == "undo" for s in self.steps) else f"{back} {say}"
+            if game and status in ("done", "unverified", "unproven") and (pending := horizon.unscheduled(goal)):
+                notice = f" I couldn't schedule the requested {pending}."
+                if later and say == horizon.REPORT_READY:
+                    later += notice
+                else:
+                    say += notice
+                if status == "done":
+                    status = "unproven"
             if later:
                 # The ordinary receipt can be read by the planner and add-ons.
                 # They may see only the part the owner requested immediately.

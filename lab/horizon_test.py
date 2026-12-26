@@ -1230,6 +1230,46 @@ class Turns(unittest.TestCase):
         self.assertFalse(horizon.chess("Win or draw in two moves", w, []))
         self.assertEqual(horizon.ending("You lost", "Play chess", [])[0], "done")
 
+    def test_timed_followup_needs_more_than_game_proof(self):
+        for task, missing in (("analyze the position at noon", "analysis"),
+                              ("review the game after dinner", "analysis"),
+                              ("report whether you win by checkmate or on time at my next break", "report"),
+                              ("tell me the score within half an hour", "report"),
+                              ("tell me the result", ""),
+                              ("report the result", "")):
+            w = Stage(True)
+            w.title = "Chess"
+            w.mark("Your turn")        # the following result belongs to this active game
+            def click(row):
+                w.did.append(row["label"])
+                w.mark("Stalemate")
+            w.click = click
+            p, d = planner(w, lambda t: [dict(do="done", say="I won and scheduled it!", expect=[dict(shows="Stalemate")])] if w.did else play(w))
+            got = p.run("Play chess, then " + task, w, pilot.LOCAL_TURNS, d)
+            self.assertEqual((got["status"], len(w.did)), ("unproven" if missing else "done", 1), (task, got))
+            self.assertIn("stalemate", got["say"].lower())
+            self.assertNotIn("I won", got["say"])
+            self.assertEqual("couldn't schedule" in got["say"], bool(missing))
+            if missing:
+                self.assertIn(missing, got["say"])
+
+    def test_report_without_an_active_board_cannot_verify_a_result(self):
+        w = Stage(True)
+        w.title = "Chess"
+        def click(row):
+            w.did.append(row["label"])
+            w.mark("Stalemate")
+        w.click = click
+        p, d = planner(w, lambda t: play(w))
+        r = p.run("Play chess, then tell me the result", w, pilot.LOCAL_TURNS, d)
+        self.assertEqual((len(w.did), r["status"]), (1, "unverified"))
+        self.assertNotIn("proof", r)
+
+    def test_play_speed_is_not_a_deadline(self):
+        for speed in ("a rapid time control", "blitz time controls", "my usual pace", "a classical time control", "5+3", "a ten minute time control"):
+            self.assertTrue(horizon.chess("Play chess at " + speed, None, []), speed)
+            self.assertFalse(horizon.chess("Play chess at " + speed + ", but stop by noon", None, []), speed)
+
     def test_verified_result_outweighs_the_planner(self):
         for goal, result, want in (("Win or draw", "You lost", "fail"), ("Win or draw", "Stalemate", "done"),
                                    ("Play chess as White to win or resign", "You lost", "fail"),
@@ -1510,6 +1550,14 @@ class Turns(unittest.TestCase):
             self.assertNotIn(later, r["say"])
             self.assertIn(later, r["on_return"])
             self.assertNotIn(now, r["on_return"])
+
+    def test_timed_analysis_does_not_make_a_private_result_public(self):
+        task = "Play chess. Tell me who won when I return. Analyze the position at noon."
+        r = self.report_on_board(task, "Game over\n0-1", "unproven")
+        self.assertEqual(r["say"], horizon.REPORT_READY)
+        self.assertNotIn("proof", r)
+        self.assertIn("Black won", r["on_return"])
+        self.assertIn("couldn't schedule the requested analysis", r["on_return"])
 
     def test_a_split_report_does_not_disclose_the_other_part(self):
         task = "Play chess. Report the result. Explain your best move when I return."
