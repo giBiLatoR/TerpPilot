@@ -719,9 +719,9 @@ ONSET = re.compile(r"(?i)^\W*(?:(?:um+|uh+|okay|ok|so|and|then|well|hey|hi|pleas
                     r"(?: (?:please|just|maybe|also|really|go ahead and))*\W*$")
 
 
-_SHUT = r"(?i)\s*(?:(?:and|then|please|can you|could you|would you|i (?:want|need) you to)[, ]+)*shut it"
-SHUT_PART = re.compile(_SHUT + r"[ .!,\u2026]*")
-SHUT_IT = re.compile(_SHUT + r"[.,\u2026]?\s+down(?:,? please)?[.!?]?\s*")
+_SHUT_PREFIX = r"(?i)\s*(?:(?:and|then|please|can you|could you|would you|i (?:want|need) you to)[, ]+)*shut it"
+SHUT_PART = re.compile(_SHUT_PREFIX + r"[ .!,\u2026]*")
+SHUT_IT = re.compile(_SHUT_PREFIX + r"[.,\u2026]?\s+down(?:,? please)?[.!?]?\s*")
 
 
 def lead_only(text):

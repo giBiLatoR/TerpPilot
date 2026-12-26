@@ -312,8 +312,9 @@ def watch_requests():
             read = horizon.SessionRead()
             read.observe([app])
             return read.seen
-        watch = horizon.Watch.__new__(horizon.Watch)
-        watch.live, watch.last = {"t3"}, snapshot()
+        planner = SimpleNamespace(steps=[], written=str, first_sessions=(a, snapshot()))
+        s = SimpleNamespace(host=SimpleNamespace(addons=dict(agents=a)), terppilot=planner)
+        watch = horizon.Watch(1, "watch my sessions", "sessions", s)
         target["pendingRuntimeRequest"]["id"] = "private-B"
         changed = snapshot()
         check(f"{owner}: one fresh alert at the same visible time", watch.notice(changed) == "One session needs you."

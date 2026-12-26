@@ -102,6 +102,38 @@ class NoteSources(unittest.TestCase):
             self.assertFalse(w.did or p.brain.prompts)
             d.at.assert_not_called()
 
+    def test_early_voice_note_waits_for_the_final_request(self):
+        import across
+        w, p, d, reads = self.rig("missing")
+        s = session(w, lambda text: self.fail("unexpected planner call"))
+        s.terppilot, s.desktop = p, d
+        p.run = Mock(wraps=p.run)
+        d.current = Mock(return_value=w)
+        s.tried_it = Mock()
+        result = threading.Event()
+        def pushed(**item):
+            s.pushed.append(item)
+            if item.get("status"):
+                result.set()
+        s.push = pushed
+        try:
+            s.jobs.put((s.epoch, "Use my notes", [], -1))
+            s.jobs.put((s.epoch, self.request, [], None))
+            # A queued shutdown would be mistaken for an answer to the question.
+            self.assertTrue(result.wait(3), (s.failures, s.pushed))
+        finally:
+            s.jobs.put(None)
+            s.worker.join(5)
+        self.assertFalse(s.worker.is_alive())
+        self.assertEqual(s.failures, [])
+        s.tried_it.assert_called_once_with("Use my notes", -1, None)
+        d.current.assert_called_once()
+        p.run.assert_called_once()
+        self.assertEqual(p.run.call_args.args[0], self.request)
+        self.assertEqual(reads, [0])
+        self.assertFalse(w.did or p.brain.prompts)
+        self.assertTrue(any(x.get("status") == "ask" and x.get("text") == across.NOTE_QUESTION for x in s.pushed), s.pushed)
+
     def test_corrected_note_app_is_checked_before_answering(self):
         import across
         for which in ("late", "second"):

@@ -112,6 +112,11 @@ def answers(b):
     new = lambda: sent()[n[0]:]
     b.server.set(answer="buttons"); time.sleep(.3); ask()
     check("buttons or keys: no scanning and no invitation to say yes", lit() == "" and b.js("spokenCard().includes('Alt + Y') && !spokenCard().includes('Say yes')"))
+    check("even beside right-to-left text the shortcuts stay in yes/no order", b.js(r"""
+        answerHint().startsWith('\u2066') && answerHint().endsWith('Alt + Y / Alt + N\u2069') &&
+        ['yes','no'].every(id=>{const button=$(id),key=button.querySelector('kbd');
+            return key.dir==='ltr' && key.textContent.replaceAll(' ','')===button.getAttribute('aria-keyshortcuts')})
+    """))
     b.server.set(answer="usual"); time.sleep(.3); press(); time.sleep(.4)
     check("the open card still needs a deliberate press", new() == [] and b.js("answerHint().includes('Alt + Y')"))
     bar_test.ask(b.server, window="capsule", keys=[dict(type="keyDown", keyCode="Y", modifiers=["alt"]), dict(type="keyUp", keyCode="Y", modifiers=["alt"])])
