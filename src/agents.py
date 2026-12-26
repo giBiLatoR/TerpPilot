@@ -1149,7 +1149,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
                 raise pc.Trouble(f"I can open a chat by its name in T3 Code only, not in {APPS[other]}")
             if not to.strip():
                 raise pc.Trouble("which thread do you mean?")
-            if step.get("id"):                  # called() has found it by its whole name. If that is gone by now, none with nearly that name is taken for it
+            if step.get("id"):                  # by_whole_name() has found it by its whole name. If that is gone by now, none with nearly that name is taken for it
                 conv = next((r for r in self.look(only=["t3"])[0]["rows"] if (r["id"], r["title"]) == (step["id"], step.get("title"))), None)
                 if not conv:
                     raise pc.Trouble("I do not see that thread any more")
@@ -3129,7 +3129,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             if own := tongue.thread(*left):
                 text = raw = own[0].lower() + " in t3 code" * (left != his)
                 if x := re.match(r"go to the (.+) thread(?: in t3 code)?$", text):
-                    return self.called(own[1], x[1], rows) if left != his or self.t3s(window) else None
+                    return self.by_whole_name(own[1], x[1], rows) if left != his or self.t3s(window) else None
         if not rows or reflex.ONLINE.search(raw):               # "open the login page in Chrome" gets here without its end
             return None
         if self.t3s(window) and LAST.fullmatch(text):
@@ -3158,7 +3158,7 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
         return dict(act="go", to=to if named else f"{to} in T3 Code")
 
     @staticmethod
-    def called(said, name, rows):
+    def by_whole_name(said, name, rows):
         """The one thread whose whole name stands in what he said in another language. The longest: "Mein Konto" is not "Konto". Anything less sure is for the model."""
         if re.search(r"[^\w\s.,;:!?\u00a1\u00bf\u2026'\u2019-]", said):         # "C++" could be "C#" as well, once it is only words
             return None
