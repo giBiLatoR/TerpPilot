@@ -95,7 +95,13 @@ TELL = re.compile(r"\b(?:tell|ask|let|message|remind|answer|(?:reply|respond|wri
 FIRST = re.compile(r"(?:.*\band(?: then)? )?(?:(?:also|now|just|please|(?:can|could|would|will) you|okay|ok|hey|so),?\s+)*")          # what may stand in front of it: "open that one and please"
 PUT = re.compile(r"(?:(?:okay|ok|hey|so|and|now|please|can you|could you|would you) )*(?:send|write|post|put|paste|type|pass|forward) (?P<what>.+) (?:to|in|into) (?P<to>.+?)(?:,? (?:please|now))*[.!]?")
 # "The PR 133 chat", "the chat for PR 133": where something goes is named by its pull request
-BY_PULL = re.compile(rf"\b(?:{pulls.PR}|merge request)(?: (?:numbers?|no|hash))?(?: {pulls.DIGIT})* (?:{pulls.CHAT}|agents?)\b|\b(?:{pulls.CHAT}|agents?) (?:for|of|on|about|with|behind|from|that (?:has|made|opened|did|works on|is on)) (?:(?:the|that|my|this) )?(?:{pulls.PR}|merge request)\b")
+BY_PULL = re.compile(rf"\b(?:{pulls.PR}|merge request)(?: (?:numbers?|no|hash))?(?: {pulls.DIGIT})* (?:{pulls.CHAT}|agents?)\b(?! (?!and\b){pulls.DIGIT}\b)|\b(?:{pulls.CHAT}|agents?) (?:for|of|on|about|with|behind|from|that (?:has|made|opened|did|works on|is on)) (?:(?:the|that|my|this) )?(?:{pulls.PR}|merge request)\b")
+AN_APP = rf"(?:{'|'.join(CALLED.values())})"
+HASH = re.compile(rf"(?:^|\b(?:the|my|that|this|tell|ask|let|message|to|for|on|in|of|about|and|or|with|{AN_APP})\s+)#\s?\d")        # "Claude #133", but not "invoice #42"
+# "Tell Claude to check PR 133", "send the summary of PR 133 to Claude": it goes to the app, and the pull request belongs to the message
+TO_APP = re.compile(rf"(?:tell|ask|let|message|remind|answer|have|get|make) {AN_APP}(?:(?:,| and|, and| or) {AN_APP})*(?=\s*[,:]|\s+(?!(?:for|in|on|of|from|with|by|at|under|behind|code|desktop|chat|bots?|three|and|or|who|whose|numbers?|no|hash|merge|{pulls.CHAT}|agents?|{pulls.PR}|{pulls.SOME}|{pulls.DIGIT})\b)[a-z])")
+SENT_TO_APP = re.compile(rf"(?:send|write|post|pass|forward) (?!.*\bto (?:the |my |that )?(?:{pulls.PR}|{pulls.CHAT}|agents?|#|\d)).* to {AN_APP}(?:,? (?:please|now))*")
+TO_CHAT = re.compile(r"(?:tell|ask|let|message|remind) (?P<to>[^,;:.!?]+?)(?=\s+to\b|\s*[,:])")
 NOT_NOW = re.compile(r"\b(?:if|when|once|unless|until|after|before|whether|never|not|dont)\b|n't\b")
 LOOSE = set("new old other others next first second third previous earlier current open closed waiting blocked stuck done finished ready working running busy active same whole right wrong left main top bottom long short big small "
             "this that these those both all every each it them him her claude codex gpt opus sonnet haiku gemini antigravity grok not or but".split())      # no name by itself: "the new thread" is hardly the one called "New logo"
@@ -601,12 +607,22 @@ More: only deliver, compare several, new chat, tell him when one is done, pass o
         return "#" in str(said) or bool(pulls.PAGE.search(str(said))) or bool(pulls.SPEAKS.search(pulls.bare(said))) or bool(linked) and any(" " in x or pulls.number(x) in (None, *linked) for x in pulls.figures(said))
 
     def by_pull(self, names, title=""):
-        """Is a chat of another app named by its pull request? By his own words first: a planner makes "the 133 chat" of "the PR 133 chat", and then it can be the one about issue 133.
-        "Tell Claude to check PR 133" and "the invoice #42 chat" are not. title: what the chat is called that was found for it."""
-        is_one = lambda x: bool(re.match(r"\s*(?:(?:the|my|that) )?#\s?\d", x.lower()) or pulls.PAGE.search(x) or pulls.titled(x, True) - {"it"} or pulls.SPEAKS.search(pulls.bare(x)) and pulls.figures(x) or BY_PULL.search(self.without(pulls.bare(x))))
-        said = f"{getattr(self.host, 'order', None) or self.host.said or ''}".lower().replace("\u2019", "'")
-        to = [m["to"] for m in TELL.finditer(said)] + [m["to"] for m in [PUT.fullmatch(said)] if m]
-        return any(map(is_one, [*map(str, names), *to])) or bool(BY_PULL.search(self.without(pulls.bare(said)))) or bool(pulls.titled(title) - {"it"}) and any(pulls.figures(n) for n in names)
+        """Is, or can, a chat of another app be named by its pull request? Then he sees first which one it is. The planner makes "the 133 chat" or only "Claude" of "PR 133 in Claude", and that can be the one about issue 133, so his own words count.
+        Once they speak of a pull request, it has to be plain that it belongs to the message, as in "tell Claude to check PR 133". "The invoice #42 chat" is not about one. title: what the chat is called that was found for it."""
+        speaks = lambda x: bool(pulls.titled(x, True) - {"it"} or pulls.SPEAKS.search(b := pulls.bare(x)) and pulls.figures(b) or HASH.search(x) or pulls.PAGE.search(x) or BY_PULL.search(self.without(b)))
+        said = [re.sub(r"\bp\. ?r\b\.?", "pr", str(x).lower().replace("\u2019", "'")) for x in (getattr(self.host, "order", None), self.host.said) if x]
+        spoken = set().union(*(pulls.titled(x, True) for x in said)) - {"it"}
+        for n in map(str, names):
+            its = {pulls.number(x) for x in pulls.figures(n)}
+            if speaks(n.lower()) or its and (its & spoken or spoken and None in its | spoken or pulls.titled(title) - {"it"}):
+                return True
+
+        def plain(part):
+            part = part.strip(" \"'")
+            m = next((m for m in re.finditer(r"\b(?:tell|ask|let|message|remind|answer|have|get|make|send|write|post|pass|forward)\b", part) if FIRST.fullmatch(part[:m.start()].lstrip())), None)
+            part = part[m.start():] if m else ""
+            return not BY_PULL.search(self.without(pulls.bare(part))) and bool(TO_APP.match(part) or SENT_TO_APP.fullmatch(part) or (to := TO_CHAT.match(part)) and not speaks(to["to"]))
+        return any(speaks(part) and not plain(part) for x in said for part in re.split(r"[.;!?]+(?:\s+|$)", x))
 
     def called(self, p, start="", ps=()):
         """133 (Login page). With the repository where there are several."""

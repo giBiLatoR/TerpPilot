@@ -1674,7 +1674,7 @@ def a_chat_that_is_named_by_its_pull_request_is_shown_first_in_every_app():     
     import agents
     a = agents.Agents.__new__(agents.Agents)
     def shown(said, to, title=""): a.host = Fake(said=said); return a.by_pull([to], title)
-    return all(shown(*x) for x in (("tell the pr 133 chat in claude to run the tests", "the 133 chat in Claude", "Issue 133"), ("tell pull request 133 in claude to run the tests", "Claude"), ("tell the chat for that pr in claude to run the tests", "Claude"), ("run the tests", "PR 133 in Claude"), ("tell number 133 in claude to run the tests", "number 133 in Claude", "PR number 133"))) \
+    return all(shown(*x) for x in (("tell the pr 133 chat in claude to run the tests", "the 133 chat in Claude", "Issue 133"), ("tell pull request 133 in claude to run the tests", "Claude"), ("tell the chat for that pr in claude to run the tests", "Claude"), ("send run the tests to pr 133 in claude", "Claude #133", "Issue 133"), ("run the tests", "PR 133 in Claude"), ("tell number 133 in claude to run the tests", "number 133 in Claude", "PR number 133"))) \
         and not any(shown(*x) for x in (("tell claude to check pr 133", "Claude"), ("ask claude what is new in pr 133", "Claude", "PR 133"), ("tell the invoice #42 chat in claude to add the tax", "Invoice #42 in Claude", "Invoice #42"), ("tell the pr strategy chat in claude to go on", "PR strategy in Claude", "PR strategy"), ("tell the phase 2 chat in claude to go on", "Phase 2 in Claude", "Phase 2")))
 
 bad = 0
