@@ -3053,9 +3053,11 @@ class Page(Window):
             self.doc.CurrentHasKeyboardFocus and self.doc or self.doc.FindFirst(4, client().CreatePropertyCondition(FOCUS, True))) or None
 
     def wanders(self, moves):
-        """Firefox, for while a key is held down: a function that says whether the cursor went somewhere else since now. Each key goes to whatever has it. So a backspace that is held would empty the next box
+        """While a key is held down, has the cursor moved to another control? Each key goes to whatever has it. So a backspace that is held would empty the next box
         he clicks into, and enter would press the next button. moves: a key that goes from row to row by itself, as the arrows do. It may, but not into a box."""
-        hwnd, at, begun = self.at["window_id"], self.with_cursor(), time.perf_counter()
+        fox = self.fox
+        cursor = self.with_cursor if fox else self.has_it
+        hwnd, at, begun = self.at["window_id"], cursor(), time.perf_counter()
         box = lambda e: e.CurrentControlType in (50003, 50004, 50016) or editor(e)
         inside = at and box(at)
 
@@ -3063,7 +3065,7 @@ class Page(Window):
             nonlocal at
             if at and gecko.front() != hwnd and at.CurrentHasKeyboardFocus:
                 return False                    # he cannot click anywhere there while it is behind, so the quick question is enough
-            now = self.with_cursor()
+            now = cursor()
             if at and now and client().CompareElements(at, now):
                 return False
             if at and not now or inside or now and (box(now) or at and not moves or not at and time.perf_counter() > begun + .5):
@@ -3073,7 +3075,7 @@ class Page(Window):
 
         def gone():
             end = time.perf_counter() + .15     # when he comes back to that window, it is a moment without a cursor
-            while gecko.active(hwnd) and other():       # one that is not active is woken before a key goes there, and asked again then
+            while (not fox or gecko.active(hwnd)) and other():       # Firefox is woken before a key goes there, and asked again then
                 if time.perf_counter() > end:
                     return True
                 time.sleep(.02)
