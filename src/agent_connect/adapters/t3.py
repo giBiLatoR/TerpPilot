@@ -22,7 +22,7 @@ import re
 import subprocess
 import threading
 import time
-from typing import List, Optional
+from typing import Callable, List, Optional
 from urllib.parse import quote
 
 from ..core import (IDLE, NEEDS_YOU, WORKING, Adapter, ConnectError, NotOpen, frame_text, parse_frame, receipt_for,
@@ -355,8 +355,8 @@ class T3Adapter(Adapter):
                 if p.get("id") and not p.get("deletedAt")]
 
     def new(self, text: str, title: Optional[str] = None, model: Optional[str] = None, sender: Optional[str] = None,
-            note: str = "", cwd: Optional[str] = None, wait: bool = True) -> dict:
-        """cwd: the folder of a project, or its id. model: "opus" or "codex", as he says it. Without a title T3 Code finds one itself, so that nothing of the text stands on the command line."""
+            note: str = "", cwd: Optional[str] = None, wait: bool = True, fine: Optional[Callable] = None) -> dict:
+        """cwd: the folder of a project, or its id. model: "opus" or "codex", as he says it. fine: asked last of all, after everything is looked up here. Without a title T3 Code finds one itself, so that nothing of the text stands on the command line."""
         self._runtime()
         where = next((p for p in self.projects() if cwd and (cwd == p["id"] or p["folder"] and os.path.normcase(os.path.normpath(cwd)) == os.path.normcase(os.path.normpath(p["folder"])))), None)
         if not where:
@@ -364,6 +364,8 @@ class T3Adapter(Adapter):
         receipt = receipt_for(text)
         name = " ".join(re.sub(r"[^\w '-]+", " ", (title or text.strip()).replace("\u2019", "'")).split())[:60].strip(" '-")
         pick, told = self._model(where["id"], model), frame_text(text, sender, note)
+        if fine and not fine():
+            raise ConnectError("t3: that is private")
         start = lambda *more: self._t3("thread", "start", where["id"], "-", *more, *pick, text=told)
         if title and name:
             got = start("--title", name)

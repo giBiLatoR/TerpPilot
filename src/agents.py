@@ -1902,15 +1902,14 @@ More: only deliver, compare, new chat, tell him when one is done, pass on what o
             place += f" with {model[:40]}" * bool(model)
         with agentlog.asking() as asked:        # a project that he did not name and is not in: he sees which one it is
             self.allow(text, f"a new chat in {place}" if where else "a new chat", app, bool(step.get("pack")) or not his)
-        if still:
-            still()
+        fine = still() if still else None
         if folder and not Path(folder).is_dir():
             raise pc.Trouble(f"there is no folder {folder}")
         if not folder and app == "codex":       # Codex always works somewhere; a neutral place, not our own code
             folder = Path(self.host.data) / "agents"
             folder.mkdir(parents=True, exist_ok=True)
         try:
-            conv = self.hub[app].new(text, title=title if step.get("title") or app != "t3" else None, **(dict(model=model) if model and app == "t3" else {}), sender=ME, note=ASKED, cwd=where["id"] if where else str(folder) if folder else None, wait=False)
+            conv = self.hub[app].new(text, title=title if step.get("title") or app != "t3" else None, **(dict(model=model) if model and app == "t3" else {}), **(dict(fine=fine) if fine and app == "t3" else {}), sender=ME, note=ASKED, cwd=where["id"] if where else str(folder) if folder else None, wait=False)
         except ConnectError as e:
             raise pc.Trouble(f"{APPS[app]}: {plain(e)}")
         self.last[app] = self.meant = conv, time.time()
