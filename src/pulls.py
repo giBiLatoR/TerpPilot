@@ -89,7 +89,7 @@ TALK = re.compile(r"\b(?:tell|ask(?! for\b)|let|messag|remind|inform|notif|ping|
                   r"\b(?:call|order|pass) (?:(?:it|this|that|a|my)\b|on (?:to|the)\b)|(?!^)\bhave (?:the|my|that|your|@)")
 DOES = r"(?:has|had|is|s|was|does|did|do|made|makes|works?|worked|handles|handled|opened|owns|got|wrote)\b"
 HAS = rf"(?:who|whos|whose|which(?! @)|that {DOES})\b"
-WHO = re.compile(rf"(?!to\b).*, (?:\w+ )?to\b|{HAS}(?:.* to\b|.*@ .)|.*, {HAS}.*@|to\b.*(?<!keep)(?<!start)(?<!stop)(?<! be)(?<! is)(?<! are)(?<!been)(?<!still)(?<!continue)(?<!finish)(?<!carry on)(?<!go on) (?:working|busy|sitting) (?:on|with) @")      # "Claude, who has PR 133, to run the tests" is who it goes to
+ADDRESS = re.compile(rf"(?!to\b).*, (?:\w+ )?to\b|{HAS}(?:.* to\b|.*@ .)|.*, {HAS}.*@|to\b.*(?<!keep)(?<!start)(?<!stop)(?<! be)(?<! is)(?<! are)(?<!been)(?<!still)(?<!continue)(?<!finish)(?<!carry on)(?<!go on) (?:working|busy|sitting) (?:on|with) @")      # "Claude, who has PR 133, to run the tests" is who it goes to
 # "Open a new PR": there is no chat that has it yet
 A_NEW = re.compile(rf"(?i)\b(open|make|create|submit|start|draft|raise|prepare|file|push|publish|put|into|as)((?: up| in| it| that| this| them| as| to){{0,2}} (?:a|an|another|one|new|some)(?: (?:new|small|big|short|separate|second|draft|follow|up|clean|quick|single|own|github)){{0,3}} (?:{PR}|{SOME})\b)(?! ?(?:numbers?|numbered|no|hash|#|with|that|{DIGIT})\b)")
 STATE = r"(?:failing|failed|broken|open|last|latest|first|second|new|newest|old|other|current|big|small|merged|closed|red|green|draft|whole|right|same)"
@@ -120,9 +120,9 @@ def only_told(message, sent=False):
             return "@@"                         # several of them
         return "@" if not n or number(n) else "@ chat"           # "the PR 133 one"
     t = PULLS.sub(which, text).split()
-    if t and t[0] in OPENING and not {"@", "@@"} & set(t) and not WHO.match(" ".join(t)):
+    if t and t[0] in OPENING and not {"@", "@@"} & set(t) and not ADDRESS.match(" ".join(t)):
         return True                             # only a new one is left out of it
-    if TALK.search(TO_ME.sub(" ", " ".join(t))) or not sent and (WHO.match(" ".join(t)) or not t or t[0] not in OPENING and not (t[0] == "@" and t[1:2] and t[1] in ("is", "was", "looks", "has", "needs", "failed", "passed", "still", "can", "will", "should", "must", "isnt", "got") and t[1:3] != ["is", "to"])):
+    if TALK.search(TO_ME.sub(" ", " ".join(t))) or not sent and (ADDRESS.match(" ".join(t)) or not t or t[0] not in OPENING and not (t[0] == "@" and t[1:2] and t[1] in ("is", "was", "looks", "has", "needs", "failed", "passed", "still", "can", "will", "should", "must", "isnt", "got") and t[1:3] != ["is", "to"])):
         return False
     for i, w in enumerate(t):
         if w in ("@", "@@"):
