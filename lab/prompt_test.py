@@ -7,10 +7,12 @@ from pathlib import Path
 from types import SimpleNamespace
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path[:0] = [ROOT, LAB]
-import agents, agents_test, privacy, pulls_test, t3_test as t3                  # noqa: E402
+import agents, agents_test, deeds, privacy, pulls_test, t3_test as t3                  # noqa: E402
 from t3_test import BAD, W, check, says                                         # noqa: E402
 
 START, t3.HOME = time.time(), t3.HOME.with_name("t3prompt")       # of its own: other tests with a pretend T3 Code may run at the same time
+deeds.home, deeds.changes = lambda name, extra, named="": extra, lambda folder, since: DID        # what git says is tested in deeds_test.py, and asking it each time takes a slow machine minutes
+DID = dict(files={}, before=0, git=True, base="", branch="", commits=[])
 agents.Agents.AGAIN = .05                                          # all of it is said at once here
 until, SHOWN = agents_test.until, privacy.names.hides
 KEY = "ghp_" + "abcdefghij0123456789" * 2
@@ -87,6 +89,7 @@ def words():
 def goes():
     """From his words to the chat."""
     W.talk["a1"] = [("user_message", "The login page takes four seconds."), ("assistant_message", f"loadSettings() in src/login.js calls the server three times. The key is {KEY}.")]
+    DID.update(files={"src/login.js": "changed"}, branch="quick-login"); a, h, g = made(ASK); a.serve(FIX, g); quiet(a); DID.update(files={}, branch=""); check("the model gets what changed in that project since the chat began", len(h.mind.got) == 1 and "Branch quick-login." in h.mind.got[0] and "src/login.js" in h.mind.got[0], h.mind.got)
     a, h, g = made("write the login page thread a proper prompt to make those calls at the same time"); step = dict(FIX, text="make those calls at the same time")
     t = time.time(); got = a.serve(step, g); check("he hears at once that it is being written", "You see it before it goes out" in got and time.time() - t < 1, got); done(a, h)
     check("he sees all of it, line by line, and which chat it is for", h.cards == [("Send this to Login page in T3 Code", GOOD.split("\n"))], h.cards)
