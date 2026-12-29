@@ -2,6 +2,7 @@ package com.onlyterp.terppilot.ui
 
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.*
@@ -11,20 +12,70 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.onlyterp.terppilot.R.string as S
 import com.onlyterp.terppilot.kit.*
 import java.net.InetAddress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import terp.core.brains.AddressBrain
 
-// Only use a numeric private address and the advertised port. Ignore TXT, paths and display names.
-internal fun suggestedServer(ip: InetAddress?, port: Int): String? {
+// Keep Android's simultaneous discovery registrations bounded, even on API 30.
+internal val serviceGroups = listOf(
+    listOf("_terppilot._tcp", "_ollama._tcp", "_lmstudio._tcp", "_openai._tcp", "_http._tcp", "_https._tcp"),
+    listOf("_llamacpp._tcp", "_llama-cpp._tcp", "_llama-server._tcp", "_localai._tcp", "_vllm._tcp", "_lm-studio._tcp"),
+    listOf("_llm._tcp", "_litellm._tcp", "_openwebui._tcp", "_koboldcpp._tcp", "_mlx._tcp", "_sglang._tcp")
+)
+
+private val knownModelService = Regex(
+    """(?:^|[^a-z0-9])(?:ollama|lm[ ._-]?studio|open[ ._-]?ai|open[ ._-]?webui|llama[ ._-]?(?:cpp|server)|llamafile|localai|vllm|litellm|koboldcpp|mlx[ ._-]?lm|sglang|terppilot|inkling|text[ ._-]?generation[ ._-]?webui)(?:$|[^a-z0-9])""",
+    RegexOption.IGNORE_CASE
+)
+private val apiPath = Regex("""(?:/[a-zA-Z0-9_-]{1,48}){0,5}/(?:v1|api)""")
+
+/** Never take a host, credential or complete URL from an announcement. The choice stays a draft. */
+internal fun suggestedServer(ip: InetAddress?, port: Int, type: String = "_terppilot._tcp",
+    name: String = "", attributes: Map<String, String> = emptyMap()): String? {
     if (ip == null || port !in 1..65535) return null
     val bytes = ip.address
     val local = if (bytes.size == 4) ip.isSiteLocalAddress else (bytes[0].toInt() and 0xfe) == 0xfc
     if (!local) return null
+    val service = type.lowercase().trimEnd('.')
+    if (serviceGroups.none { service in it }) return null
+    val txt = attributes.mapKeys { it.key.lowercase() }
+    val generic = service == "_http._tcp" || service == "_https._tcp"
+    val hints = listOfNotNull(name, txt["api"], txt["type"], txt["product"], txt["server"], txt["protocol"])
+    if (generic && hints.none { knownModelService.containsMatchIn(it) }) return null
+    val tls = service == "_https._tcp" || txt["scheme"].equals("https", true) ||
+        txt["tls"]?.lowercase() in setOf("true", "1", "yes") || port == 443
+    val scheme = if (tls) "https" else "http"
     val host = ip.hostAddress ?: return null
-    val url = "http://" + (if (bytes.size == 4) host else "[$host]") + ":$port/v1"
+    val explicit = (txt["api_path"] ?: txt["path"])?.trimEnd('/')?.removeSuffix("/models")
+    val webUi = service == "_openwebui._tcp" || hints.any { it.contains("open webui", true) || it.contains("openwebui", true) }
+    val path = explicit?.takeIf { apiPath.matches(it) } ?: if (webUi) "/api" else "/v1"
+    val url = "$scheme://" + (if (bytes.size == 4) host else "[$host]") + ":$port$path"
     return url.takeIf { AddressBrain.wrong(it) == null }
 }
 
-internal val modelServices = listOf("_ollama._tcp", "_lmstudio._tcp", "_llamacpp._tcp", "_openai._tcp", "_terppilot._tcp")
+/** The desktop preset is an existing, fixed loopback connection. Never send keys or a prompt to discover it. */
+internal suspend fun connectedDesktop(
+    catalog: suspend (String) -> List<String> = { AddressBrain.models(it) }
+): Boolean = try {
+    withTimeoutOrNull(3000) { DESKTOP_MODEL in catalog(DESKTOP_ADDRESS) } == true
+} catch (e: CancellationException) { throw e }
+catch (_: Exception) { false }
+
+private val localPresets = listOf(
+    "Ollama" to "11434/v1", "LM Studio" to "1234/v1", "llama.cpp · LocalAI" to "8080/v1",
+    "vLLM · SGLang" to "8000/v1", "LiteLLM" to "4000/v1", "Jan" to "1337/v1",
+    "KoboldCpp" to "5001/v1", "Open WebUI" to "3000/api", "text-generation-webui" to "5000/v1"
+)
+
+// A host typed without a port can use one of the common presets. No request until the user chooses.
+internal fun hostPresets(raw: String): List<Pair<String, String>> {
+    val host = raw.trim().removePrefix("http://").removeSuffix("/")
+    if (host.isEmpty() || host.any { it in "/@?#%" } || ':' in host && !host.startsWith('[')) return emptyList()
+    val base = "http://$host"
+    if (AddressBrain.wrong(base) != null || java.net.URI(base).port != -1) return emptyList()
+    return localPresets.map { (name, path) -> name to "$base:$path" }
+}
 
 // API 30 through 33 support just one resolve at a time. Serialize callbacks on the main thread.
 @Suppress("DEPRECATION")
@@ -32,12 +83,12 @@ private class Nearby(private val nsd: NsdManager, private val show: (List<String
     private val main = Handler(Looper.getMainLooper())
     private val listeners = mutableListOf<NsdManager.DiscoveryListener>()
     private val known = mutableMapOf<Pair<String, String>, NsdServiceInfo>()
-    private val found = mutableMapOf<Pair<String, String>, String>()
+    private val found = mutableMapOf<Pair<String, String>, List<String>>()
     private val queue = ArrayDeque<Pair<Pair<String, String>, NsdServiceInfo>>()
     private var resolving = false
     private var stopped = false
 
-    private fun publish() = show(found.values.distinct().sorted().take(8))
+    private fun publish() = show(found.values.flatten().distinct().sorted().take(16))
 
     private fun resolveNext() {
         if (stopped || resolving) return
@@ -52,7 +103,10 @@ private class Nearby(private val nsd: NsdManager, private val show: (List<String
                     main.post {
                         if (stopped) return@post
                         if (known[key] === info && service != null) {
-                            suggestedServer(service.host, service.port)?.let { found[key] = it; publish() }
+                            val ips = if (Build.VERSION.SDK_INT >= 34) service.hostAddresses else listOfNotNull(service.host)
+                            val txt = service.attributes.mapValues { it.value?.toString(Charsets.UTF_8).orEmpty() }
+                            val urls = ips.mapNotNull { suggestedServer(it, service.port, key.first, key.second, txt) }
+                            if (urls.isNotEmpty()) { found[key] = urls; publish() }
                         }
                         resolving = false
                         resolveNext()
@@ -64,8 +118,18 @@ private class Nearby(private val nsd: NsdManager, private val show: (List<String
         }
     }
 
+    private val batches = mutableListOf<Runnable>()
+
     fun start() {
-        for (type in modelServices) {
+        serviceGroups.forEachIndexed { index, types ->
+            val batch = Runnable { if (!stopped) { stopListeners(); listen(types) } }
+            batches.add(batch)
+            main.postDelayed(batch, index * 4000L)
+        }
+    }
+
+    private fun listen(types: List<String>) {
+        for (type in types) {
             val listener = object : NsdManager.DiscoveryListener {
                 override fun onServiceFound(info: NsdServiceInfo) {
                     main.post {
@@ -98,31 +162,46 @@ private class Nearby(private val nsd: NsdManager, private val show: (List<String
 
     fun stop() {
         stopped = true
+        for (batch in batches) main.removeCallbacks(batch)
+        stopListeners()
+    }
+
+    private fun stopListeners() {
         for (listener in listeners) try { nsd.stopServiceDiscovery(listener) } catch (_: RuntimeException) {}
         listeners.clear()
     }
 }
 
-@Composable internal fun NearbyServers(enabled: Boolean, fill: (String) -> Unit) {
+@Composable internal fun NearbyServers(address: String, enabled: Boolean, fill: (String, Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var desktop by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var addresses by remember { mutableStateOf(emptyList<String>()) }
     var running by remember { mutableStateOf(true) }
     var retry by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(retry) {
         addresses = emptyList()
+        desktop = false
         running = true
+        val check = scope.launch { desktop = connectedDesktop() }
         val scan = context.getSystemService(NsdManager::class.java)?.let { Nearby(it) { list -> addresses = list } }
         val main = Handler(Looper.getMainLooper())
         val end = Runnable { scan?.stop(); running = false }
         scan?.start()
         main.postDelayed(end, 12000L)
-        onPauseOrDispose { main.removeCallbacks(end); scan?.stop() }
+        onPauseOrDispose { check.cancel(); main.removeCallbacks(end); scan?.stop() }
     }
     Group(words(S.nearby_servers))
-    for (url in addresses) Press(url, Kind.PLAIN, enabled = enabled) { fill(url) }
-    if (running) Body(words(S.brain_reading))
+    if (desktop) Press("Inkling 2 Mini · 8177", enabled = enabled) { fill(DESKTOP_ADDRESS, true) }
+    for (url in addresses) Press(url, Kind.PLAIN, enabled = enabled) { fill(url, false) }
+    if (running) Body(words(S.nearby_looking))
     else {
-        if (addresses.isEmpty()) Body(words(S.nearby_none))
+        if (!desktop && addresses.isEmpty()) Body(words(S.nearby_none))
         Press(words(S.brain_again), Kind.PLAIN, enabled = enabled) { retry++ }
+    }
+    val presets = remember(address) { hostPresets(address) }
+    if (presets.isNotEmpty()) {
+        for ((name, url) in presets) Press(name + " · " + url.substringAfterLast(':').substringBefore('/'),
+            Kind.PLAIN, enabled = enabled) { fill(url, false) }
     }
 }

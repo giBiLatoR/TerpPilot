@@ -1,4 +1,5 @@
 <resources>
     <string name="nearby_servers">Yakındaki model sunucuları</string>
-    <string name="nearby_none">Sunucu bulunamadı. Bir adres girin veya QR kodu tarayın.</string>
+    <string name="nearby_looking">Sunucular aranıyor…</string>
+    <string name="nearby_none">Duyuru bulunamadı. Yaygın bağlantı noktaları için yerel bir IP girin veya QR kodu tarayın.</string>
 </resources>

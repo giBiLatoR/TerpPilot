@@ -58,7 +58,7 @@ A private app’s notifications and widgets can still be on a screen TerpPilot r
 
 ## Nearby model servers
 
-Opening My own server asks the local network for advertised model services. Discovery uses Android DNS-SD and stops when you leave. It sends no request text, keys or screen data. Anyone on the network could advertise a server. Check the address against your desktop before selecting it. An HTTP connection to a LAN address is unencrypted.
+Opening My own server asks the local network for advertised model services. Discovery uses Android DNS-SD and stops when you leave. It also checks the Inkling model list at 127.0.0.1 on port 8177, which can reach your paired computer. Discovery sends no request text, keys or screen data. Announced web servers must identify a model service. The app does not contact advertised addresses or try suggested ports automatically. Anyone on the network could advertise a server. Check the address against your desktop before selecting it. An HTTP connection to a LAN address is unencrypted.
 
 ## Inkling 2 Mini on your PC
 

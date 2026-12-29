@@ -1,4 +1,5 @@
 <resources>
     <string name="nearby_servers">近くのモデルサーバー</string>
-    <string name="nearby_none">サーバーが見つかりません。アドレスを入力するか、QR コードをスキャンしてください。</string>
+    <string name="nearby_looking">サーバーを検索中…</string>
+    <string name="nearby_none">通知がありません。ローカル IP で一般的なポートを表示するか、QR コードをスキャンしてください。</string>
 </resources>

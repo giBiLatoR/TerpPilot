@@ -317,6 +317,7 @@ internal class ModelList {
     val own = page == Page.Server
     val before = old.address.takeIf { AddressProvider.at(it) == null }.orEmpty()
     var custom by waiting(ui, "address", before)
+    var pickedDesktop by remember { mutableStateOf(false) }
     val present = AddressProvider.at(old.address) ?: AddressProvider.OPENAI
     var preset by drafted(ui, "provider", old.address) { mutableStateOf(present) }
     val raw = when { own -> custom; claude -> anthropic; else -> preset.address }
@@ -360,12 +361,18 @@ internal class ModelList {
         DisposableEffect(list) { onDispose { request?.cancel() } }
         val usual = when { same -> old.model; claude -> "claude-sonnet-5-6"; else -> "" }
         var model by drafted(ui, "model", raw to usual) { mutableStateOf(usual) }
+        LaunchedEffect(raw, pickedDesktop) {
+            if (pickedDesktop) {
+                if (own && address == DESKTOP_ADDRESS) model = DESKTOP_MODEL
+                pickedDesktop = false
+            }
+        }
         val saw = claude || same && old.sees
         var sees by drafted(ui, "sees", raw to saw) { mutableStateOf(saw) }
         Typed(ui, typed || own && custom != before || page == Page.Provider && preset != present || model != usual || sees != saw)
         val candidate = old.candidate(claude, address, model, sees)
         val error = when {
-            address.isNotEmpty() && !valid -> words(S.brain_bad_address)
+            address.isNotEmpty() && !valid && (!own || hostPresets(address).isEmpty()) -> words(S.brain_bad_address)
             !list.failed -> null
             own && list.problem?.key == Line.Key.BRAIN_WEB_PAGE -> words(S.brain_web_here)
             // The address of a provider is nothing that somebody could check here.
@@ -468,7 +475,10 @@ internal class ModelList {
                 }
             }
             if (own) {
-                NearbyServers(enabled = !ui.writing && !list.checking) { custom = it }
+                NearbyServers(address, enabled = !ui.writing && !list.checking) { url, desktop ->
+                    custom = url
+                    pickedDesktop = desktop
+                }
                 Box(Modifier.found(ui, "server.scan")) { ScanAddress(ui) { custom = it } }
                 if (!valid) ConnectionButton(words(S.brain_use_server), false, S.brain_example.takeIf { address.isEmpty() }) {}
             } else if (claude) Column { Body(words(S.brain_anthropic)); Body(addressLabel(anthropic)) }
