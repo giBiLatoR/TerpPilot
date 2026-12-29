@@ -314,10 +314,11 @@ internal class SpeechOfPhone(private val app: Terp, val language: String) {
 
 internal enum class Pick(@StringRes val title: Int, @StringRes val more: Int, val page: Page? = null) {
     NONE(S.setup_think_none, S.setup_think_none_more), SERVER(S.setup_think_server, S.setup_think_server_more, Page.Server),
+    CHATGPT(S.plan_name, S.plan_more, Page.Thinking),
     PROVIDER(S.setup_think_provider, S.setup_think_provider_more, Page.Provider), CLAUDE(S.setup_think_claude, S.setup_think_claude_more, Page.Claude);
 
     companion object {
-        fun of(all: All) = when (all.brain) { BrainKind.NONE -> NONE; BrainKind.ANTHROPIC -> CLAUDE; BrainKind.ADDRESS -> if (AddressProvider.at(all.address) == null) SERVER else PROVIDER }
+        fun of(all: All) = when (all.brain) { BrainKind.NONE -> NONE; BrainKind.CHATGPT -> CHATGPT; BrainKind.ANTHROPIC -> CLAUDE; BrainKind.ADDRESS -> if (AddressProvider.at(all.address) == null) SERVER else PROVIDER }
     }
 }
 

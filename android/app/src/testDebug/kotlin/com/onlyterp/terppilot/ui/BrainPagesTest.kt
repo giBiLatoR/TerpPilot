@@ -14,6 +14,22 @@ import java.util.Locale
 class BrainPagesTest {
     private val previous = Settings.All(brain = ADDRESS, address = "https://example.com/v1", model = "first", sees = true, pictures = true)
 
+    @Test fun planIsSeparateFromApiKeys() {
+        val choice = previous.usePlan("chosen")
+        assertEquals(CHATGPT, choice.brain)
+        assertEquals(Page.Thinking, choice.brainPage)
+        assertEquals(Pick.CHATGPT, Pick.of(choice))
+        assertFalse(choice.sees || choice.pictures)
+        val stored = object : Keys {
+            override fun get(name: String) = if (name.startsWith("address:")) "an API key" else null
+            override fun set(name: String, key: String?) = fail("must not write keys")
+        }
+        assertTrue(lacksKey(choice, stored))
+        val lines = privacyLines(choice, connected = true, microphone = false, api = 37)
+        assertEquals("api.openai.com", lines.brain?.destination)
+        assertFalse(lines.recipients.any { it.destination == "example.com" })
+    }
+
     @Test fun destinations() {
         for (address in listOf("http://localhost:1234", "http://[::1]/v1", "HTTP://127.0.0.1", "https://example.com/v1")) assertTrue(address, keyAllowed(address))
         for (address in listOf("http://localhost.example.com", "http://192.168.1.20", "http://127.1", "http://127.0.0.999", "http://example.com",

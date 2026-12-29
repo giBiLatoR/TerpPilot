@@ -56,6 +56,12 @@ This blocks reading controls, tapping and taking pictures on screens it recogniz
 
 A private app’s notifications and widgets can still be on a screen TerpPilot reads. In the open notification panel it leaves out those it recognizes before a brain gets the text. It reads widgets on the Home screen like any other text. Names you say in a request can reach the brain and history. TerpPilot skips recognized password fields and tries to replace sign-in codes in screen text with “(hidden code)”. It can miss a code.
 
+## ChatGPT plan
+
+Only choose this if you want eligible requests to use your ChatGPT plan or credits. Your system browser handles sign-in at OpenAI. A temporary listener on this phone’s loopback address receives the result and closes. TerpPilot checks the identity and permission before saving the session in its encrypted key store. It sends a stable random installation identifier during sign-in. Your ChatGPT conversations are not imported.
+
+The model list and requests go directly to OpenAI. Text requests can include the current screen description and prior turns. The app requests no server-side conversation storage and sends no screenshots to this provider. Your speech settings are separate. Sign out under **Settings → Brain**. TerpPilot removes local tokens and tries to revoke the session. If it cannot confirm revocation, disconnect it in ChatGPT settings. The client ID and account identifier remain encrypted for signing in again.
+
 ## Saved keys
 
 Check the destination, especially after scanning a QR code. Keep secrets out of server addresses. Enter keys only in key fields. **Show the models**, **Try again**, the button to use a model and model requests can send the key.

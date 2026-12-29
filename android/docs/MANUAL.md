@@ -177,9 +177,12 @@ Open **Settings → Brain**. **No brain** handles short requests. A model or its
 
 Choose one connection.
 
+- **ChatGPT plan** works with eligible ChatGPT accounts. Tap **Continue with ChatGPT**, review the permissions in the browser, then return here. Choose a model from your account’s list to make it active. Requests use your plan or credits. **Manage usage** opens ChatGPT settings. If you sign out, TerpPilot stops using the plan. To change accounts, sign out first. This option never falls back to an API key.
 - **My own server** needs an OpenAI-compatible server. Enter the full **Address** or tap **Scan a QR code**. Check the address. `localhost` means this phone.
 - **Provider with a key** lists OpenAI, OpenRouter and Google Gemini. Tap a name to see its host. **Copy full address** copies the whole address.
 - **Claude** connects to Anthropic.
+
+For a server or a provider with a key, including Claude, follow these steps.
 
 1. Enter the **API key** if required. A custom server shows **Key, if your server needs one**. The address waits if you leave the page. An unsaved key doesn’t. For providers and Claude, tap **Where do I get a key?** for help. Use HTTPS for keys sent to another device.
 2. Tap **Show the models** and choose one. **Show more** lists another twelve at a time. Select **This model understands pictures** if supported. Claude already supports pictures.

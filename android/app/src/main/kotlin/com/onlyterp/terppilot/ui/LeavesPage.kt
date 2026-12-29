@@ -89,6 +89,7 @@ internal fun privacyLines(choice: Settings.All, connected: Boolean, microphone: 
     val provider = if (brain == ADDRESS) AddressProvider.at(address) else null
     val model = when (brain) {
         NONE -> null
+        CHATGPT -> Recipient(name = S.plan_name, address = AddressProvider.OPENAI.address, destination = "api.openai.com")
         ANTHROPIC -> Recipient(name = S.leaves_anthropic, address = anthropic, destination = "api.anthropic.com")
         ADDRESS -> if (this.model.isBlank()) null else provider?.let { Recipient(host = it.title, address = it.address, destination = hostOf(it.address)) } ?: server(address)
     }
@@ -96,7 +97,7 @@ internal fun privacyLines(choice: Settings.All, connected: Boolean, microphone: 
     val active = model.takeIf { connected && !keyless }
     val capture = api >= 34 && pictures
     val waiting = model.takeIf { !connected && !keyless }
-    val forPictures = capture && (brain == ANTHROPIC || sees)
+    val forPictures = capture && brain != CHATGPT && (brain == ANTHROPIC || sees)
     val shares = forPictures && active != null
     val hears = microphone && !muted && able && (!nearEars || api >= 31)
     val hearing = when {

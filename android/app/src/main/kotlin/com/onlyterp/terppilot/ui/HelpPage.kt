@@ -271,7 +271,7 @@ internal data class Report(val version: String, val android: String, val brand: 
     /** Exactly this text goes into the share sheet. No user-entered text or error messages. */
     fun text(format: String, on: String, off: String, none: String, server: String, claude: String): String {
         fun state(has: Boolean) = if (has) on else off
-        val kind = when (brain) { BrainKind.NONE -> none; BrainKind.ADDRESS -> server; BrainKind.ANTHROPIC -> claude }
+        val kind = when (brain) { BrainKind.NONE -> none; BrainKind.CHATGPT -> "ChatGPT"; BrainKind.ADDRESS -> server; BrainKind.ANTHROPIC -> claude }
         return format.format(version, android, brand, model, state(access), state(mic), state(notifications), state(write), state(quiet),
             kind, codes.joinToString { it.name }.ifEmpty { none })
     }
