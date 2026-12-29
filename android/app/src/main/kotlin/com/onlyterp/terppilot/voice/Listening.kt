@@ -124,7 +124,7 @@ class Listening : Service() {
             } catch (_: RuntimeException) { /* A missing system sound must not interrupt hearing. */ }
         }
 
-        internal suspend fun <T> during(context: Context, wake: (suspend () -> Unit)? = null, record: suspend () -> T): T =
+        internal suspend fun <T> during(context: Context, wake: (suspend () -> Unit)? = null, automatic: Boolean = false, record: suspend () -> T): T =
             withContext(Dispatchers.Main.immediate) {
                 if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
                     throw Down(permission)
@@ -135,7 +135,7 @@ class Listening : Service() {
                 val following = Terp.here.session.view.value.following
                 val music = audio.isMusicActive && !following
                 val before = audio.mode
-                val guarded = following || wake != null
+                val guarded = following || wake != null || automatic
                 if (guarded && calling(before)) throw Down(Line(PhoneText.CALL_INTERRUPTED))
                 val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                     .setAudioAttributes(assistant).build()

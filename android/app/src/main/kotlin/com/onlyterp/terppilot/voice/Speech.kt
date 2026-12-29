@@ -54,7 +54,11 @@ class PhoneEars(
     override suspend fun listenAfterWake(ready: () -> Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit) =
         listen(ready, onPartial, onLevel)
 
-    private suspend fun listen(ready: (() -> Boolean)?, onPartial: (String) -> Unit, onLevel: (Float) -> Unit): String {
+    override suspend fun listenForAnswer(automatic: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit) =
+        listen(null, onPartial, onLevel, review = true, automatic = automatic)
+
+    private suspend fun listen(ready: (() -> Boolean)?, onPartial: (String) -> Unit, onLevel: (Float) -> Unit,
+                               review: Boolean = false, automatic: Boolean = false): String {
         val finish = CompletableDeferred<Unit>()
         if (!end.compareAndSet(null, finish)) throw Down(Line(PhoneText.ALREADY_LISTENING))
         asked.value = true
@@ -63,6 +67,16 @@ class PhoneEars(
             try { if (!readerQuiet(context, finish)) return "" } finally { waits.value = false }
             val saved = settings.all
             val choice = if (saved.language.isBlank()) saved.copy(language = context.menuLocale().toLanguageTag()) else saved
+            if (review) {
+                val local = reviewSpeech(choice)
+                if (!canHear(context, local)) throw Down(missingLine)
+                if (finish.isCompleted) return ""
+                return Listening.during(context, automatic = automatic) {
+                    kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                        hear(local, emptyList(), Sentence(onPartial, onLevel) { open.value = true }, finish, false)
+                    }.orEmpty()
+                }
+            }
             val wake: (suspend () -> Unit)? = if (ready == null) null else suspend {
                 // The trigger never uses the configured command service, screen hints or a partial result.
                 val local = Settings.All(nearEars = true, language = choice.language.takeIf { it.startsWith("en", true) } ?: "en-US")
@@ -148,6 +162,9 @@ internal suspend fun awaitWake(active: () -> Boolean, timeout: Long = 180_000L, 
 
 private fun shortName(name: String) = name.length in 2..40 && name.any(Char::isLetter) &&
     name.all { it.isLetter() || it in " .-'’" } && name.count { it == ' ' } <= 4
+
+/** Never pass a question or its reply to the configured transcription service. */
+internal fun reviewSpeech(choice: Settings.All) = Settings.All(nearEars = true, language = choice.language)
 
 internal fun useServer(choice: Settings.All) = !choice.nearEars && choice.earsAddress.isNotBlank()
 

@@ -40,6 +40,11 @@ class SessionTest {
             listening.send(turn)
             return turn.words.await()
         }
+        var reviews = mutableListOf<Boolean>()
+        override suspend fun listenForAnswer(automatic: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit): String {
+            reviews.add(automatic)
+            return listen(onPartial, onLevel)
+        }
         override fun finish() { finishes++ }
         override suspend fun speak(text: String) {
             playing = true
@@ -1048,6 +1053,89 @@ class SessionTest {
         sound.said()
         sound.listening.receive().finish("")
         assertEquals(2, brain.requests.size)
+    }
+
+    @Test fun reviewUsesOneLocalReplyOnlyAfterReadingAndSeeingTheWholeCard() = checkSession(true) {
+        settings.all = settings.all.copy(handsFree = true, welcomed = true)
+        listen().finish("press send")
+        val card = question()
+        pages(card, Shown(2))
+        assertEquals(card, sound.said())
+        pages(String(card.toCharArray()), Shown(1))
+        assertTrue(sound.listening.tryReceive().isFailure)
+        pages(card, Shown(2).next())
+        val approval = withTimeoutOrNull(1800) { sound.listening.receive() }
+        assertNotNull("Keep listening did not offer a reply", approval)
+        assertEquals(listOf(true), sound.reviews)
+        approval!!.partial("yes")
+        assertTrue(phone.did.isEmpty())
+        approval.finish("yes")
+        assertEquals(Status.DONE, done().status)
+        assertEquals(listOf("press Send"), phone.did)
+    }
+
+    @Test fun coveringAReviewCancelsItsMicAndDoesNotRearm() = checkSession(true) {
+        settings.all = settings.all.copy(handsFree = true, welcomed = true)
+        listen().finish("press send")
+        val card = question()
+        pages(card, Shown(1))
+        sound.said()
+        val reply = sound.listening.receive()
+        pages(card, Shown(2))
+        reply.finish("yes")
+        pages(card, Shown(1))
+        assertTrue(reply.job.isCancelled)
+        assertSame(card, view.value.question)
+        assertTrue(phone.did.isEmpty())
+        listen(card).finish("no")
+        assertEquals(Status.DECLINED, done().status)
+        assertEquals(listOf(true, false), sound.reviews)
+    }
+
+    @Test fun anEchoCannotApproveOrChangeTheRequest() = checkSession(true) {
+        settings.all = settings.all.copy(handsFree = true, welcomed = true)
+        listen().finish("press send")
+        val card = question()
+        pages(card, Shown(1))
+        sound.said()
+        sound.listening.receive().finish(card)
+        assertSame(card, view.value.question)
+        assertTrue(phone.did.isEmpty())
+        assertTrue(brain.requests.isEmpty())
+        answer(card, false)
+    }
+
+    @Test fun losingPermissionDuringAReviewDiscardsTheFinalAnswer() = checkSession(true) {
+        settings.all = settings.all.copy(handsFree = true, welcomed = true)
+        listen().finish("press send")
+        val card = question()
+        pages(card, Shown(1))
+        sound.said()
+        val reply = sound.listening.receive()
+        canContinue = { false }
+        reply.finish("yes")
+        assertSame(card, view.value.question)
+        assertTrue(phone.did.isEmpty())
+        answer(card, false)
+    }
+
+    @Test fun aTypedRequestOrIncompleteReadingNeverStartsAnApprovalMic() = checkSession(true) {
+        settings.all = settings.all.copy(handsFree = true, welcomed = true)
+        say("press send")
+        val card = question()
+        pages(card, Shown(1))
+        sound.said()
+        answer(card, false)
+        done()
+        sound.said() // The decline is also read aloud.
+        sound.questionComplete = false
+        listen().finish("press send")
+        val second = question()
+        pages(second, Shown(1))
+        assertEquals(second, sound.said())
+        assertTrue(sound.reviews.isEmpty())
+        assertTrue(phone.did.isEmpty())
+        answer(second, false)
     }
 
     @Test fun handsFreeIgnoresEchoAndNeverAnswersApproval() = checkSession(speaks = true) {

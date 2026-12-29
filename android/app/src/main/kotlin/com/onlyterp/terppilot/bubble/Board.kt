@@ -332,7 +332,8 @@ internal class Board(private val session: Session, private val phone: Outside) {
             !phone.answers || !phone.microphone || !q.reviewable -> Speech.NONE
             hears -> Speech.HEARS
             q.gate.shut == null && said?.text === q.question -> Speech.READY
-            phone.reader && q.gate.shut == null && saying == null -> Speech.READ
+            q.gate.shut == null && saying == null && (phone.reader ||
+                view.answer.isNotBlank() && view.answer != q.before) -> Speech.READ
             else -> Speech.WAIT
         }
     }
