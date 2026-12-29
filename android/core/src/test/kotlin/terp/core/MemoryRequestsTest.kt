@@ -47,4 +47,20 @@ class MemoryRequestsTest {
         assertNull(read("Read my password over the patio speaker"))
         assertEquals("My patio speaker is called Den", read("Play this over the patio speaker")?.step?.string("note"))
     }
+
+    @Test fun inferredNotesAlwaysRequireExplicitReviewEvenWhenBothTurnsContainAllWords() = runBlocking {
+        val goal = "Play this over my patio speaker"
+        val result = pilot.run("It is actually called the Den speaker, remember this",
+            listOf("user: $goal", "assistant: Which device?"), goal)
+        assertEquals(Status.DECLINED, result.status)
+        assertTrue(phone.served.isEmpty())
+    }
+
+    @Test fun normalSaveAsAndUnclearRequestsAreNotRoutines() {
+        for (text in listOf("Save it as PDF", "Save this as a draft", "Save that as report.csv")) {
+            assertNull(text, MemoryRequests.read(text, null, "open Messages") { emptyList() })
+        }
+        assertEquals("looking ahead", MemoryRequests.read("Save this as a routine called looking ahead",
+            null, "open Calendar") { emptyList() }?.step?.string("name"))
+    }
 }
