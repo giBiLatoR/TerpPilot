@@ -125,7 +125,7 @@ For an empty Name field, type **Put “Priya” in the name box**. For a switch,
 
 ## Routines
 
-Open **Routines → New routine**. Enter a **Name** and a request for each step. Use **Add a step**. Open the options beside a step for **Move up**, **Move down** or **Remove**. Tap **Save routine**. With a brain you can also ask for one. TerpPilot shows its steps and asks before keeping it. When the list is empty, **Use this routine** starts from **Morning check** or **Bedtime**. With no brain, **Morning check** is marked **Needs a brain**.
+Open **Routines → New routine**. Enter a **Name** and a request for each step. Use **Add a step**. Open the options beside a step for **Move up**, **Move down** or **Remove**. Tap **Save routine**. You can also say “Remember that when I say morning check, open Calendar then open Maps”. Recognised requests work without a brain. Right after a completed request you can also say “Remember that as morning check”. Review the steps before confirming. Saving never runs the routine. Other steps may need a brain when you run it. TerpPilot shows its steps and asks before keeping it. When the list is empty, **Use this routine** starts from **Morning check** or **Bedtime**. With no brain, **Morning check** is marked **Needs a brain**.
 
 If you leave the editor before saving, your words wait there while the app keeps running. Use **Change** to edit a saved routine. **Start over** discards unsaved edits. After **Delete**, **Undo** brings the routine back.
 
@@ -139,7 +139,7 @@ Under **Settings → History and storage → Keep it for**, choose **Off**, **On
 
 ## Notes
 
-With Accessibility and a brain, try “Remember that I park on level 3”. Review notes under **Settings → What it remembers**. You can keep 200 notes. **Forget** offers **Undo** for one note. **Forget all notes** asks first. A brain can see the last 20 notes even with history off.
+With Accessibility, try “Remember that I park on level 3”. This works without a brain. For a follow-up question, tap **Speak answer** or type. After “Play this on the patio speaker” and a question about the device, try “It’s actually called the Den speaker, remember this”. Check the proposed note before saving it. These spoken shortcuts use English. Review notes under **Settings → What it remembers**. You can keep 200 notes. **Forget** offers **Undo** for one note. **Forget all notes** asks first. A brain can see the last 20 notes even with history off.
 
 ## A new phone
 

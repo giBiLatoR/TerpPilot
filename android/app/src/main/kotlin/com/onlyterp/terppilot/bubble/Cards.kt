@@ -342,6 +342,10 @@ internal val MORE = 20.dp
         null -> {}
     }
     when (result?.status) {
+        Status.ASK -> if (!result.localOnly) return Say(board, board.answer, sign = R.drawable.s_help, core = true) {
+            Press(words(S.bubble_answer), Kind.MAIN, sign = R.drawable.s_mic.takeIf { !large }, style = Type.group) { board.speakReply() }
+            Press(type, sign = R.drawable.s_keyboard.takeIf { !large }, style = Type.group) { board.write() }
+        }
         Status.UNPROVEN -> return Say(board, words(S.bubble_unproven), board.answer, R.drawable.s_unsure, core = true)
         Status.FAIL, Status.ERROR -> return Say(board, board.answer, sign = R.drawable.s_error, tint = t.failed, core = true) {
             Press(type, sign = R.drawable.s_keyboard.takeIf { !large }, style = Type.group) { board.write() }
@@ -365,8 +369,7 @@ internal val MORE = 20.dp
         else {
             val reads = board.saying != null
             val mute = board.mute
-            if (result?.status == Status.ASK) Press(type, sign = R.drawable.s_keyboard.takeIf { !large }, style = Type.group) { board.write() }
-            else if (mute == null || !apart) Press(words(if (reads) S.bubble_quiet else S.bubble_read), sign = (if (reads) R.drawable.s_stop else R.drawable.s_speaker).takeIf { !large }, style = Type.group) { board.read() }
+            if (mute == null || !apart) Press(words(if (reads) S.bubble_quiet else S.bubble_read), sign = (if (reads) R.drawable.s_stop else R.drawable.s_speaker).takeIf { !large }, style = Type.group) { board.read() }
             if (mute != null) {
                 Text(mute, Modifier.lines(Type.body).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.body, color = t.ink)
                 Press(words(S.brain_voice_page), Kind.PLAIN) { board.go(Page.Voice) }

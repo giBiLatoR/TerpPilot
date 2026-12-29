@@ -37,6 +37,7 @@ class BoardTest {
         var time = 100_000L
         override var locked = false
         override var microphone = true
+        override var types = false
         override var ears = true
         override var answers = true
         override var reader = false
@@ -676,5 +677,21 @@ class BoardTest {
         assertFalse(systemAsks("com.android.settings", false, true))
         assertFalse(systemAsks("com.android.systemui", false, true))
         assertFalse(systemAsks("com.example.messages", true, false))
+    }
+
+    @Test fun spokenClarificationCanOverrideTypingButNotLocks() = test {
+        here.types = true
+        session.say("press that")
+        until { it.mode == Mode.DONE }
+        assertEquals(Status.ASK, board.view.outcome?.status)
+        here.locked = true
+        board.speakReply()
+        assertTrue(sound.asked.tryReceive().isFailure)
+        here.locked = false
+        board.speakReply()
+        until { it.mode == Mode.LISTENING }
+        says("five minutes")
+        until { it.mode == Mode.DONE }
+        assertEquals("five minutes", board.view.heard)
     }
 }
