@@ -156,13 +156,12 @@ internal suspend fun Context.openForm(step: Step, closed: Closed, guidance: Bool
         Line(PhoneText.DIALLER_OPEN)
     }
     "message" -> {
-        val number = phoneNumber(step.field("to"))
-        // A name can be mistaken for digits. Let the user choose it inside Messages.
-        val address = if (number == null) Uri.parse("smsto:") else Uri.fromParts("smsto", number, null)
+        // Even a direct caller must never hand a draft to an unaddressed share picker.
+        val number = phoneNumber(step.field("to")) ?: throw Trouble(Line(PhoneText.ONE_NUMBER))
+        val address = Uri.fromParts("smsto", number, null)
         val sms = Telephony.Sms.getDefaultSmsPackage(this) ?: throw Trouble(Line(PhoneText.DEFAULT_MESSAGES))
         val intent = Intent(Intent.ACTION_SENDTO, address).setPackage(sms).putExtra("sms_body", step.field("text"))
-        val pack = open(intent, "Messages", closed, proven = number != null)
-        if (number == null) throw Unsure(Line(PhoneText.PICK_RECIPIENT))
+        val pack = open(intent, "Messages", closed, proven = true)
         if (!formVisible(pack, closed) { rows, last -> verifyDraft(rows, number, step.field("text"), last) })
             throw Unsure(Line(PhoneText.DRAFT_UNSURE))
         Line(PhoneText.MESSAGES_OPEN)
@@ -272,7 +271,7 @@ internal fun showsDraft(rows: List<Row>, number: String, text: String): Boolean 
         phoneNumber(if (recipient.kind.holdsText) recipient.value else recipient.label) == number
 }
 
-private fun phoneNumber(input: String): String? {
+internal fun phoneNumber(input: String): String? {
     if (!input.matches(Regex("""\+?[0-9(). -]+"""))) return null
     return input.filter { it in "+0123456789" }.takeIf { it.count(Char::isDigit) in 1..15 }
 }

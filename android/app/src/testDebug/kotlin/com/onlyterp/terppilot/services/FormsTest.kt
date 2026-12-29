@@ -6,6 +6,13 @@ import terp.core.Kind
 import terp.core.Row
 
 class FormsTest {
+    @Test fun aContactNameIsNotAnAddressForADirectSmsDraft() {
+        for (name in listOf("", "Example", "Example 2", "Example Contact", "23 ext 7", "+", "123,456"))
+            assertNull(phoneNumber(name))
+        assertEquals("+12025550142", phoneNumber("+1 (202) 555-0142"))
+        assertEquals("555", phoneNumber("555"))
+    }
+
     @Test fun `a visible draft with an unverified recipient remains uncertain`() {
         fun problem(vararg rows: Row): String? = try {
             verifyDraft(rows.toList(), number, draft.value)
