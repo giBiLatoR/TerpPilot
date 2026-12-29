@@ -47,6 +47,9 @@
     <string name="phone_different_search">Informe outra busca.</string>
     <string name="phone_app_unknown">Não consegui reconhecer esse app.</string>
     <string name="phone_music_unsure">Pedi ao app de música para tocar isso. Não consigo verificar o que está tocando.</string>
+    <string name="phone_spotify_paused">O Spotify mostra o botão Reproduzir. A reprodução não foi confirmada.</string>
+    <string name="phone_spotify_duplicate">O Spotify mostra vários resultados. Escolha o que deseja.</string>
+    <string name="phone_spotify_found">O Spotify encontrou o título. A reprodução não foi confirmada.</string>
     <string name="phone_open_clock_failed">Não consegui abrir o Relógio.</string>
     <string name="phone_unknown_app_command">Não conheço esse comando do app.</string>
     <string name="phone_search_open">O app %1$s está aberto. Confira os resultados lá.</string>

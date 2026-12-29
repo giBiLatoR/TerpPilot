@@ -47,6 +47,9 @@
     <string name="phone_different_search">Veuillez me donner une autre recherche.</string>
     <string name="phone_app_unknown">Je n’ai pas reconnu cette appli.</string>
     <string name="phone_music_unsure">J’ai demandé à l’appli de musique de lancer cela. Je ne peux pas vérifier ce qui joue.</string>
+    <string name="phone_spotify_paused">Spotify affiche le bouton Lecture. La lecture n’est pas confirmée.</string>
+    <string name="phone_spotify_duplicate">Spotify affiche plusieurs résultats. Choisissez celui que vous voulez.</string>
+    <string name="phone_spotify_found">Spotify a trouvé le titre. La lecture n’est pas confirmée.</string>
     <string name="phone_open_clock_failed">Je n’ai pas pu ouvrir Horloge.</string>
     <string name="phone_unknown_app_command">Je ne connais pas cette commande d’appli.</string>
     <string name="phone_search_open">L’appli %1$s est ouverte. Vérifiez-y les résultats.</string>

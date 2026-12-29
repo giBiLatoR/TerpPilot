@@ -47,6 +47,9 @@
     <string name="phone_different_search">Giv mig en anden søgning.</string>
     <string name="phone_app_unknown">Jeg kunne ikke finde en app, der passer.</string>
     <string name="phone_music_unsure">Jeg bad musikappen om at afspille det. Jeg kan ikke tjekke, hvad der spiller.</string>
+    <string name="phone_spotify_paused">Spotify viser afspilningsknappen. Afspilning er ikke bekræftet.</string>
+    <string name="phone_spotify_duplicate">Spotify viser flere match. Vælg det ønskede.</string>
+    <string name="phone_spotify_found">Spotify fandt titlen. Afspilning er ikke bekræftet.</string>
     <string name="phone_open_clock_failed">Jeg kunne ikke åbne appen Ur.</string>
     <string name="phone_unknown_app_command">Jeg kender ikke den appkommando.</string>
     <string name="phone_search_open">%1$s er åben. Tjek resultaterne der.</string>

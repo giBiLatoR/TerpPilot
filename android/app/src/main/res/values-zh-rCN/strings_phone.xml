@@ -47,6 +47,9 @@
     <string name="phone_different_search">请换一个搜索内容。</string>
     <string name="phone_app_unknown">我找不到对应的应用。</string>
     <string name="phone_music_unsure">我已请音乐应用播放该内容，但无法确认正在播放什么。</string>
+    <string name="phone_spotify_paused">Spotify 显示播放按钮。尚未确认是否正在播放。</string>
+    <string name="phone_spotify_duplicate">Spotify 显示多个匹配结果。请选择你想要的那个。</string>
+    <string name="phone_spotify_found">Spotify 找到了该标题。尚未确认是否正在播放。</string>
     <string name="phone_open_clock_failed">我无法打开时钟。</string>
     <string name="phone_unknown_app_command">我不认识该应用命令。</string>
     <string name="phone_search_open">%1$s 已打开，请在其中查看结果。</string>

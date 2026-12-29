@@ -47,6 +47,9 @@
     <string name="phone_different_search">يُرجى طلب بحث آخر.</string>
     <string name="phone_app_unknown">لم أعرف أيّ تطبيق تقصد.</string>
     <string name="phone_music_unsure">طلبت من تطبيق الموسيقى تشغيل ذلك. لا أستطيع التحقّق ممّا يُشغَّل الآن.</string>
+    <string name="phone_spotify_paused">يظهر زر التشغيل في Spotify. لم يتأكد التشغيل.</string>
+    <string name="phone_spotify_duplicate">يعرض Spotify عدة نتائج مطابقة. اختر ما تريد.</string>
+    <string name="phone_spotify_found">عثر Spotify على العنوان. لم يتأكد التشغيل.</string>
     <string name="phone_open_clock_failed">لم أتمكّن من فتح تطبيق الساعة.</string>
     <string name="phone_unknown_app_command">لا أعرف أمر التطبيق هذا.</string>
     <string name="phone_search_open">تطبيق %1$s مفتوح. تحقّق من النتائج هناك.</string>

@@ -47,6 +47,9 @@
     <string name="phone_different_search">Gi meg et annet søk.</string>
     <string name="phone_app_unknown">Jeg fant ingen app som passer.</string>
     <string name="phone_music_unsure">Jeg ba musikkappen spille av det. Jeg kan ikke sjekke hva som spilles.</string>
+    <string name="phone_spotify_paused">Spotify viser avspillingsknappen. Avspillingen er ikke bekreftet.</string>
+    <string name="phone_spotify_duplicate">Spotify viser flere treff. Velg det du vil ha.</string>
+    <string name="phone_spotify_found">Spotify fant tittelen. Avspillingen er ikke bekreftet.</string>
     <string name="phone_open_clock_failed">Jeg kunne ikke åpne appen Klokke.</string>
     <string name="phone_unknown_app_command">Jeg kjenner ikke den appkommandoen.</string>
     <string name="phone_search_open">%1$s er åpen. Sjekk resultatene der.</string>
