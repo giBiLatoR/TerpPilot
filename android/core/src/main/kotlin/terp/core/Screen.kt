@@ -165,6 +165,9 @@ interface TurnByTurn {
  * Gives words worth telling, or "".
  */
 interface Services {
+    /** Check the address before asking permission or handing a draft to the messaging app. */
+    fun canDraftTo(recipient: String): Boolean = true
+
     suspend fun serve(step: Step, screen: Screen?): String
 
     data class Reply(val english: String, val line: Line? = null) {

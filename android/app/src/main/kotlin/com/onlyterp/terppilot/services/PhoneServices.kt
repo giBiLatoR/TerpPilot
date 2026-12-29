@@ -30,6 +30,8 @@ class PhoneServices(
     private val requests = Mutex()
     private val date = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm z", Locale.ENGLISH)
 
+    override fun canDraftTo(recipient: String) = phoneNumber(recipient) != null
+
     override fun savedNotes() = if (Hands.live?.locked == false) notes.all else emptyList()
 
     override fun facts(): String = buildString {
