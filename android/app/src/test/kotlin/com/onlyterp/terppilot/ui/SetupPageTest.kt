@@ -5,7 +5,16 @@ import org.junit.Test
 import com.onlyterp.terppilot.voice.speechPacks
 
 class SetupPageTest {
-    @Test fun lowBubbleKeepsItsSideFreeBeforeTheFirstLayout() {
+    @Test fun arrowOnlyFitsBetweenTheTextAndTheFooter() {
+        for (size in terp.core.Look.Size.entries) {
+            assertNull(landingOffset(800f, size.dp, 0f, 300f))
+            assertNull(landingOffset(800f, size.dp, .5f, 353f))
+            assertEquals(100f, landingOffset(800f, size.dp, .5f, 300f)!!, .01f)
+            assertNull(landingOffset(800f, size.dp, 1f, 300f))
+        }
+    }
+
+    @Test fun lowBubbleDoesNotGetAnArrowOverTheFooter() {
         for (size in terp.core.Look.Size.entries) for (height in listOf(552f, 867f, 912f)) {
             assertTrue(nearButtons(height, size.dp, 1f))
             assertTrue(nearButtons(height, size.dp, .9f))

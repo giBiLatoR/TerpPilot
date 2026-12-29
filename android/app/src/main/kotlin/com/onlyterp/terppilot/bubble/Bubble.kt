@@ -792,6 +792,7 @@ class Bubble(private val service: Hands, private val app: Terp, private var conc
                         button.cancelLongPress()
                         button.isPressed = false
                         moving = true
+                        Hands.bubbleDrags.value++
                         settle()
                         if (button.dress.tab) { out = true; button.dress = dress(true) }
                     }

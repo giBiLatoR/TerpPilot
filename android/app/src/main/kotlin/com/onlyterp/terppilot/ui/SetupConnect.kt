@@ -299,12 +299,12 @@ private val repeats = listOf(S.setup_again_grey, S.setup_again_info)
 }
 
 /** The moment it is on. The bubble in the picture is the real one: it stands over this page. */
-@Composable internal fun Setup.Connected(scroll: ScrollState = rememberScrollState(), crowd: MutableState<Boolean> = crowd(ui)) = Step(null, ended = true, crowd = crowd, scroll = scroll, bottom = { Press(words(S.setup_continue), Kind.MAIN, click = next) }) {
+@Composable internal fun Setup.Connected(scroll: ScrollState = rememberScrollState()) = Step(null, ended = true, scroll = scroll, bottom = { Press(words(S.setup_continue), Kind.MAIN, click = next) }) {
     val there = bubbleThere(ui)
     Column(Modifier.fillMaxWidth().padding(top = 32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), Alignment.Center) { if (tall) LivingBars(); Tick(88.dp) }
         Text(words(S.setup_connected), Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, style = if (large && LocalConfiguration.current.screenWidthDp < 320) Type.group else Type.page, color = tones.ink, textAlign = TextAlign.Center)
         if (there) Text(words(S.setup_connected_bubble), Modifier.widthIn(max = if (large) 600.dp else 300.dp), style = Type.said, color = tones.second, textAlign = TextAlign.Center)
     }
-    if (there) Landing(ui, scroll, crowd)
+    if (there) Landing(ui, scroll)
 }

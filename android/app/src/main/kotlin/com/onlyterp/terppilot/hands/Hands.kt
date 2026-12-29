@@ -185,6 +185,8 @@ class Hands : AccessibilityService() {
         internal val connected = connection.asStateFlow()
         /** A card of the bubble is open, and the bubble stands above it instead of in its place. */
         internal val card = MutableStateFlow(false)
+        /** Setup retires its pointer on the first drag, before the resting position is saved. */
+        internal val bubbleDrags = MutableStateFlow(0)
 
         @Volatile var live: Hands? = null
             private set(value) {

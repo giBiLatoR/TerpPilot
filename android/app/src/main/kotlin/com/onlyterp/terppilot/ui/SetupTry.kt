@@ -153,13 +153,12 @@ internal class Try(val tried: Tried, val text: String = "", val notes: String = 
     // Nobody needs it while typing, and it would lie beside the keyboard.
     val bubble = timer && !here && tried.practice
     if (timer && !bubble) WithoutBubble(ui.access)
-    val crowd = crowd(ui, tried)
     val keyboard = R.drawable.s_keyboard.takeUnless { large }
     val first = compact && !hold && !here && tried == Tried.NOT
     // On a narrow phone buttons at the bottom would push away what they are to say, so both come after it.
     val pinTalk = first && LocalConfiguration.current.screenWidthDp >= 360
     @Composable fun Speak() = Press(words(S.setup_try_bubble), Kind.MAIN, sign = R.drawable.s_mic.takeUnless { large }, click = again)
-    Step(words(S.setup_try), ended = done || failed, later = if (first && !pinTalk) ({ }) else null, crowd = crowd.takeIf { bubble }, scroll = scroll, bottom = {
+    Step(words(S.setup_try), ended = done || failed, later = if (first && !pinTalk) ({ }) else null, scroll = scroll, bottom = {
         when {
             done -> Press(words(S.setup_continue), Kind.MAIN, click = next)
             failed -> { Press(words(S.setup_continue), Kind.MAIN) { if (tried == Tried.CUT) seen(); next() }; Press(words(S.setup_try_again), click = if (here || hold) type else again) }
@@ -209,7 +208,7 @@ internal class Try(val tried: Tried, val text: String = "", val notes: String = 
                 Text(words(S.setup_try_quoted, level(request)), style = Type.quote.undivided.copy(lineBreak = LineBreak.Heading), color = tones.ink)
             }
             if (!pinTalk && !hold && tried == Tried.NOT) Speak()
-            Landing(ui, scroll, crowd, point = tried == Tried.NOT)
+            if (bubble && tried == Tried.NOT) Landing(ui, scroll)
         }
     }
 }
