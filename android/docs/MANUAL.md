@@ -240,3 +240,9 @@ If the file is blocked before you have the app, see [Blocked while installing?](
 With a local model selected, open **Settings → Brain → Second brain**. Choose another model on that server, or choose a ChatGPT model using your plan. Selecting a model enables it. **Turn off second brain** removes it. Changing your primary model or server clears the choice.
 
 The local model still plans every action. It can ask the second model for a harder answer. A read-only question about the screen can also pass to the second model if the local server is busy or unreachable before replying. A refusal or a partially executed action does not trigger that retry. The second model receives no pictures and cannot press anything. Choosing ChatGPT can send the request, recent conversation, saved notes, routine names, phone context, previous steps and relevant screen text to OpenAI. This is off by default.
+
+## Spotify Connect
+
+While Spotify is playing, say “Play this on the Den speaker”. With a readable device picker, TerpPilot looks for one matching device. It can use a note such as “My patio speaker is called Den”. A group like **Den +1** needs approval because it can play in other rooms. Say the displayed device name if asked. A speaker listed as available does not prove that audio moved.
+
+For “Open Spotify and play the first playlist on the outside speaker called Den”, the planner needs a labelled playlist and evidence of playback on that output. If Spotify does not expose these to Android, check the playlist or active device yourself. The English shortcuts depend on the controls Spotify makes available and do not pair Bluetooth devices.

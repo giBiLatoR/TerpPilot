@@ -182,6 +182,7 @@ class Pilot(
         var turns = 0
         var received = false
         var inferredNote: Step? = null
+        var music: SpotifyRequest? = null
         /** The question behind the yes that was given last, until the next step. */
         var agreed: Question? = null
         private val epoch = stops.get()
@@ -292,6 +293,49 @@ class Pilot(
             }
         }
 
+        suspend fun prepareMusic(): Outcome? {
+            val direct = SpotifyRequest.read(goal)
+            val reply = if (direct == null) SpotifyRequest.reply(goal, replyTo) else null
+            if (direct == null && reply == null || allowed != null) return null
+            val page = look().seen ?: return null
+            if (page.pack != SpotifyRequest.PACKAGE && (reply != null || !goal.contains("spotify", true))) return null
+            val request = if (direct != null) SpotifyRequest.read(goal, services.savedNotes()) else reply
+            music = request ?: return null
+            if (request.target.isBlank()) return finish(Status.ASK, request.missing())
+            shown = page
+            return output(request, page)
+        }
+
+        suspend fun output(request: SpotifyRequest, page: Seen?): Outcome? {
+            request.observe(page)
+            if (request.verified(page)) return finish(Status.DONE, request.result())
+            if (page != null && !usedModel) request.opener(page)?.let { control ->
+                act(Step("do" to "click", "id" to control.id))
+                repeat(10) {
+                    delay(100)
+                    val next = look().seen
+                    if (next != null && request.picker(next)) {
+                        shown = next
+                        return output(request, next)
+                    }
+                }
+                return finish(Status.UNPROVEN, request.uncertain())
+            }
+            if (page == null || !request.picker(page) || !request.readyToTransfer()) return null
+            if (request.transferred()) return finish(Status.UNPROVEN, request.uncertain())
+            if (request.active(page)) return null
+            val match = request.choose(page) ?: return finish(Status.ASK, request.missing())
+            // All reader, private-screen, confirmation and last-moment target checks still apply.
+            act(Step("do" to "click", "id" to match.row.id))
+            repeat(12) {
+                delay(120)
+                if (request.verified(look().seen)) {
+                    return finish(Status.DONE, request.result())
+                }
+            }
+            return finish(Status.UNPROVEN, request.uncertain())
+        }
+
         suspend fun local(): Outcome? {
             val asking = unanswered
             unanswered = null
@@ -323,9 +367,11 @@ class Pilot(
             MemoryRequests.read(goal, replyTo, completed) { phone.apps() }?.let { memory ->
                 if (memory.reply) inferredNote = memory.step
                 act(memory.step)
-                if (memory.reply) return null // Let the pending request use the correction and the saved fact.
+                if (memory.reply) return prepareMusic()
                 return localResult()
             }
+            prepareMusic()?.let { return it }
+            if (music != null) return null
             Shade.answer(goal, phone, closed, says)?.let {
                 englishSay = ""
                 return it.copy(ms = now() - began)
@@ -656,8 +702,11 @@ class Pilot(
                 }
                 return Gate.riskPrompt(action, s, typed, permission, context, written)
             }
-            val raw = risk(step) ?: ReflexApps.questionPrompt(step)
+            val basePrompt = risk(step) ?: ReflexApps.questionPrompt(step)
             val page = w.seen
+            val group = page?.let { music?.prompt(it, step) }
+            if (basePrompt == null && group != null) return@runInterruptible Question(group)
+            val raw = if (basePrompt != null && group != null) Gate.Prompt(basePrompt.parts + group.parts, basePrompt.action) else basePrompt
             if (step.act !in gestures) {
                 if (raw == null) return@runInterruptible null
                 return@runInterruptible asking(raw, page?.let { Facts.read(step, it, it.row(if (step.act == "key") it.focus else step.id), context) })
@@ -863,6 +912,10 @@ class Pilot(
                         old.samePage(page) && (failedProof || old == page)
                 } == true) throw Trouble(Line(Line.Key.ALREADY_TRIED_PRESS))
 
+            if (music?.allows(page, step) == false) {
+                if (page != null && music?.picker(page) == true) throw Blocked("Check the requested speaker in Spotify Connect.")
+                throw Trouble("Do not press a generic Play control. Find the requested playlist and verify the output.")
+            }
             w = authorized(step, w, box)
             var captured: ByteArray? = null
             if (gesture || screenshot) {
@@ -991,6 +1044,7 @@ class Pilot(
                 "wait", "mark" -> filledForm
                 else -> null
             }
+            music?.did(page, step)
             performed.add(stepLine.toString())
             englishLines.add(came.english)
             if (step.act in leading) touched = true
@@ -1129,6 +1183,7 @@ class Pilot(
 
         fun prompt() = buildString {
             append("Goal ").append(goal.json)
+            music?.let { append(it.instructions()) }
             val more = later.all.drop(1)
             if (more.isNotEmpty()) {
                 append("\nThe user said this while you worked. It is part of the goal and the newest counts most ").append(more.joinToString { it.json })
@@ -1178,6 +1233,7 @@ class Pilot(
                 if (turns++ >= later.turns) return unproven()
                 if (turn > 0) emit(Event.Thinking)
                 val text = view(planner, see)
+                music?.let { output(it, shown)?.let { result -> return result } }
                 val update = if (planner.near && turn > 0 && problem.isEmpty()) Describe.changes(previous, text) ?: text else text
                 previous = text
                 later.read()
@@ -1194,6 +1250,16 @@ class Pilot(
                                 Line.Key.BRAIN_SOCKET, Line.Key.BRAIN_UNREACHABLE, Line.Key.BRAIN_BUSY,
                                 Line.Key.BRAIN_OUT_OF_MEMORY) || !secondAnswer()) throw down
                         return think("screen")
+                    }
+                    val song = music
+                    if (song != null && end.act in setOf("answer", "think", "done")) {
+                        val after = look().seen
+                        song.observe(after)
+                        if (song.verified(after)) return finish(Status.DONE, song.result())
+                        if (song.transferred() || repairs++ >= 2) return finish(Status.UNPROVEN, song.uncertain())
+                        problem = "\nPlayback or the speaker is still unverified. Inspect Spotify Connect. Never press Play twice."
+                        delay(120)
+                        return@repeat
                     }
                     when (end.act) {
                         "look" -> {
@@ -1231,7 +1297,7 @@ class Pilot(
                             val origin = shown
                             tried(end)
                             gone = place to englishLines.size
-                            if (end.say.isNotBlank() && !failedProof && before == null && arrived(goal, end)) {
+                            if (music == null && end.say.isNotBlank() && !failedProof && before == null && arrived(goal, end)) {
                                 return finish(Status.DONE, shownLines.last(), shownLines.last(), englishLines.last())
                             }
                             // A later done must prove a change from before navigation.
@@ -1253,6 +1319,7 @@ class Pilot(
         }
 
         fun unproven(): Outcome {
+            music?.let { return finish(Status.UNPROVEN, it.uncertain()) }
             if (allowed != null) return finish(Status.FAIL, Asks.NO_ANSWER_LINE)
             val c = complaint
             // What the phone itself confirmed is told, or somebody starts the same timer again.
