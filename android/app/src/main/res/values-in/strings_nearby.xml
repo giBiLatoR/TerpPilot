@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">Server model di sekitar</string>
+    <string name="nearby_none">Server tidak ditemukan. Masukkan alamat atau pindai kode QR.</string>
+</resources>

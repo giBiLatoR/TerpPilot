@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">Máy chủ mô hình ở gần</string>
+    <string name="nearby_none">Không tìm thấy máy chủ. Nhập địa chỉ hoặc quét mã QR.</string>
+</resources>

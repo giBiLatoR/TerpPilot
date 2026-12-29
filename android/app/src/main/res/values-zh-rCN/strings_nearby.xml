@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">附近的模型服务器</string>
+    <string name="nearby_none">未找到服务器。请输入地址或扫描二维码。</string>
+</resources>

@@ -16,7 +16,7 @@ internal const val DESKTOP_MODEL = "inkling2-orca-dflash2"
 internal fun Settings.All.onDesktop(catalog: List<String>): Settings.All? =
     if (DESKTOP_MODEL in catalog) candidate(false, DESKTOP_ADDRESS, DESKTOP_MODEL, false) else null
 
-/** No LAN discovery. The user first connects this loopback port to their PC. */
+/** This preset is separate from LAN discovery. The user first connects this loopback port to their PC. */
 @Composable internal fun DesktopChoice(ui: Pages) {
     val selected = ui.settings.let { it.brain == BrainKind.ADDRESS && it.address == DESKTOP_ADDRESS && it.model == DESKTOP_MODEL }
     var checking by remember { mutableStateOf(false) }

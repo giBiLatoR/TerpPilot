@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">주변 모델 서버</string>
+    <string name="nearby_none">서버를 찾지 못했습니다. 주소를 입력하거나 QR 코드를 스캔하세요.</string>
+</resources>
