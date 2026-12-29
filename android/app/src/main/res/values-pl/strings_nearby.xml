@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">Pobliskie serwery modeli</string>
+    <string name="nearby_none">Nie znaleziono serwerów. Wpisz adres lub zeskanuj kod QR.</string>
+</resources>

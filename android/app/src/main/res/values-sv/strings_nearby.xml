@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">Modellservrar i närheten</string>
+    <string name="nearby_none">Inga servrar hittades. Ange en adress eller skanna en QR-kod.</string>
+</resources>

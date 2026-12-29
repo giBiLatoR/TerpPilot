@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">Modelltjenere i nærheten</string>
+    <string name="nearby_none">Fant ingen tjenere. Skriv inn en adresse eller skann en QR-kode.</string>
+</resources>

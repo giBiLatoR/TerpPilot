@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">خوادم النماذج القريبة</string>
+    <string name="nearby_none">لم يتم العثور على خوادم. أدخل عنوانًا أو امسح رمز QR.</string>
+</resources>

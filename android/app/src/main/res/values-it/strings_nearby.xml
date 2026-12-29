@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">Server di modelli nelle vicinanze</string>
+    <string name="nearby_none">Nessun server trovato. Inserisci un indirizzo o scansiona un codice QR.</string>
+</resources>

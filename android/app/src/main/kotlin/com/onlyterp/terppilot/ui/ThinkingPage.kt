@@ -468,6 +468,7 @@ internal class ModelList {
                 }
             }
             if (own) {
+                NearbyServers(enabled = !ui.writing && !list.checking) { custom = it }
                 Box(Modifier.found(ui, "server.scan")) { ScanAddress(ui) { custom = it } }
                 if (!valid) ConnectionButton(words(S.brain_use_server), false, S.brain_example.takeIf { address.isEmpty() }) {}
             } else if (claude) Column { Body(words(S.brain_anthropic)); Body(addressLabel(anthropic)) }

@@ -56,6 +56,10 @@ This blocks reading controls, tapping and taking pictures on screens it recogniz
 
 A private app’s notifications and widgets can still be on a screen TerpPilot reads. In the open notification panel it leaves out those it recognizes before a brain gets the text. It reads widgets on the Home screen like any other text. Names you say in a request can reach the brain and history. TerpPilot skips recognized password fields and tries to replace sign-in codes in screen text with “(hidden code)”. It can miss a code.
 
+## Nearby model servers
+
+Opening My own server asks the local network for advertised model services. Discovery uses Android DNS-SD and stops when you leave. It sends no request text, keys or screen data. Anyone on the network could advertise a server. Check the address against your desktop before selecting it. An HTTP connection to a LAN address is unencrypted.
+
 ## Inkling 2 Mini on your PC
 
 This optional connection uses the phone’s loopback port 8177 forwarded to your computer. Only use a computer you trust. The model receives requests and the screen text needed for them. The preset disables pictures, uses no API key and does not switch to the cloud if the connection fails. Disconnect the forwarding rule when you are done.

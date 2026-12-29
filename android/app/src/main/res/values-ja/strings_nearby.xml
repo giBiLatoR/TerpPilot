@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">近くのモデルサーバー</string>
+    <string name="nearby_none">サーバーが見つかりません。アドレスを入力するか、QR コードをスキャンしてください。</string>
+</resources>

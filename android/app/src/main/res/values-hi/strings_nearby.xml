@@ -1,0 +1,4 @@
+<resources>
+    <string name="nearby_servers">आस-पास के मॉडल सर्वर</string>
+    <string name="nearby_none">कोई सर्वर नहीं मिला। पता डालें या क्यूआर कोड स्कैन करें।</string>
+</resources>
