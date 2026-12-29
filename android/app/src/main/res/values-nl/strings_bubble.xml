@@ -183,4 +183,5 @@
     <string name="bubble_unsure_here">Ik kon niet controleren wat er is gebeurd. Kijk in de app.</string>
     <string name="bubble_open_failed">Kon %1$s niet openen</string>
     <string name="bubble_write_failed">Kon niet schrijven in %1$s</string>
+    <string name="bubble_close_app">TerpPilot sluiten</string>
 </resources>

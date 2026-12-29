@@ -182,4 +182,5 @@
     <string name="bubble_unsure_here">결과를 확인할 수 없었습니다. 앱에서 확인해주세요.</string>
     <string name="bubble_open_failed">%1$s 열지 못했습니다</string>
     <string name="bubble_write_failed">%1$s 항목에 입력하지 못했습니다</string>
+    <string name="bubble_close_app">TerpPilot 닫기</string>
 </resources>

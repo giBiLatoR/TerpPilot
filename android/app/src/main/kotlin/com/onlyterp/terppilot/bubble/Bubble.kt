@@ -465,7 +465,7 @@ class Bubble(private val service: Hands, private val app: Terp, private var conc
                 CompositionLocalProvider(LocalContentColor provides tones.ink) {
                     when (kind) {
                         Card.FLOW -> Flow(board)
-                        Card.MENU -> Menu(board, ::otherSide, { if (save { it.copy(away = System.currentTimeMillis() + HOUR) }) tell(S.settings_hidden) },
+                        Card.MENU -> Menu(board, service::closeApp, ::otherSide, { if (save { it.copy(away = System.currentTimeMillis() + HOUR) }) tell(S.settings_hidden) },
                             front.takeIf { it.isNotBlank() && it != service.packageName && it != home && asks == null }?.let { pack -> { hideHere(pack) } })
                         Card.TYPE -> Typing(board)
                         Card.QUESTION -> question?.let { QuestionCard(board, it, { it.still(near()) }) { at -> yes = at } }

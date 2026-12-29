@@ -182,4 +182,5 @@
     <string name="bubble_unsure_here">未能确认执行结果。请在应用中查看。</string>
     <string name="bubble_open_failed">未能打开 %1$s</string>
     <string name="bubble_write_failed">未能在 %1$s 中输入</string>
+    <string name="bubble_close_app">关闭 TerpPilot</string>
 </resources>

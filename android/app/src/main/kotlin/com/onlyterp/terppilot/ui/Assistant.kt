@@ -41,6 +41,7 @@ import com.onlyterp.terppilot.bubble.Room
 import com.onlyterp.terppilot.bubble.Typing
 import com.onlyterp.terppilot.bubble.across
 import com.onlyterp.terppilot.hands.Hands
+import com.onlyterp.terppilot.hands.reopenBubble
 import com.onlyterp.terppilot.kit.*
 import com.onlyterp.terppilot.services.PhoneText
 import com.onlyterp.terppilot.spoken
@@ -79,6 +80,7 @@ class Assistant : ComponentActivity() {
         setIntent(Intent())
         super.onCreate(savedInstanceState)
         if (!awake()) { finish(); return }
+        Terp.here.reopenBubble()
         window.decorView.filterTouchesWhenObscured = true
         val original = window.callback
         window.callback = object : Window.Callback by original {

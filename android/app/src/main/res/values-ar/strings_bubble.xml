@@ -187,4 +187,5 @@
     <string name="bubble_unsure_here">لم أتمكّن من التحقق مما حدث. يُرجى النظر في التطبيق.</string>
     <string name="bubble_open_failed">تعذّر فتح %1$s</string>
     <string name="bubble_write_failed">تعذّرت الكتابة في %1$s</string>
+    <string name="bubble_close_app">إغلاق TerpPilot</string>
 </resources>
