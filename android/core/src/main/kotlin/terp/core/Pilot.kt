@@ -181,6 +181,7 @@ class Pilot(
         var held = ""
         var turns = 0
         var received = false
+        var inferredNote: Step? = null
         /** The question behind the yes that was given last, until the next step. */
         var agreed: Question? = null
         private val epoch = stops.get()
@@ -320,6 +321,7 @@ class Pilot(
                 }
             }
             MemoryRequests.read(goal, replyTo, completed) { phone.apps() }?.let { memory ->
+                if (memory.reply) inferredNote = memory.step
                 act(memory.step)
                 if (memory.reply) return null // Let the pending request use the correction and the saved fact.
                 return localResult()
@@ -643,10 +645,16 @@ class Pilot(
                 return@runInterruptible (Gate.gravePrompt(step) ?: ReflexApps.questionPrompt(step))?.let { Question(it) }
             }
             fun risk(action: Step): Gate.Prompt? {
-                Gate.ruledOutLine(action, s, later.request)?.let { throw Blocked(it) }
+                Gate.ruledOutLine(action, s, if (inferredNote != null && replyTo != null) "$replyTo . " + later.request else later.request)?.let { throw Blocked(it) }
                 if (Gate.needsField(action, s, goal, recent, numberQuestionEpoch != stops.get(), later.added)) throw NeedField(
                     Line(if (Gate.numberName(goal)?.let { Gate.volumeChoice(s, it) } == true) Line.Key.CLARIFY_VOLUME else Line.Key.NEED_FIELD))
-                return Gate.riskPrompt(action, s, typed, spoken(action), context, written)
+                // Prior turns can identify a speaker but cannot grant permission to store a new fact.
+                val permission = when {
+                    action === inferredNote -> ""
+                    action.act == "remember" -> later.spoken(emptyList(), action)
+                    else -> spoken(action)
+                }
+                return Gate.riskPrompt(action, s, typed, permission, context, written)
             }
             val raw = risk(step) ?: ReflexApps.questionPrompt(step)
             val page = w.seen
