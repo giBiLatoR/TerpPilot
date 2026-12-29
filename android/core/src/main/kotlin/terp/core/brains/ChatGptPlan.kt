@@ -172,9 +172,10 @@ class ChatGptPlan internal constructor(
 }
 
 /** Only text is accepted. Screen images remain disabled when this provider is chosen. */
-class ChatGptBrain(override val name: String, rules: String, plan: ChatGptPlan) : Brain {
+class ChatGptBrain(override val name: String, rules: String, plan: ChatGptPlan,
+    effort: String = "", fast: Boolean = false) : Brain {
     override val room = 24_000
-    private val talk = Conversation(resource, name, rules, { null }, anthropic = false, plan = plan)
+    private val talk = Conversation(resource, name, rules, { null }, anthropic = false, plan = plan, effort = effort, fast = fast)
     override suspend fun ask(text: String, picture: ByteArray?, onText: (String) -> Unit) =
         talk.ask(text, null, onText)
     override fun fresh() = talk.fresh()

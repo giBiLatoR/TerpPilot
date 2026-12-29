@@ -327,6 +327,14 @@ internal enum class Pick(@StringRes val title: Int, @StringRes val more: Int, va
     var touched by rememberSaveable { mutableStateOf("") }
     val real = Pick.of(ui.settings)
     val pick = Pick.entries.find { it.name == touched } ?: real
+    if (touched == Pick.CHATGPT.name) {
+        Step(words(S.plan_name), bottom = {
+            Press(words(S.back), Kind.PLAIN, enabled = !ui.writing) { touched = "" }
+        }) {
+            PlanChoice(ui, keysLost(ui), next)
+        }
+        return
+    }
     ThinkView(pick, set = pick == real, { touched = it.name }) {
         touched = ""
         when {
@@ -341,9 +349,9 @@ internal enum class Pick(@StringRes val title: Int, @StringRes val more: Int, va
     Step(words(S.setup_think), gap = 12.dp, bottom = { Press(words(if (pick == Pick.NONE) S.setup_think_without else if (set) S.setup_continue else S.setup_think_set_up), Kind.MAIN, click = go) }) {
         Body(words(if (ui.access) S.setup_think_why else S.setup_think_off))
         Column(Modifier.selectableGroup(), Arrangement.spacedBy(12.dp)) {
-            for (one in Pick.entries) {
+            for (one in listOf(Pick.CHATGPT) + Pick.entries.filter { it != Pick.CHATGPT }) {
                 // What it gets has to be read before the choice, not under the last card, where nobody scrolls to.
-                if (one == Pick.SERVER) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Group(words(S.setup_think_these)); Body(words(S.setup_think_also)) }
+                if (one == Pick.CHATGPT) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Group(words(S.setup_think_these)); Body(words(S.setup_think_also)) }
                 ChoiceCard(words(one.title), words(one.more), one == pick) { choose(one) }
             }
         }

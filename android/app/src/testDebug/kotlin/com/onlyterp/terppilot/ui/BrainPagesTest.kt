@@ -30,6 +30,27 @@ class BrainPagesTest {
         assertFalse(lines.recipients.any { it.destination == "example.com" })
     }
 
+    @Test fun loginChoosesAnAvailableModelWithoutAnotherPicker() {
+        val sol = terp.core.brains.ChatGptPlan.Model("gpt-6.2-sol", "Sol")
+        val astra = terp.core.brains.ChatGptPlan.Model("gpt-6.3-astra", "Astra")
+        val unknown = terp.core.brains.ChatGptPlan.Model("other", "Other")
+        val all = listOf(unknown, astra, sol)
+        val picked = previous.afterLogin(all)
+        assertEquals(CHATGPT, picked.brain)
+        assertEquals(sol.id, picked.model)
+        assertEquals("medium", picked.planEffort)
+        assertFalse(picked.planFast)
+        assertEquals("medium", picked.copy(planEffort = "").chatGptEffort())
+        val terra = terp.core.brains.ChatGptPlan.Model("gpt-6.1-terra", "Terra")
+        assertEquals(terra.id, previous.afterLogin(listOf(astra, terra)).model)
+        assertEquals("medium", previous.afterLogin(listOf(terra)).chatGptEffort())
+        val custom = previous.usePlan(astra.id).copy(planFast = true)
+        assertEquals("low", custom.planEffort)
+        assertEquals(custom, custom.afterLogin(all))
+        assertEquals(picked, custom.afterLogin(listOf(sol)))
+        assertEquals("", previous.afterLogin(listOf(unknown)).planEffort)
+    }
+
     @Test fun destinations() {
         for (address in listOf("http://localhost:1234", "http://[::1]/v1", "HTTP://127.0.0.1", "https://example.com/v1")) assertTrue(address, keyAllowed(address))
         for (address in listOf("http://localhost.example.com", "http://192.168.1.20", "http://127.1", "http://127.0.0.999", "http://example.com",
