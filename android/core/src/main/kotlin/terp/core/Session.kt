@@ -357,7 +357,7 @@ class Session(
                 val since = passed()
                 recent.add(Talk(at, since, "user: " + goal.cut(400)))
                 // Only a whole user utterance can supply the missing noun in a spoken correction.
-                val replyTo = goal.takeIf { it.length <= 394 && result.status == Status.ASK && result.usedModel }
+                val replyTo = goal.takeIf { it.length <= 394 && result.status == Status.ASK }
                 val completed = goal.takeIf { nameable && it.length <= 394 && result.status == Status.DONE && result.steps.isNotEmpty() }
                 val response = Talk(at, since, "assistant: " + english.cut(400), replyTo, completed)
                 recent.add(response)
