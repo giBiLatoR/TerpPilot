@@ -2,6 +2,8 @@ package com.onlyterp.terppilot
 
 import android.app.Application
 import com.onlyterp.terppilot.ui.chatGptEffort
+import com.onlyterp.terppilot.ui.brainFor
+import com.onlyterp.terppilot.ui.paired
 import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -94,7 +96,8 @@ class Terp : Application() {
         ears = PhoneEars(this, settings, fresh)
         voice = PhoneVoice(this, settings)
         session = Session(scope, OneOnly(ears, fresh) { spoken().getString(R.string.setup_try_only, it) }, voice, history, settings, says = says, passed = SystemClock::elapsedRealtime) { ask, emit ->
-            Pilot(phone, services, { brain(false) }, { brain(true) }, ask, emit, says = says, closed = closed, byEar = { !voice.automaticQuestions })
+            Pilot(phone, services, { brain(false) }, { brain(true) }, ask, emit, says = says, closed = closed, byEar = { !voice.automaticQuestions },
+                secondAnswer = { session.preferences.paired() != null })
         }
         session.routines = routines
         session.closed = closed
@@ -159,15 +162,17 @@ class Terp : Application() {
         if (closed.damaged) throw Down(Closed.BROKEN_LINE)
         (if (thinking) thinker else planner)?.let { return it }
 
-        val rules = if (thinking) Prompts.thinker else Prompts.planner
-        val made = when (use.brain) {
+        val rules = if (thinking) Prompts.thinker else Prompts.planner + if (use.paired() == null) "" else
+            "\nA second model can answer hard questions. For complex explanations or uncertain reasoning, end with think, needs nothing unless screen text is essential. It cannot perform actions. Never delegate a refusal or guess a device."
+        val selected = use.brainFor(thinking)
+        val made = when (selected.brain) {
             Settings.BrainKind.NONE -> return null
             Settings.BrainKind.ADDRESS -> {
                 if (use.address.isBlank()) throw Down(Line(PhoneText.NEED_SERVER))
                 AddressBrain.wrongLine(use.address)?.let { throw Down(it) }
-                AddressBrain(use.address, use.model, rules, { keys.get(use.addressKey()) }, use.sees && use.pictures)
+                AddressBrain(selected.address, selected.model, rules, { keys.get(selected.addressKey()) }, selected.sees && selected.pictures)
             }
-            Settings.BrainKind.CHATGPT -> ChatGptBrain(use.model, rules, chatGpt, use.chatGptEffort(), use.planFast)
+            Settings.BrainKind.CHATGPT -> ChatGptBrain(selected.model, rules, chatGpt, selected.chatGptEffort(), selected.planFast)
             Settings.BrainKind.ANTHROPIC -> AnthropicBrain(
                 use.model.ifBlank { "claude-sonnet-5-6" }, rules, { keys.get("anthropic") }, use.pictures
             )

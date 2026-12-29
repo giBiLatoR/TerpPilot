@@ -150,6 +150,17 @@ internal fun privacyLines(choice: Settings.All, connected: Boolean, microphone: 
                 if (voice.plain) add(S.leaves_http)
             } else if (speaks && voiceAddress.isNotBlank()) add(S.leaves_no_address)
         })
+    val second = choice.paired()
+    val extra = if (second != null && model != null && !keyless) {
+        val recipient = if (second.chatGpt) Recipient(name = S.plan_name, address = AddressProvider.OPENAI.address,
+            destination = "api.openai.com") else model
+        listOf(way(S.second_title, D.s_brain, recipient.takeIf { connected }, false, S.leaves_change_requests,
+            Page.Thinking, "thinking.second", recipient.takeUnless { connected }) {
+            add(if (second.chatGpt) S.second_cloud_info else S.second_local_info)
+            addAll(gets)
+            if (recipient.plain) add(S.leaves_http)
+        })
+    } else emptyList()
     val memory = when {
         model == null || keyless -> S.leaves_later
         !connected -> S.leaves_notes_off
@@ -164,7 +175,7 @@ internal fun privacyLines(choice: Settings.All, connected: Boolean, microphone: 
     }
     val mutedServer = if (!hears && !nearEars) server(earsAddress) else null
     // A screenshot that was asked for needs no switch.
-    PrivacyLines(ways, api >= 34, memory, model, state, historyDays, if (keyless) null else model ?: server(address), mutedServer, keyless, microphone && muted)
+    PrivacyLines(ways + extra, api >= 34, memory, model, state, historyDays, if (keyless) null else model ?: server(address), mutedServer, keyless, microphone && muted)
 }
 
 @Composable internal fun Pages.privacy(noKey: Boolean = lacksKey()): PrivacyLines =

@@ -32,6 +32,7 @@ internal fun Settings.All.back(before: Settings.All, after: Settings.All) = copy
     brain = back(brain, before.brain, after.brain),
     planEffort = back(planEffort, before.planEffort, after.planEffort),
     planFast = back(planFast, before.planFast, after.planFast),
+    second = back(second, before.second, after.second),
     address = back(address, before.address, after.address),
     model = back(model, before.model, after.model),
     sees = back(sees, before.sees, after.sees),

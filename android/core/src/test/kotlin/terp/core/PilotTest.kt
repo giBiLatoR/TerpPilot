@@ -956,4 +956,27 @@ class PilotTest {
             assertTrue(holds.isEmpty())
         }
     }
+
+    @Test fun onlyUntouchedReadOnlyRequestsCanFailOver() = runBlocking {
+        val phone = FakePhone(listOf(Row(1, Kind.TEXT, "Sunny"))).apply { photo = byteArrayOf(3) }
+        val thought = Prepared("A sunny day.")
+        val offline = Prepared().apply { write = { throw Down(Line(Line.Key.BRAIN_UNREACHABLE)) } }
+        val read = "Summarize this screen"
+        assertTrue(Asks.only(read))
+        fun make(model: Brain, enabled: Boolean = true) =
+            Pilot(phone, phone, { model }, { thought }, { false }, secondAnswer = { enabled })
+        assertEquals(Status.ERROR, make(offline, false).run(read).status)
+        assertEquals(Status.ERROR, make(offline).run("Make a new appointment").status)
+        assertEquals(Status.FAIL, make(Prepared("""{"do":"fail","say":"No."}""")).run(read).status)
+        val partial = Prepared().apply { write = { out ->
+            out("""{"do":"ask","say":"Which?"}""")
+            throw Down(Line(Line.Key.BRAIN_TIMEOUT))
+        } }
+        assertEquals(Status.ERROR, make(partial).run(read).status)
+        assertTrue(thought.asked.isEmpty())
+        assertEquals(Status.ANSWER, make(offline).run(read).status)
+        assertTrue("Sunny" in thought.asked.single())
+        assertNull(thought.images.single())
+        assertTrue(phone.did.isEmpty())
+    }
 }

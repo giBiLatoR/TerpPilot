@@ -153,10 +153,11 @@ internal fun lacksKey(choice: Settings.All, keys: Keys) = when (choice.brainPage
                 if (page != null) ui.open(page)
                 else if (!on) ui.change(ui.app.spoken().getString(S.brain_none)) {
                     ui.app.lastAnswer.value = null
-                    it.copy(brain = NONE, model = "", pictures = false, sees = false)
+                    it.copy(brain = NONE, model = "", pictures = false, sees = false, second = null)
                 }
             }
         }
+        if (now.canPair()) key(now.brain, now.address, now.model) { SecondChoice(ui, lost) }
         PlanChoice(ui, lost)
         DesktopChoice(ui)
         Group(words(S.quick_more_brains))
@@ -231,7 +232,8 @@ internal fun Settings.All.candidate(claude: Boolean, target: String, name: Strin
     val next = copy(brain = if (claude) ANTHROPIC else ADDRESS, address = if (claude) address else target.trim(),
         model = name.trim(), sees = claude || understands)
     val same = brain == next.brain && (claude || addressKey() == next.addressKey())
-    return next.copy(pictures = same && model == next.model && next.sees && sees && pictures)
+    return next.copy(pictures = same && model == next.model && next.sees && sees && pictures,
+        second = second.takeIf { same && model == next.model && address == next.address })
 }
 
 /** A failed, empty or outdated list never commits anything, even when the person typed a model. */

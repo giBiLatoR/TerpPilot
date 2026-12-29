@@ -26,7 +26,7 @@ internal fun recommended(models: List<ChatGptPlan.Model>) =
 internal fun Settings.All.chatGptEffort() = planEffort.ifEmpty { usePlan(model).planEffort }
 
 internal fun Settings.All.usePlan(id: String) = copy(
-    brain = BrainKind.CHATGPT, model = id, sees = false, pictures = false,
+    brain = BrainKind.CHATGPT, model = id, sees = false, pictures = false, second = null,
     planEffort = when (id) {
         "gpt-6.3-astra" -> "low"
         in preferred -> "medium"
@@ -128,6 +128,9 @@ internal fun Settings.All.afterLogin(models: List<ChatGptPlan.Model>) =
                 ui.app.settings.all = old.copy(brain = BrainKind.NONE, model = "", sees = false, pictures = false,
                     planEffort = "", planFast = false)
                 ui.app.lastAnswer.value = null
+            }
+            if (old.second?.chatGpt == true && old.brain != BrainKind.CHATGPT) {
+                ui.app.settings.all = old.copy(second = null)
             }
             revoked = runBlocking { plan.signOut() }
         }

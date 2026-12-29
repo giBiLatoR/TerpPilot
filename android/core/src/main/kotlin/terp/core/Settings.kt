@@ -7,6 +7,8 @@ import terp.core.brains.AddressBrain
 /** What the user chose. A key is never in here: only [Keys] has it. */
 class Settings(private val store: Store) {
     enum class BrainKind { NONE, ADDRESS, ANTHROPIC, CHATGPT }
+    /** One optional, answer-only model tied to the selected local connection. */
+    data class Second(val model: String, val chatGpt: Boolean)
     data class All(
         val brain: BrainKind = BrainKind.NONE,
         /** Of a server that speaks like OpenAI's: "http://192.168.1.20:8080/v1". */
@@ -27,6 +29,7 @@ class Settings(private val store: Store) {
         val welcomed: Boolean = false,
         val planEffort: String = "",
         val planFast: Boolean = false,
+        val second: Second? = null,
         // A copy of the quiet defaults must not replace the real settings when the file becomes readable again.
         internal val readFailed: Boolean = false,
     )
@@ -62,6 +65,7 @@ class Settings(private val store: Store) {
                 welcomed = flag("welcomed", usual.welcomed),
                 planEffort = text("planEffort", "").takeIf { it == "low" || it == "medium" }.orEmpty(),
                 planFast = flag("planFast", false),
+                second = text("secondModel", "").takeIf { it.isNotBlank() }?.let { Second(it, flag("secondChatGpt", false)) },
             ).also(::validate)
         }
     }
@@ -101,6 +105,12 @@ class Settings(private val store: Store) {
                 put("welcomed", welcomed)
                 if (planEffort.isNotEmpty()) put("planEffort", planEffort)
                 if (planFast) put("planFast", true)
+                // Consent does not transfer to a different primary model or server.
+                if (second != null && brain == BrainKind.ADDRESS && before?.brain == brain &&
+                    before.address == address && before.model == model && model.isNotBlank()) {
+                    put("secondModel", second.model)
+                    put("secondChatGpt", second.chatGpt)
+                }
             }
         }
         store.writeChecked("settings", saved.toString())
