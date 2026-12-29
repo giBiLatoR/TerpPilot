@@ -346,7 +346,7 @@ internal class Board(private val session: Session, private val phone: Outside) {
         }
     }
 
-    fun menu() { if (asking == null) { open = Card.MENU; changed() } }
+    fun menu() { if (asking == null) { session.endFollowUp(); open = Card.MENU; changed() } }
     fun write() {
         if (asking != null) return
         quiet = true
@@ -408,6 +408,7 @@ internal class Board(private val session: Session, private val phone: Outside) {
     fun cancel() { stop(); session.dismiss() }
     fun stop() { quiet = true; open = null; session.stop(); changed() }
     fun close() {
+        session.endFollowUp()
         open = null; typedHere = false
         if (saying != null) phone.hush()
         if (note != null) { note = null; closed = view.mode == Mode.DONE } else session.dismiss()
@@ -423,6 +424,7 @@ internal class Board(private val session: Session, private val phone: Outside) {
     /** Somebody touches the card, so it stays. */
     fun hold() { if (!held && view.mode == Mode.DONE) { held = true; changed() } }
     fun read() {
+        session.endFollowUp()
         hold()
         if (saying != null) return phone.hush()
         mute = null
@@ -431,7 +433,7 @@ internal class Board(private val session: Session, private val phone: Outside) {
         phone.read(answer) { if (view.outcome === read && it !in result.lines()) { mute = it; changed() } }
     }
     fun copy() { hold(); phone.copy(answer) }
-    fun go(page: Page) { note = null; closed = true; open = null; changed(); phone.open(page) }
+    fun go(page: Page) { session.endFollowUp(); note = null; closed = true; open = null; changed(); phone.open(page) }
 
     companion object {
         const val SHORT = 120

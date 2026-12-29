@@ -17,6 +17,7 @@ import com.onlyterp.terppilot.data.FileStore
 import com.onlyterp.terppilot.data.SafeKeys
 import com.onlyterp.terppilot.hands.Device
 import com.onlyterp.terppilot.services.PhoneServices
+import com.onlyterp.terppilot.hands.Hands
 import com.onlyterp.terppilot.ui.OneOnly
 import com.onlyterp.terppilot.voice.PhoneEars
 import com.onlyterp.terppilot.voice.PhoneVoice
@@ -92,12 +93,19 @@ class Terp : Application() {
         val phone = Device(closed) { session.preferences.pictures && settings.all.pictures }
         val services = PhoneServices(this, notes, routines, closed)
         says = Says(this) { menuTag() }
-        val fresh = { session.view.value.mode == View.Mode.LISTENING }
+        val fresh = { session.view.value.mode == View.Mode.LISTENING && !session.view.value.following }
         ears = PhoneEars(this, settings, fresh)
         voice = PhoneVoice(this, settings)
         session = Session(scope, OneOnly(ears, fresh) { spoken().getString(R.string.setup_try_only, it) }, voice, history, settings, says = says, passed = SystemClock::elapsedRealtime) { ask, emit ->
             Pilot(phone, services, { brain(false) }, { brain(true) }, ask, emit, says = says, closed = closed, byEar = { !voice.automaticQuestions },
                 secondAnswer = { session.preferences.paired() != null })
+        }
+        session.canContinue = {
+            OneOnly.allowed == null && Hands.live?.locked == false && !closed.damaged && runCatching {
+                if (!Microphone.open(this) || !Microphone.visible(this) || !voice.automaticQuestions ||
+                    settings.all != session.preferences) return@runCatching false
+                phone.current()?.let { it.closed == null } == true
+            }.getOrDefault(false)
         }
         session.routines = routines
         session.closed = closed

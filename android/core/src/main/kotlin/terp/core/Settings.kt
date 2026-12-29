@@ -30,6 +30,7 @@ class Settings(private val store: Store) {
         val planEffort: String = "",
         val planFast: Boolean = false,
         val second: Second? = null,
+        val handsFree: Boolean = false,
         // A copy of the quiet defaults must not replace the real settings when the file becomes readable again.
         internal val readFailed: Boolean = false,
     )
@@ -65,6 +66,7 @@ class Settings(private val store: Store) {
                 welcomed = flag("welcomed", usual.welcomed),
                 planEffort = text("planEffort", "").takeIf { it == "low" || it == "medium" }.orEmpty(),
                 planFast = flag("planFast", false),
+                handsFree = flag("handsFree", false),
                 second = text("secondModel", "").takeIf { it.isNotBlank() }?.let { Second(it, flag("secondChatGpt", false)) },
             ).also(::validate)
         }
@@ -105,6 +107,9 @@ class Settings(private val store: Store) {
                 put("welcomed", welcomed)
                 if (planEffort.isNotEmpty()) put("planEffort", planEffort)
                 if (planFast) put("planFast", true)
+                // A new microphone destination always requires a new opt-in.
+                if (handsFree && (before == null || before.nearEars == nearEars && before.earsAddress == earsAddress))
+                    put("handsFree", true)
                 // Consent does not transfer to a different primary model or server.
                 if (second != null && brain == BrainKind.ADDRESS && before?.brain == brain &&
                     before.address == address && before.model == model && model.isNotBlank()) {

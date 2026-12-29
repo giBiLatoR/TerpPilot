@@ -140,6 +140,7 @@ internal fun privacyLines(choice: Settings.All, connected: Boolean, microphone: 
                 hearing == null -> add(S.leaves_no_address)
                 else -> {
                     add(if (earsAddress.isBlank()) S.leaves_android_speech else S.leaves_recording_language)
+                    if (handsFree) add(S.chat_details)
                     if (hearing.plain) add(S.leaves_http)
                 }
             }

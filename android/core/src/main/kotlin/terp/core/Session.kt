@@ -55,6 +55,8 @@ data class View(
     val action: Event.Hold.Action = Event.Hold.Action.NONE,
     /** When the request finished, even with history off. */
     val finishedAt: Long = 0,
+    /** A visible, optional follow-up to a spoken request. Never an approval. */
+    val following: Boolean = false,
 ) {
     enum class Mode { IDLE, LISTENING, WORKING, ASKING, DONE }
 
@@ -106,6 +108,10 @@ class Session(
     private class Talk(val at: Long, val since: Long, val text: String, val replyTo: String? = null, val completed: String? = null)
     private val recent = mutableListOf<Talk>()
     private var followUp: Talk? = null
+    private var conversation: Long? = null
+    private var beforeFollowUp: View? = null
+    /** The app rechecks the foreground and lock before another microphone turn. */
+    var canContinue: () -> Boolean = { true }
     private var privateList: List<Closed.Shut> = emptyList()
 
     private class Question(val hold: Event.Hold, val at: Long) {
@@ -127,8 +133,10 @@ class Session(
     private var pending: Question? = null
     private var runs = 0
 
-    // Do not start recognition until playback (including cancellation cleanup) has finished.
+    // Ordinary taps and remote transcription must wait for playback cleanup.
     private val audio = Mutex()
+    // A local interruption can overlap playback, never another recognizer's teardown.
+    private val microphone = Mutex()
     private var hearing: Job? = null
     /** Which fresh utterance this is, even before the microphone opens. */
     var listening = 0L
@@ -155,6 +163,7 @@ class Session(
 
     /** Pass the question actually on the card, or null if it has not been shown. */
     @Synchronized fun talk(question: String?) {
+        if (hearing != null && state.mode == Mode.DONE && conversation != null) cancelHearing()
         if (hearing != null) {
             ended = hearing
             ears.finish()
@@ -167,6 +176,7 @@ class Session(
         hush()
         if (fresh) {
             listening++
+            conversation = passed().takeIf { settings.all.handsFree }
             state = View(Mode.LISTENING, numbers = state.numbers)
         }
         val listen = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
@@ -175,7 +185,9 @@ class Session(
                 val words = audio.withLock {
                     if (quietSince != 0L) delay(350 - (System.nanoTime() - quietSince) / 1_000_000)
                     ensureActive()
-                    if (ended === me) "" else ears.listen({ partial(me, it) }, { level(me, it) })
+                    microphone.withLock {
+                        if (ended === me) "" else ears.listen({ partial(me, it) }, { level(me, it) })
+                    }
                 }
                 heard(me, words.trim(), fresh, asked, ready)
             } catch (e: CancellationException) {
@@ -218,7 +230,7 @@ class Session(
         when {
             containsSecret(words) -> halt(false, refusal())
             stopping(words) -> stop()
-            fresh -> if (words.isBlank()) state = View() else begin(words)
+            fresh -> if (words.isBlank()) state = View() else begin(words, spoken = true)
             asked != null && pending === asked -> {
                 val verdict = Trust.answer(words, preferences.language.ifBlank(phoneLanguage))
                 // The pilot tells "no" from "no, the other one". It never takes a yes.
@@ -263,7 +275,8 @@ class Session(
         else if (words.isNotBlank()) begin(words)
     }
 
-    private fun begin(words: String) {
+    private fun begin(words: String, spoken: Boolean = false) {
+        if (!spoken) conversation = null
         cancelHearing()
         hush()
         state = View(Mode.WORKING, heard = words, run = ++runs)
@@ -324,6 +337,8 @@ class Session(
                             if (!success || goals.isEmpty()) done(result)
                             if (!result.localOnly) speak(result.aloud)
                             else if (result.speakHere && !containsSecret(result.say)) speak(result.say, here = true)
+                            if (routine == null && state.mode == Mode.DONE && !result.localOnly &&
+                                (success || result.status == Status.ASK)) reopen(result)
                             last
                         }
                         if (!success || goals.isEmpty()) break
@@ -426,6 +441,7 @@ class Session(
                 halt(false, refusal())
                 return false
             }
+            conversation = null
             pending = q
             state = state.copy(mode = Mode.ASKING, question = q.shown, asked = hold.asked, again = hold.again, action = hold.action)
             if (pending === q && voice.automaticQuestions) speak(q.shown, q)
@@ -513,6 +529,112 @@ class Session(
         }
     }
 
+    /** A tap starts the conversation. Stop at silence, a review, a changed setting, or three minutes. */
+    private fun reopen(result: Outcome) {
+        val began = conversation ?: return
+        val choice = preferences
+        if (!choice.handsFree || !choice.welcomed || !voice.automaticQuestions || hearing != null || pending != null ||
+            passed() - began !in 0L until TALK) return
+        val finished = state
+        val shut = privateList
+        beforeFollowUp = finished
+        val playback = last
+        val echo = Echo(if (choice.speaks) result.say + " " + finished.answer + " " + result.aloud else "")
+        val next = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            val me = coroutineContext.job
+            fun permitted() = passed() - began in 0L until TALK && voice.automaticQuestions &&
+                settings.all == choice && closed?.all.orEmpty() == shut && canContinue()
+            fun current() = hearing === me && conversation == began && pending == null && work == null
+            try {
+                val clarification = result.status == Status.ASK
+                if (!choice.nearEars || clarification) { playback?.join(); delay(350) }
+                else delay(160)
+                if (!permitted()) return@launch
+                synchronized(this@Session) {
+                    if (!current() || state != finished) return@launch
+                    listening++
+                    state = finished.copy(mode = Mode.LISTENING, following = true, heard = "", level = 0f)
+                }
+                // Local recognition can hear an interruption. A server never records over our reply.
+                // The question often names the options. Accept a short option only after the voice is quiet.
+                fun echoing(heard: String): Boolean {
+                    val words = Words.clean(heard)
+                    if (clarification && words.size in 1..3 && words.size < Words.clean(result.say).size &&
+                        " " + words.joinToString(" ") + " " in " " + Words.joined(result.say) + " ") return false
+                    return echo.matches(heard)
+                }
+                val overlap = playback?.isCompleted == false
+                val interrupted = java.util.concurrent.atomic.AtomicBoolean(false)
+                suspend fun hear(): String = microphone.withLock {
+                    ensureActive()
+                    if (!permitted() || ended === me) return@withLock ""
+                    withTimeoutOrNull(minOf(65_000L, TALK - (passed() - began))) {
+                        ears.listen({ partial ->
+                            synchronized(this@Session) {
+                                if (!current()) return@synchronized
+                                if (containsSecret(partial)) { halt(false, refusal()); return@synchronized }
+                                if (partial.isNotBlank() && !echoing(partial)) {
+                                    if (playback?.isCompleted == false && (stopping(partial) || Words.joined(partial).length >= 4) &&
+                                        interrupted.compareAndSet(false, true)) {
+                                        hush()
+                                    }
+                                    state = state.copy(heard = partial)
+                                }
+                            }
+                        }, { level(me, it) }).trim()
+                    }.orEmpty()
+                }
+                var words = hear()
+                if (overlap && !interrupted.get() && (words.isBlank() || echo.matches(words)) && ended !== me) {
+                    synchronized(this@Session) {
+                        if (!current()) return@launch
+                        state = state.copy(mode = Mode.DONE, following = false, heard = "", level = 0f)
+                    }
+                    playback?.join()
+                    delay(350)
+                    if (!permitted()) return@launch
+                    synchronized(this@Session) {
+                        if (!current()) return@launch
+                        listening++
+                        state = state.copy(mode = Mode.LISTENING, following = true)
+                    }
+                    words = hear()
+                }
+                if (!permitted()) return@launch
+                synchronized(this@Session) {
+                    if (!current()) return@synchronized
+                    when {
+                        Echo.finished(words) -> stop()
+                        words.isBlank() || echoing(words) -> Unit
+                        containsSecret(words) -> halt(false, refusal())
+                        stopping(words) -> stop()
+                        Trust.answer(words, choice.language.ifBlank(phoneLanguage)) == true -> Unit
+                        Trust.answer(words, choice.language.ifBlank(phoneLanguage)) == false && Words.clean(words).size <= 2 -> Unit
+                        else -> {
+                            hearing = null
+                            begin(words, spoken = true)
+                        }
+                    }
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Keep the last answer available if the phone cannot reopen its microphone.
+            } finally {
+                synchronized(this@Session) {
+                    if (hearing === me) {
+                        hearing = null
+                        conversation = null
+                        if (state.following) state = finished.copy(outcome = state.outcome, answer = state.answer)
+                        beforeFollowUp = null
+                    }
+                }
+            }
+        }
+        hearing = next
+        next.start()
+    }
+
     private fun hush() {
         generation++
         speaking?.cancel()
@@ -521,13 +643,29 @@ class Session(
 
     private fun cancelHearing() {
         val old = hearing
+        beforeFollowUp = null
         hearing = null
         old?.cancel()
     }
 
+    /** Leaving a conversation never cancels a fresh manual request or a review. */
+    @Synchronized fun endFollowUp() {
+        if (conversation == null || work != null) return
+        conversation = null
+        if (state.following || state.mode == Mode.DONE) {
+            if (state.following) state = beforeFollowUp ?: View()
+            cancelHearing()
+        }
+    }
+
     /** Leave an unfinished request. Listening for Stop or an answer belongs to the work and stays. */
     @Synchronized fun cancelListening() {
+        if (conversation != null && (state.mode == Mode.DONE || state.following) && work == null) {
+            endFollowUp()
+            return
+        }
         if (state.mode != Mode.LISTENING || work != null) return
+        conversation = null
         cancelHearing()
         state = View(numbers = state.numbers)
     }
@@ -536,9 +674,12 @@ class Session(
     @Synchronized fun stop() = halt(false)
 
     /** Only if that request still runs. */
-    @Synchronized fun stop(run: Int) { if (work != null && state.run == run) halt(false) }
+    @Synchronized fun stop(run: Int) {
+        if (state.run == run && (work != null || conversation != null && hearing != null)) halt(false)
+    }
 
     private fun halt(reset: Boolean, result: Outcome = Outcome(Status.STOPPED, says(Line(Line.Key.STOPPED)), "", english = Line.Key.STOPPED.english)) {
+        conversation = null
         followUp = null
         val old = work
         // What was cut off stays "Stopped". Without a word an older result would look like its own.
@@ -559,6 +700,11 @@ class Session(
 
     /** Put the last result away. */
     @Synchronized fun dismiss() {
+        if (conversation != null && work == null) {
+            conversation = null
+            cancelHearing()
+            if (state.following) state = View()
+        }
         if (state.mode == Mode.DONE) state = View()
     }
 

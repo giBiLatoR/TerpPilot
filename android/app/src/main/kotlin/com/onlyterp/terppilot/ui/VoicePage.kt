@@ -89,7 +89,7 @@ internal data class Voices(val installed: List<Offline> = emptyList(), val prefe
         }
         Rows({
             // The switch below only says where speech is understood. Whoever wants no listening at all turns it off here.
-            Line(words(S.settings_permissions_microphone), if (!ui.microphone) words(S.leaves_off) else if (ui.muted()) words(S.leaves_mic_shut) else words(S.leaves_permission_action, words(S.leaves_on), words(S.brain_after_tap))) {
+            Line(words(S.settings_permissions_microphone), if (!ui.microphone) words(S.leaves_off) else if (ui.muted()) words(S.leaves_mic_shut) else words(S.leaves_permission_action, words(S.leaves_on), words(if (choice.handsFree) S.chat_listen else S.brain_after_tap))) {
                 ui.open(Page.Permissions); ui.ring = "permissions.microphone"
             }
         }, {
@@ -137,6 +137,16 @@ internal data class Voices(val installed: List<Offline> = emptyList(), val prefe
             Line(words(S.brain_speak), if (choice.language.isBlank()) words(S.brain_like, language) else locale.displayName,
                 modifier = Modifier.found(ui, "voice.language")) { ui.open(Page.Language, "speak"); ui.ring = "language.speech" }
         }, signs = false)
+        Card(Modifier.fillMaxWidth(), pad = 0.dp, gap = 0.dp) {
+            val visible = com.onlyterp.terppilot.Microphone.visible(ui.app)
+            BrainSwitch(words(S.chat_listen), choice.handsFree, text = words(S.chat_details),
+                enabled = !ui.writing && (choice.handsFree || visible && ui.microphone && !ui.muted() && !reads())) { on ->
+                ui.change { it.copy(handsFree = on) }
+            }
+            if (!visible) Line(words(S.settings_permissions_notifications), words(S.leaves_off)) {
+                ui.open(Page.Permissions)
+            }
+        }
         VoiceHeading(S.brain_speaking, R.drawable.s_speaker)
         Rows({
             BrainSwitch(words(S.brain_aloud), choice.speaks, text = words(if (reads()) S.brain_reader else S.brain_read), modifier = Modifier.found(ui, "voice.answers")) { on ->

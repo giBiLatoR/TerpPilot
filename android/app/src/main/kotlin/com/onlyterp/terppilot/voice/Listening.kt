@@ -58,6 +58,12 @@ class Listening : Service() {
                 .setContentText(words.getString(R.string.notice_finish))
                 .setOngoing(true)
                 .setShowWhen(false)
+            val view = Terp.here.session.view.value
+            if (current != null && view.following) {
+                notice.addAction(Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(words, R.drawable.terp_notice),
+                    words.getString(R.string.notice_stop), Notices.stopping(words, view.run)).build())
+            }
             if (Build.VERSION.SDK_INT >= 31) notice.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             startForeground(2309, notice.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (_: RuntimeException) {
@@ -121,14 +127,18 @@ class Listening : Service() {
                 if (context.locked) throw Down(Line(Line.Key.UNLOCK_FIRST))
                 val connected = Hands.live != null
                 val audio = context.getSystemService(AudioManager::class.java)
-                val music = audio.isMusicActive
+                val following = Terp.here.session.view.value.following
+                val music = audio.isMusicActive && !following
                 val before = audio.mode
+                if (following && calling(before)) throw Down(Line(PhoneText.CALL_INTERRUPTED))
                 val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                     .setAudioAttributes(assistant).build()
                 // Older Android can allow the service to start but silence background capture.
                 var active: Listening? = null
                 val result = try {
-                    if (Build.VERSION.SDK_INT >= 34) active = start(context, false)
+                    if (following || Build.VERSION.SDK_INT >= 34) active = start(context, false)
+                    // The activity belongs to an explicit tap. Never launch one just to keep listening.
+                    if (active == null && following) throw Down(denied)
                     if (active == null) active = start(context, true) ?: throw Down(denied)
                     pending?.window?.get()?.finish()
                     if (context.locked) throw Down(Line(Line.Key.UNLOCK_FIRST))
@@ -138,17 +148,22 @@ class Listening : Service() {
                             if (context.locked) throw Down(Line(Line.Key.UNLOCK_FIRST))
                             if (connected && Hands.live == null) throw Down(Line(PhoneText.SWITCHED_OFF))
                             if (rang(before, audio.mode)) throw Down(Line(PhoneText.CALL_INTERRUPTED))
+                            if (following && !withContext(Dispatchers.IO) { Terp.here.session.canContinue() })
+                                throw Down(Line(PhoneText.SWITCHED_OFF))
                         }
                     }
                     try {
                         // Quiet for the recogniser. A call that is already there would be put on hold, so not then.
-                        if (!calling(before)) audio.requestAudioFocus(focus)
-                        audio.signal()
+                        // An on-device follow-up can overlap the reply without muting it or beeping over it.
+                        if (!following && !calling(before)) audio.requestAudioFocus(focus)
+                        if (!following) audio.signal()
                         record().also { if (context.locked) throw Down(Line(Line.Key.UNLOCK_FIRST)) }
                     } finally {
                         watch.cancel()
-                        audio.signal()
-                        audio.abandonAudioFocusRequest(focus)
+                        if (!following) {
+                            audio.signal()
+                            audio.abandonAudioFocusRequest(focus)
+                        }
                     }
                 } finally {
                     active = pending?.service
