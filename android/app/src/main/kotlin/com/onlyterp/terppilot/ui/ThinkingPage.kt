@@ -95,7 +95,7 @@ internal fun lacksKey(choice: Settings.All, keys: Keys) = when (choice.brainPage
     Thinking(ui, answer, Build.VERSION.SDK_INT >= 34, kept, keysLost(ui), ui.lacksKey())
 }
 
-@Composable private fun keysLost(ui: Pages): Boolean {
+@Composable internal fun keysLost(ui: Pages): Boolean {
     val lost by produceState(false, ui.refresh) { value = withContext(Dispatchers.IO) { (ui.app.keys as? SafeKeys)?.lost() == true } }
     return lost
 }
@@ -157,11 +157,12 @@ internal fun lacksKey(choice: Settings.All, keys: Keys) = when (choice.brainPage
                 }
             }
         }
+        PlanChoice(ui, lost)
+        Group(words(S.quick_more_brains))
         Column(Modifier.selectableGroup()) {
             Rows({ Option(S.brain_none, null) }, { Option(S.brain_server, Page.Server) },
                 { Option(S.brain_provider, Page.Provider) }, { Option(S.brain_claude, Page.Claude) }, signs = false)
         }
-        PlanChoice(ui, lost)
         val to = if (active == Page.Claude) words(S.brain_anthropic) else addressText(hostOf(now.address))
         val able = active != null && canCapture && now.sees
         Card(Modifier.padding(top = 8.dp).found(ui, "thinking.pictures"), pad = 0.dp, gap = 0.dp) {

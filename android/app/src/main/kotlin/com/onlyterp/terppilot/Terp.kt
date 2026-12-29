@@ -1,6 +1,7 @@
 package com.onlyterp.terppilot
 
 import android.app.Application
+import com.onlyterp.terppilot.ui.chatGptEffort
 import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -166,7 +167,7 @@ class Terp : Application() {
                 AddressBrain.wrongLine(use.address)?.let { throw Down(it) }
                 AddressBrain(use.address, use.model, rules, { keys.get(use.addressKey()) }, use.sees && use.pictures)
             }
-            Settings.BrainKind.CHATGPT -> ChatGptBrain(use.model, rules, chatGpt)
+            Settings.BrainKind.CHATGPT -> ChatGptBrain(use.model, rules, chatGpt, use.chatGptEffort(), use.planFast)
             Settings.BrainKind.ANTHROPIC -> AnthropicBrain(
                 use.model.ifBlank { "claude-sonnet-5-6" }, rules, { keys.get("anthropic") }, use.pictures
             )

@@ -7,11 +7,14 @@ import java.io.BufferedReader
 import java.io.IOException
 
 /** Plan requests must carry their context. There is no server-side conversation or previous response ID. */
-internal fun planInput(model: String, rules: String, prior: List<JsonObject>, text: String) = buildJsonObject {
+internal fun planInput(model: String, rules: String, prior: List<JsonObject>, text: String,
+    effort: String = "", fast: Boolean = false) = buildJsonObject {
     put("model", model)
     put("store", false)
     put("stream", true)
     put("instructions", rules)
+    if (effort == "low" || effort == "medium") putJsonObject("reasoning") { put("effort", effort) }
+    if (fast) put("service_tier", "priority")
     putJsonArray("input") {
         addAll(prior)
         addJsonObject {

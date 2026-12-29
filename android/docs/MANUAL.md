@@ -177,7 +177,7 @@ Open **Settings → Brain**. **No brain** handles short requests. A model or its
 
 Choose one connection.
 
-- **ChatGPT plan** works with eligible ChatGPT accounts. Tap **Continue with ChatGPT**, review the permissions in the browser, then return here. Choose a model from your account’s list to make it active. Requests use your plan or credits. **Manage usage** opens ChatGPT settings. If you sign out, TerpPilot stops using the plan. To change accounts, sign out first. This option never falls back to an API key.
+- **ChatGPT plan** works with eligible ChatGPT accounts. Choose **ChatGPT plan** in setup and approve the connection in your browser. On return, the app uses Sol with Medium reasoning if your account offers it. Otherwise it tries Terra Medium, Astra Low, then the first available model. Reconnecting keeps your existing selection if still available. In Brain settings, choose **Other models** to switch. On supported models tap **Reasoning effort** to switch between Low and Medium. **Fast mode** requests priority processing and can use more of your allowance. It starts off. Requests use your plan or credits. **Manage usage** opens ChatGPT settings. If you sign out, TerpPilot stops using the plan. To change accounts, sign out first. This option never falls back to an API key.
 - **My own server** needs an OpenAI-compatible server. Enter the full **Address** or tap **Scan a QR code**. Check the address. `localhost` means this phone.
 - **Provider with a key** lists OpenAI, OpenRouter and Google Gemini. Tap a name to see its host. **Copy full address** copies the whole address.
 - **Claude** connects to Anthropic.

@@ -166,6 +166,15 @@ class ChatGptPlanTest {
         assertEquals("next", body.getValue("input").jsonArray.last().jsonObject.field("content"))
     }
 
+    @Test fun fasterRepliesAreOptIn() {
+        val tuned = planInput("gpt-6.2-sol", "rules", emptyList(), "example", "medium", true)
+        assertEquals("medium", tuned.getValue("reasoning").jsonObject.field("effort"))
+        assertEquals("priority", tuned.field("service_tier"))
+        val usual = planInput("gpt-6.2-sol", "rules", emptyList(), "example", "medium", false)
+        assertFalse("service_tier" in usual)
+        assertFalse("reasoning" in planInput("other", "rules", emptyList(), "example", "", false))
+    }
+
     @Test fun onlyCompletedText() {
         val start = """event: response.output_text.delta
             |data: {"type":"response.output_text.delta","delta":"hello"}

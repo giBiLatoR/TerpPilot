@@ -25,6 +25,8 @@ class Settings(private val store: Store) {
         val language: String = "",
         val historyDays: Int = 30,
         val welcomed: Boolean = false,
+        val planEffort: String = "",
+        val planFast: Boolean = false,
         // A copy of the quiet defaults must not replace the real settings when the file becomes readable again.
         internal val readFailed: Boolean = false,
     )
@@ -57,7 +59,9 @@ class Settings(private val store: Store) {
                 voiceAddress = text("voiceAddress", usual.voiceAddress), speaks = flag("speaks", usual.speaks),
                 language = text("language", usual.language),
                 historyDays = row["historyDays"]?.jsonPrimitive?.int?.coerceAtLeast(0) ?: usual.historyDays,
-                welcomed = flag("welcomed", usual.welcomed)
+                welcomed = flag("welcomed", usual.welcomed),
+                planEffort = text("planEffort", "").takeIf { it == "low" || it == "medium" }.orEmpty(),
+                planFast = flag("planFast", false),
             ).also(::validate)
         }
     }
@@ -95,6 +99,8 @@ class Settings(private val store: Store) {
                 put("language", language)
                 put("historyDays", days)
                 put("welcomed", welcomed)
+                if (planEffort.isNotEmpty()) put("planEffort", planEffort)
+                if (planFast) put("planFast", true)
             }
         }
         store.writeChecked("settings", saved.toString())
