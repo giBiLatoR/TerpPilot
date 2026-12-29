@@ -239,7 +239,7 @@
     <string name="settings_asking_yes">Vad som räknas som ja</string>
     <string name="settings_asking_yes_words">godkännande, bekräfta, fråga, tala, acceptera</string>
     <string name="settings_private_add">Lägg till app</string>
-    <string name="settings_private_add_words">blockera, uteslut, skydda, privat app</string>
+    <string name="settings_private_add_words">blockera, uteslut, skydda, privat app, Appåtkomst</string>
     <string name="settings_private_websites">Webbplatser</string>
     <string name="settings_private_websites_words">sajt, domän, adress, privat webbplats, webbläsare</string>
     <string name="settings_routines_new">Ny rutin</string>

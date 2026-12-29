@@ -239,7 +239,7 @@
     <string name="settings_asking_yes">Hvad der tæller som ja</string>
     <string name="settings_asking_yes_words">godkendelse, bekræfte, spørge, tale, acceptere</string>
     <string name="settings_private_add">Tilføj en app</string>
-    <string name="settings_private_add_words">blokere, udelukke, sikre, privat app</string>
+    <string name="settings_private_add_words">blokere, udelukke, sikre, privat app, Appadgang</string>
     <string name="settings_private_websites">Websteder</string>
     <string name="settings_private_websites_words">side, domæne, adresse, privat websted, browser</string>
     <string name="settings_routines_new">Ny rutine</string>

@@ -224,7 +224,7 @@
     <string name="settings_asking_yes">Thế nào là đồng ý</string>
     <string name="settings_asking_yes_words">phê duyệt, xác nhận, hỏi, nói, chấp nhận, câu hỏi</string>
     <string name="settings_private_add">Thêm ứng dụng</string>
-    <string name="settings_private_add_words">chặn, loại trừ, bảo mật, ứng dụng riêng tư</string>
+    <string name="settings_private_add_words">chặn, loại trừ, bảo mật, ứng dụng riêng tư, Quyền truy cập ứng dụng</string>
     <string name="settings_private_websites">Trang web</string>
     <string name="settings_private_websites_words">trang, tên miền, địa chỉ, trang web riêng tư, trình duyệt</string>
     <string name="settings_routines_new">Quy trình mới</string>

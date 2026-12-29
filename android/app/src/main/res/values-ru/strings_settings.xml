@@ -261,7 +261,7 @@
     <string name="settings_asking_yes">Что считается согласием</string>
     <string name="settings_asking_yes_words">подтверждение, согласие, спросить, сказать, принять, вопрос</string>
     <string name="settings_private_add">Добавить приложение</string>
-    <string name="settings_private_add_words">заблокировать, исключить, защитить, приватное приложение</string>
+    <string name="settings_private_add_words">заблокировать, исключить, защитить, приватное приложение, Доступ к приложениям</string>
     <string name="settings_private_websites">Сайты</string>
     <string name="settings_private_websites_words">сайт, домен, адрес, приватный сайт, браузер</string>
     <string name="settings_routines_new">Новый сценарий</string>

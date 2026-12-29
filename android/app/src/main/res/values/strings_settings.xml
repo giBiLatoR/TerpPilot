@@ -243,7 +243,7 @@
     <string name="settings_asking_yes">What counts as a yes</string>
     <string name="settings_asking_yes_words">approval, confirm, ask, speak, accept, question</string>
     <string name="settings_private_add">Add an app</string>
-    <string name="settings_private_add_words">block, exclude, secure, private app</string>
+    <string name="settings_private_add_words">block, exclude, secure, private app, App access, allow app, expose apps, unblock, allow access</string>
     <string name="settings_private_websites">Websites</string>
     <string name="settings_private_websites_words">site, domain, address, private website, browser</string>
     <string name="settings_routines_new">New routine</string>

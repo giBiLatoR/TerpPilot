@@ -211,6 +211,18 @@ private val Request.clock: String @Composable get() = android.text.format.DateFo
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+// This only offers navigation. A past answer must never change the private list.
+internal fun Request.accessHelp(local: String): Boolean = status == Status.FAIL && (
+    told.startsWith(local) || told.startsWith(Line.Key.PRIVATE_STAY_OUT.english) ||
+        told.contains(" is marked private", ignoreCase = true)
+)
+
+@Composable private fun AccessHelp(ui: Pages, entry: Request) {
+    if (entry.accessHelp(ui.app.says(Line(Line.Key.PRIVATE_STAY_OUT)))) {
+        Press(words(S.access_name), Kind.PLAIN, sign = D.s_lock) { ui.open(Page.Private) }
+    }
+}
+
 @Composable internal fun HistoryPage(ui: Pages) {
     val title = words(S.lists_history)
     val entries = readList(ui, title, { Sheet(ui, title) { HistoryFailure(ui) } }) { ui.app.history.read() } ?: return
@@ -295,6 +307,7 @@ private val Request.clock: String @Composable get() = android.text.format.DateFo
                         Text(entry.said, Modifier.clearAndSetSemantics { text = androidx.compose.ui.text.AnnotatedString(spoken) }, style = Type.row.own(entry.said), color = tones.ink)
                         if (entry.told.isNotBlank()) Text(entry.told, style = Type.body.own(entry.told), color = tones.second)
                     }
+                    AccessHelp(ui, entry)
                 }
             }
         }
@@ -332,6 +345,7 @@ private val Request.clock: String @Composable get() = android.text.format.DateFo
             if (entry.told.isNotBlank() && (entry.status != Status.DONE || entry.told != entry.steps.lastOrNull())) Text(entry.told, style = Type.body.own(entry.told), color = tones.second)
             if (entry.brain.isNotBlank()) Body(entry.brain)
         }
+        AccessHelp(ui, entry)
         if (ui.settings.brain == BrainKind.NONE && entry.told == ui.app.says(Line(Line.Key.CHOOSE_BRAIN))) Press(words(S.leaves_choose)) { ui.open(Page.Thinking) }
         Press(words(S.lists_again)) { ui.open(Page.Home, entry.said) }
         Press(words(S.lists_delete_one), Kind.PLAIN) {

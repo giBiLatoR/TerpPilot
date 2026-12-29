@@ -261,7 +261,7 @@
     <string name="settings_asking_yes">Що вважається згодою</string>
     <string name="settings_asking_yes_words">підтвердження, схвалення, запитати, сказати, прийняти, запитання</string>
     <string name="settings_private_add">Додати додаток</string>
-    <string name="settings_private_add_words">заблокувати, виключити, захистити, приватний додаток, застосунок</string>
+    <string name="settings_private_add_words">заблокувати, виключити, захистити, приватний додаток, застосунок, Доступ до програм</string>
     <string name="settings_private_websites">Сайти</string>
     <string name="settings_private_websites_words">сайт, домен, адреса, приватний сайт, браузер</string>
     <string name="settings_routines_new">Новий сценарій</string>

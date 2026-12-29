@@ -50,7 +50,7 @@ Web searches go to Google by default, also without a brain. Your browser or chos
 
 ## Keep an app or site private
 
-Use **Settings → Asking first → Private apps**. TerpPilot checks the app and, in a browser it recognizes, the page title and address. A listed domain covers its subdomains. If a recognized browser hides the address, TerpPilot stays out. For a page inside another app, make that app private. It also blocks known password managers, authenticators and secure folders. Add any it misses. If the list is unreadable, screen access is blocked until you repair it.
+Open **Settings → App access** or choose **App access** on a privacy refusal. Choose **Allow TerpPilot** beside a private app or site and confirm to allow access again. Use **Make an app private** to block an app. The existing **Asking first → Private apps** shortcut also works. TerpPilot checks the app and, in a browser it recognizes, the page title and address. A listed domain covers its subdomains. If a recognized browser hides the address, TerpPilot stays out. For a page inside another app, make that app private. It also blocks known password managers, authenticators and secure folders. Add any it misses. If the list is unreadable, screen access is blocked until you repair it.
 
 This blocks reading controls, tapping and taking pictures on screens it recognizes as private. TerpPilot checks destinations it can identify before opening an app or website or handing over a search or draft. **A site can forward you to another one after it opens**, so TerpPilot checks the page again when it appears. Hiding the bubble checks which app is open locally and doesn’t make it private.
 

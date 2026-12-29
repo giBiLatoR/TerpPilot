@@ -250,7 +250,7 @@
     <string name="settings_asking_yes">O que vale como sim</string>
     <string name="settings_asking_yes_words">aprovação, confirmar, perguntar, falar, aceitar, pergunta</string>
     <string name="settings_private_add">Adicionar app</string>
-    <string name="settings_private_add_words">bloquear, excluir, proteger, app privado</string>
+    <string name="settings_private_add_words">bloquear, excluir, proteger, app privado, Acesso a aplicativos</string>
     <string name="settings_private_websites">Sites</string>
     <string name="settings_private_websites_words">site, domínio, endereço, site privado, navegador</string>
     <string name="settings_routines_new">Nova rotina</string>

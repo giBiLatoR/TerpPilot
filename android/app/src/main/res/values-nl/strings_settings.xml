@@ -239,7 +239,7 @@
     <string name="settings_asking_yes">Wat als ja telt</string>
     <string name="settings_asking_yes_words">goedkeuring, bevestigen, vragen, spreken, accepteren, vraag</string>
     <string name="settings_private_add">App toevoegen</string>
-    <string name="settings_private_add_words">blokkeren, uitsluiten, beveiligen, privé-app</string>
+    <string name="settings_private_add_words">blokkeren, uitsluiten, beveiligen, privé-app, App-toegang</string>
     <string name="settings_private_websites">Websites</string>
     <string name="settings_private_websites_words">site, domein, adres, privéwebsite, browser</string>
     <string name="settings_routines_new">Nieuwe routine</string>

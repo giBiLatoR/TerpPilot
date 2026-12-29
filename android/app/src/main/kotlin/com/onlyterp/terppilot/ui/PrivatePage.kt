@@ -196,7 +196,7 @@ private fun Shut.site() = pack == null && website(name) != null
         apps.count { it.item.name.equals(app.item.name, true) } > 1 -> app.description()
         else -> null
     }
-    val label = words(S.lists_remove_item, if (detail != null) words(S.lists_app_detail, item.name, detail) else item.name)
+    val label = words(S.lists_allow) + " · " + if (detail != null) words(S.lists_app_detail, item.name, detail) else item.name
     BoxWithConstraints(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         val stack = !roomy || maxWidth < 280.dp || detail != null
         @Composable fun Name() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -207,7 +207,7 @@ private fun Shut.site() = pack == null && website(name) != null
             }
         }
         @Composable fun Remove(modifier: Modifier) =
-            Press(words(S.lists_remove), modifier = modifier.then(returnToButton(asking)).then(button).semantics { contentDescription = label }, high = 48.dp, click = remove)
+            Press(words(S.lists_allow), modifier = modifier.then(returnToButton(asking)).then(button).semantics { contentDescription = label }, high = 48.dp, click = remove)
         if (stack) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Name(); Remove(Modifier.fillMaxWidth()) }
         else Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Name() }
@@ -222,7 +222,7 @@ private fun Shut.site() = pack == null && website(name) != null
 }
 
 @Composable internal fun PrivatePage(ui: Pages) {
-    val title = words(S.lists_private)
+    val title = words(S.access_name)
     val saved = readList(ui, title, { Damage(ui) }) { ui.app.closed.read() } ?: return
     val installed by produceState(emptyList<App>(), ui.refresh) {
         value = withContext(Dispatchers.IO) { runCatching { ui.app.installed() }.getOrDefault(emptyList()) }
@@ -240,8 +240,8 @@ private fun Shut.site() = pack == null && website(name) != null
             Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Body(words(S.lists_privacy))
                 if (!after) Always()
-                Press(words(S.lists_add_app), Kind.MAIN, Modifier.fillMaxWidth().found(ui, "private.add"), sign = D.s_plus) { ui.open(Page.AddPrivate) }
-                if (apps.isEmpty()) Body(words(S.lists_private_empty))
+                Press(words(S.access_block), Kind.MAIN, Modifier.fillMaxWidth().found(ui, "private.add"), sign = D.s_plus) { ui.open(Page.AddPrivate) }
+                if (apps.isEmpty()) Body(words(S.lists_private_empty)) else Group(words(S.lists_private))
             }
         }
         itemsIndexed(apps) { i, item -> ListRow(i, apps.size, signs = true, inset = 56.dp) { Saved(item, installed, removing == item) { removing = item } } }

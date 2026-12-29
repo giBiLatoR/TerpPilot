@@ -224,7 +224,7 @@
     <string name="settings_asking_yes">怎样算作同意</string>
     <string name="settings_asking_yes_words">批准, 确认, 询问, 说话, 同意, 问题</string>
     <string name="settings_private_add">添加应用</string>
-    <string name="settings_private_add_words">屏蔽, 排除, 保护, 隐私应用</string>
+    <string name="settings_private_add_words">屏蔽, 排除, 保护, 隐私应用, 应用访问权限</string>
     <string name="settings_private_websites">网站</string>
     <string name="settings_private_websites_words">网站, 域名, 网址, 隐私网站, 浏览器</string>
     <string name="settings_routines_new">新建例行程序</string>
