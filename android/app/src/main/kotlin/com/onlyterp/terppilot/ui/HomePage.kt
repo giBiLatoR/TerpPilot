@@ -366,7 +366,7 @@ private class Saved(val history: List<History.Entry> = emptyList(), val routines
             else Result(ui, it)
         }
         val saying by ui.app.voice.current.collectAsState()
-        if (saying != null) Press(words(S.bubble_quiet), modifier = Modifier.fillMaxWidth(), sign = R.drawable.s_stop) { ui.app.voice.hush() }
+        if (saying != null) Press(words(S.bubble_quiet), modifier = Modifier.fillMaxWidth(), sign = R.drawable.s_stop) { ui.app.session.endFollowUp(); ui.app.voice.hush() }
     } }
     val routines: @Composable () -> Unit = { if (saved.routines.isNotEmpty()) RoutineChips(ui, saved.routines.take(3)) { if (free()) session.say(terp.core.Routines.request(it)) } }
     val samples: @Composable () -> Unit = {
@@ -751,7 +751,7 @@ private class Choice(val text: String, @DrawableRes val sign: Int, val click: ()
                 Text(words(S.home_listening), Modifier.padding(start = 12.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite }, style = Type.group, color = night.ink)
             }
             if (bars) LivingBars(loud = loud)
-            Text(view.heard.ifBlank { words(S.home_title) }, style = Type.page, color = if (view.heard.isBlank()) night.second else night.ink)
+            Text(view.heard.ifBlank { view.outcome?.answer?.takeIf { view.following } ?: words(S.home_title) }, style = Type.page, color = if (view.heard.isBlank()) night.second else night.ink)
         }
     }
 }

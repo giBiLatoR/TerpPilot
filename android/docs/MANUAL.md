@@ -246,3 +246,11 @@ The local model still plans every action. It can ask the second model for a hard
 While Spotify is playing, say “Play this on the Den speaker”. With a readable device picker, TerpPilot looks for one matching device. It can use a note such as “My patio speaker is called Den”. A group like **Den +1** needs approval because it can play in other rooms. Say the displayed device name if asked. A speaker listed as available does not prove that audio moved.
 
 For “Open Spotify and play the first playlist on the outside speaker called Den”, the planner needs a labelled playlist and evidence of playback on that output. If Spotify does not expose these to Android, check the playlist or active device yourself. The English shortcuts depend on the controls Spotify makes available and do not pair Bluetooth devices.
+
+## Keep listening
+
+**Settings → Voice → Keep listening** is off by default. Turn it on, then tap to speak once. After a spoken request the listening card can open again for a reply. Use **Cancel** or say “Stop listening” to end it. Silence, an approval question, a private result, a lock or a change of settings ends this mode. A conversation lasts at most three minutes. Start with another tap after that. Typed requests do not start it.
+
+With on-device recognition you can interrupt a spoken answer. TerpPilot compares transcripts with the reply to discard likely echoes. It can miss an echo or drop a genuine repetition. Turn it off around other people or loud playback. With a speech service, TerpPilot waits until the answer ends before listening again. Follow-up audio, including nearby voices, may go to that service. Changing the input destination turns this option off.
+
+Keep listening also requires microphone access and the listening notification. Turning either off stops automatic follow-ups.

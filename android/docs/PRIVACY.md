@@ -101,3 +101,11 @@ For the full list of permissions and what each one does, see the [release manife
 With a local model selected, open **Settings → Brain → Second brain**. Choose another model on that server, or choose a ChatGPT model using your plan. Selecting a model enables it. **Turn off second brain** removes it. Changing your primary model or server clears the choice.
 
 The local model still plans every action. It can ask the second model for a harder answer. A read-only question about the screen can also pass to the second model if the local server is busy or unreachable before replying. A refusal or a partially executed action does not trigger that retry. The second model receives no pictures and cannot press anything. Choosing ChatGPT can send the request, recent conversation, saved notes, routine names, phone context, previous steps and relevant screen text to OpenAI. This is off by default.
+
+## Keep listening
+
+**Settings → Voice → Keep listening** is off by default. Turn it on, then tap to speak once. After a spoken request the listening card can open again for a reply. Use **Cancel** or say “Stop listening” to end it. Silence, an approval question, a private result, a lock or a change of settings ends this mode. A conversation lasts at most three minutes. Start with another tap after that. Typed requests do not start it.
+
+With on-device recognition you can interrupt a spoken answer. TerpPilot compares transcripts with the reply to discard likely echoes. It can miss an echo or drop a genuine repetition. Turn it off around other people or loud playback. With a speech service, TerpPilot waits until the answer ends before listening again. Follow-up audio, including nearby voices, may go to that service. Changing the input destination turns this option off.
+
+Keep listening also requires microphone access and the listening notification. Turning either off stops automatic follow-ups.

@@ -176,6 +176,10 @@ internal val MORE = 20.dp
         if (high >= 320.dp && roomy && !still()) LivingBars(Modifier.padding(top = 8.dp)) { board.level }
         Spacer(Modifier.height(8.dp))
         val heard = board.view.heard
+        if (board.view.following && heard.isBlank()) board.view.outcome?.let {
+            Text(it.answer, style = Type.said.written(it.answer), color = t.ink)
+            Press(words(S.bubble_write), sign = R.drawable.s_keyboard) { board.write() }
+        }
         if (heard.isNotBlank()) Text(heard, style = Type.said.written(heard), color = t.ink)
     }
 }

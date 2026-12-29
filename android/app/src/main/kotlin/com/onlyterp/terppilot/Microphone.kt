@@ -15,6 +15,12 @@ internal object Microphone {
     /** It counts on whenever Android changed something about the microphone, also while a page of the app is open. */
     val changed: StateFlow<Int> get() = turns
 
+    fun visible(context: Context): Boolean {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java) ?: return false
+        return manager.areNotificationsEnabled() &&
+            manager.getNotificationChannel(Notices.MICROPHONE)?.importance != android.app.NotificationManager.IMPORTANCE_NONE
+    }
+
     fun allowed(context: Context) = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     /**

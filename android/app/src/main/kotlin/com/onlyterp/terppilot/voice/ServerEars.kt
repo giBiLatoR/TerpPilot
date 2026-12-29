@@ -103,6 +103,8 @@ class ServerEars(private val context: Context, private val settings: Settings) :
             level(0f)
         }
         if (samples.isEmpty()) return ""
+        val session = com.onlyterp.terppilot.Terp.here.session
+        if (session.view.value.following && !session.canContinue()) return ""
         val now = settings.all
         if (!useServer(now) || choice.earsAddress != now.earsAddress)
             throw Down(Line(PhoneText.SPEECH_CHANGED))
