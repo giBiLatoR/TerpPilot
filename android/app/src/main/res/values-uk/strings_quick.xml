@@ -7,5 +7,8 @@
     <string name="quick_low">Низький</string>
     <string name="quick_medium">Середній</string>
     <string name="quick_effort">Рівень міркувань</string>
+    <string name="quick_local">Використовувати Inkling 2 Mini на моєму ПК</string>
+    <string name="quick_local_info">Використовує підключення до комп’ютера на порту 8177. Запити й текст з екрана надсилаються на ваш ПК. Без зображень і перемикання на хмару.</string>
+    <string name="quick_unavailable">Запустіть Inkling 2 Mini, повторно підключіть телефон до ПК, а потім спробуйте ще раз.</string>
     <string name="quick_more_brains">Інші підключення</string>
 </resources>

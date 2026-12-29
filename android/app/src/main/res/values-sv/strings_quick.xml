@@ -7,5 +7,8 @@
     <string name="quick_low">Låg</string>
     <string name="quick_medium">Medel</string>
     <string name="quick_effort">Resonemangsnivå</string>
+    <string name="quick_local">Använd Inkling 2 Mini på min dator</string>
+    <string name="quick_local_info">Använder datoranslutningen på port 8177. Förfrågningar och skärmtext skickas till din dator. Inga bilder och ingen återgång till molnet.</string>
+    <string name="quick_unavailable">Starta Inkling 2 Mini, återanslut telefonen till din dator och försök sedan igen.</string>
     <string name="quick_more_brains">Andra anslutningar</string>
 </resources>

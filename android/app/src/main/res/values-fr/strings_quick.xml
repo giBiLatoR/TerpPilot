@@ -7,5 +7,8 @@
     <string name="quick_low">Faible</string>
     <string name="quick_medium">Moyen</string>
     <string name="quick_effort">Effort de raisonnement</string>
+    <string name="quick_local">Utiliser Inkling 2 Mini sur mon PC</string>
+    <string name="quick_local_info">Utilise la connexion ordinateur sur le port 8177. Les demandes et le texte à l’écran sont envoyés à votre PC. Pas d’images ni de bascule vers le cloud.</string>
+    <string name="quick_unavailable">Démarrez Inkling 2 Mini et reconnectez le téléphone à votre PC, puis réessayez.</string>
     <string name="quick_more_brains">Autres connexions</string>
 </resources>

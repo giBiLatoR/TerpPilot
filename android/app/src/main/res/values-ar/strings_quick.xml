@@ -7,5 +7,8 @@
     <string name="quick_low">منخفض</string>
     <string name="quick_medium">متوسط</string>
     <string name="quick_effort">جهد الاستدلال</string>
+    <string name="quick_local">استخدام Inkling 2 Mini على حاسوبي</string>
+    <string name="quick_local_info">يستخدم اتصال سطح المكتب عبر المنفذ 8177. تُرسل الطلبات ونص الشاشة إلى حاسوبك. دون صور أو رجوع احتياطي إلى السحابة.</string>
+    <string name="quick_unavailable">شغّل Inkling 2 Mini وأعد توصيل الهاتف بحاسوبك، ثم حاول مرة أخرى.</string>
     <string name="quick_more_brains">اتصالات أخرى</string>
 </resources>

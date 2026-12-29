@@ -7,5 +7,8 @@
     <string name="quick_low">कम</string>
     <string name="quick_medium">मध्यम</string>
     <string name="quick_effort">तर्क प्रयास</string>
+    <string name="quick_local">अपने PC पर Inkling 2 Mini का उपयोग करें</string>
+    <string name="quick_local_info">पोर्ट 8177 पर डेस्कटॉप कनेक्शन का उपयोग करता है। अनुरोध और स्क्रीन टेक्स्ट आपके PC पर जाते हैं। कोई तस्वीर या क्लाउड फ़ॉलबैक नहीं।</string>
+    <string name="quick_unavailable">Inkling 2 Mini शुरू करें और फ़ोन को अपने PC से दोबारा कनेक्ट करें, फिर पुनः प्रयास करें।</string>
     <string name="quick_more_brains">अन्य कनेक्शन</string>
 </resources>

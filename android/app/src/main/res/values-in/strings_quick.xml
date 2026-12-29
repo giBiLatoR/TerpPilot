@@ -7,5 +7,8 @@
     <string name="quick_low">Rendah</string>
     <string name="quick_medium">Sedang</string>
     <string name="quick_effort">Upaya penalaran</string>
+    <string name="quick_local">Gunakan Inkling 2 Mini di PC saya</string>
+    <string name="quick_local_info">Menggunakan koneksi desktop di port 8177. Permintaan dan teks layar dikirim ke PC Anda. Tanpa gambar atau pengalihan ke cloud.</string>
+    <string name="quick_unavailable">Jalankan Inkling 2 Mini dan hubungkan kembali ponsel ke PC Anda, lalu coba lagi.</string>
     <string name="quick_more_brains">Koneksi lainnya</string>
 </resources>

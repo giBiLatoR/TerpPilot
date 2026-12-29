@@ -51,6 +51,15 @@ class BrainPagesTest {
         assertEquals("", previous.afterLogin(listOf(unknown)).planEffort)
     }
 
+    @Test fun desktopOnlySelectsTheKnownModelAndNeverInheritsPictures() {
+        assertNull(previous.onDesktop(listOf("other")))
+        val next = previous.onDesktop(listOf(DESKTOP_MODEL))!!
+        assertEquals(ADDRESS, next.brain)
+        assertEquals(DESKTOP_ADDRESS, next.address)
+        assertEquals(DESKTOP_MODEL, next.model)
+        assertFalse(next.pictures || next.sees)
+    }
+
     @Test fun destinations() {
         for (address in listOf("http://localhost:1234", "http://[::1]/v1", "HTTP://127.0.0.1", "https://example.com/v1")) assertTrue(address, keyAllowed(address))
         for (address in listOf("http://localhost.example.com", "http://192.168.1.20", "http://127.1", "http://127.0.0.999", "http://example.com",

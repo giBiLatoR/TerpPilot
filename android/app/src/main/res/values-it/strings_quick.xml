@@ -7,5 +7,8 @@
     <string name="quick_low">Basso</string>
     <string name="quick_medium">Medio</string>
     <string name="quick_effort">Livello di ragionamento</string>
+    <string name="quick_local">Usa Inkling 2 Mini sul mio PC</string>
+    <string name="quick_local_info">Usa la connessione desktop sulla porta 8177. Richieste e testo sullo schermo vengono inviati al tuo PC. Nessuna immagine né fallback sul cloud.</string>
+    <string name="quick_unavailable">Avvia Inkling 2 Mini e ricollega il telefono al tuo PC, poi riprova.</string>
     <string name="quick_more_brains">Altre connessioni</string>
 </resources>

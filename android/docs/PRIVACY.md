@@ -56,6 +56,10 @@ This blocks reading controls, tapping and taking pictures on screens it recogniz
 
 A private app’s notifications and widgets can still be on a screen TerpPilot reads. In the open notification panel it leaves out those it recognizes before a brain gets the text. It reads widgets on the Home screen like any other text. Names you say in a request can reach the brain and history. TerpPilot skips recognized password fields and tries to replace sign-in codes in screen text with “(hidden code)”. It can miss a code.
 
+## Inkling 2 Mini on your PC
+
+This optional connection uses the phone’s loopback port 8177 forwarded to your computer. Only use a computer you trust. The model receives requests and the screen text needed for them. The preset disables pictures, uses no API key and does not switch to the cloud if the connection fails. Disconnect the forwarding rule when you are done.
+
 ## ChatGPT plan
 
 Only choose this if you want eligible requests to use your ChatGPT plan or credits. Your system browser handles sign-in at OpenAI. A temporary listener on this phone’s loopback address receives the result and closes. TerpPilot checks the identity and permission before saving the session in its encrypted key store. It sends a stable random installation identifier during sign-in. Your ChatGPT conversations are not imported.
