@@ -162,10 +162,9 @@ internal val wide: Boolean @Composable @ReadOnlyComposable get() = LocalDensity.
 internal val compact: Boolean @Composable @ReadOnlyComposable get() = large || LocalConfiguration.current.screenHeightDp < 400
 
 /** One page of it. With [ended] there is nothing left to skip. The [drawing] stands between [content] and [after], or beside both. Without one, [aside] puts the buttons there. [later] comes after the buttons, where they are not at the bottom.
- * [main] stands before [bottom]. Where the buttons are not at the bottom, it alone stays in sight there.
- * Where the bubble stands over the page, [crowd] says whether it would lie on something. Then its whole side stays free. */
+ * [main] stands before [bottom]. Where the buttons are not at the bottom, it alone stays in sight there. */
 @Composable internal fun Setup.Step(title: String?, ended: Boolean = false, gap: Dp = 16.dp, focusTitle: Boolean = false, drawing: (@Composable ColumnScope.() -> Unit)? = null, after: (@Composable ColumnScope.() -> Unit)? = null,
-    later: (@Composable ColumnScope.() -> Unit)? = null, crowd: State<Boolean>? = null, aside: Boolean = false, scroll: ScrollState = rememberScrollState(), main: (@Composable ColumnScope.() -> Unit)? = null, bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    later: (@Composable ColumnScope.() -> Unit)? = null, aside: Boolean = false, scroll: ScrollState = rememberScrollState(), main: (@Composable ColumnScope.() -> Unit)? = null, bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val two = wide && (drawing != null || aside)
     val flows = two || later != null
     val pins = main != null && !two && tall
@@ -185,14 +184,11 @@ internal val compact: Boolean @Composable @ReadOnlyComposable get() = large || L
         }
         Text(title, Modifier.padding(top = above).then(target).semantics { heading(); traversalIndex = -1f }, style = Type.page, color = tones.ink)
     }
-    val beside = crowd != null && (crowd.value || large || !tall || LocalConfiguration.current.screenWidthDp < 360)
-    // At the very top the bubble only stands beside the head of the page. Nothing else has to make room, as long as nothing scrolls past it.
-    val look by ui.app.look.view.collectAsState()
-    val head = beside && !large && tall && look.size.dp + look.height * LocalConfiguration.current.screenHeightDp <= 88 && scroll.maxValue !in 1 until Int.MAX_VALUE
-    Box(Modifier.background(tones.canvas).then(if (beside && !head) Modifier.besideBubble(ui) else Modifier).scrollCue(scroll)) {
+    // The bubble is a separate window. Moving it must not remeasure the sheet or its controls.
+    Box(Modifier.background(tones.canvas).scrollCue(scroll)) {
         Sheet(ui, scroll = scroll, gap = gap, most = if (wide) 1040.dp else 600.dp, top = {
             val name = if (focusTitle) title else number?.let { words(spoken[it - 1]) }
-            Column((if (head) Modifier.besideBubble(ui) else Modifier).fillMaxWidth().semantics { (name ?: title)?.let { paneTitle = it } }, Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().semantics { (name ?: title)?.let { paneTitle = it } }, Arrangement.spacedBy(8.dp)) {
                 Top(this@Step, skip)
                 if (number != null) Row(Modifier.clearAndSetSemantics { }, Arrangement.spacedBy(4.dp)) {
                     for (i in 1..6) Box(Modifier.weight(1f).height(6.dp).background(if (i <= number) tones.green else tones.neutral, CircleShape))
@@ -271,79 +267,57 @@ internal val compact: Boolean @Composable @ReadOnlyComposable get() = large || L
 /** Is there room for what is only nice to look at? */
 internal val tall: Boolean @Composable @ReadOnlyComposable get() = LocalConfiguration.current.screenHeightDp >= 600
 
-/** Free room of 96 around the place where the real bubble stands, and an arrow from the words to it, or a short straight one in the gutter where the page is narrower than the screen. None in large text. If the words reach down to it already, only what comes after them keeps clear.
- * [scroll] is that of the page: the room is measured from its top, or it would grow while somebody scrolls.
- * Do words or buttons come too near to the bubble? Then it sets [crowd]. Without [point] there is no arrow. */
-@Composable internal fun Landing(ui: Pages, scroll: ScrollState, crowd: MutableState<Boolean>, point: Boolean = true) {
-    if (!tall || crowd.value) return
+/** An arrow in the empty space below the instructions. Its anchor never grows with the bubble.
+ * Once the user starts dragging, they have found it and the pointer would point at the old position. */
+@Composable internal fun Landing(ui: Pages, scroll: ScrollState) {
+    if (!tall || large) return
     val card by Hands.card.collectAsState()
-    val arrow = point && !large && !card
+    val drags by Hands.bubbleDrags.collectAsState()
+    val initial = remember { drags }
     val curved = roomy
     val look by ui.app.look.view.collectAsState()
     val window = LocalWindowInfo.current.containerSize
-    val density = LocalDensity.current
     val area = WindowInsets.safeDrawing
-    var here by remember { mutableStateOf<Offset?>(null) }
-    val centre = with(density) {
-        val size = look.size.dp.dp.toPx(); val gap = 12.dp.toPx()
-        val top = area.getTop(this) + gap
-        top + (window.height - area.getBottom(this) - gap - top - size).coerceAtLeast(0f) * look.height + size / 2
-    }
-    val room = with(density) { 96.dp.toPx() }
-    val find = Modifier.fillMaxWidth().onGloballyPositioned { here = it.positionInRoot() + Offset(0f, scroll.value.toFloat()) }
-    val over = here?.let { centre - room / 2 - it.y } ?: return Box(find)
-    // Before the first layout the way to scroll counts as endless.
-    if (over < 0 || scroll.maxValue in 1 until Int.MAX_VALUE) SideEffect { crowd.value = true }
-    Column(Modifier.fillMaxWidth()) {
-        Box(find)
-        if (over >= 0) {
-            val tint = tones.green
-            Canvas(Modifier.fillMaxWidth().height(with(density) { (over + room).toDp() })) {
-                if (!arrow) return@Canvas
-                val edge = (12 + look.size.dp + 12).dp.toPx()
-                val aim = if (look.right) window.width - edge - here!!.x else edge - here!!.x
-                val way = if (look.right) 1 else -1
-                val y = size.height - room / 2
-                if ((if (look.right) aim - size.width else -aim) >= 24.dp.toPx()) {
-                    val pointer = Path().apply {
-                        moveTo(aim - way * 72.dp.toPx(), y); lineTo(aim, y)
-                        moveTo(aim - way * 9.dp.toPx(), y - 9.dp.toPx()); lineTo(aim, y); lineTo(aim - way * 9.dp.toPx(), y + 9.dp.toPx())
-                    }
-                    return@Canvas drawPath(pointer, tint, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-                if (!curved) return@Canvas
-                // It begins under the words and comes in level at the bubble.
-                val tip = if (look.right) minOf(size.width, aim) else maxOf(0f, aim)
-                val top = minOf(8.dp.toPx(), y - 30.dp.toPx())
-                val from = tip - way * ((y - top) * .75f).coerceIn(112.dp.toPx(), maxOf(112.dp.toPx(), size.width * .65f))
-                val line = Path().apply { moveTo(from, top); quadraticTo(from + way * 16.dp.toPx(), y, tip, y) }
-                val head = Path().apply { moveTo(tip - way * 13.dp.toPx(), y - 11.dp.toPx()); lineTo(tip, y); lineTo(tip - way * 12.dp.toPx(), y + 12.dp.toPx()) }
-                for (part in listOf(line, head)) drawPath(part, tint, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    val tint = tones.green
+    var anchor by remember { mutableStateOf<Offset?>(null) }
+    Canvas(Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned { anchor = it.positionInRoot() }) {
+        val here = anchor ?: return@Canvas
+        if (card || drags != initial || scroll.maxValue != 0) return@Canvas
+        val topInset = area.getTop(this)
+        val height = (window.height - topInset - area.getBottom(this)).toDp().value
+        val offset = landingOffset(height, look.size.dp, look.height, (here.y - topInset).toDp().value) ?: return@Canvas
+        val y = offset.dp.toPx()
+        val edge = (12 + look.size.dp + 12).dp.toPx()
+        val aim = if (look.right) window.width - edge - here.x else edge - here.x
+        val way = if (look.right) 1 else -1
+        if ((if (look.right) aim - size.width else -aim) >= 24.dp.toPx()) {
+            val pointer = Path().apply {
+                moveTo(aim - way * 72.dp.toPx(), y); lineTo(aim, y)
+                moveTo(aim - way * 9.dp.toPx(), y - 9.dp.toPx()); lineTo(aim, y); lineTo(aim - way * 9.dp.toPx(), y + 9.dp.toPx())
             }
-        } else Spacer(Modifier.height(with(density) { (over + room).coerceAtLeast(0f).toDp() }))
+            return@Canvas drawPath(pointer, tint, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        if (!curved) return@Canvas
+        // It begins under the words and comes in level at the bubble.
+        val tip = if (look.right) minOf(size.width, aim) else maxOf(0f, aim)
+        val top = minOf(8.dp.toPx(), y - 30.dp.toPx())
+        val from = tip - way * ((y - top) * .75f).coerceIn(112.dp.toPx(), maxOf(112.dp.toPx(), size.width * .65f))
+        val line = Path().apply { moveTo(from, top); quadraticTo(from + way * 16.dp.toPx(), y, tip, y) }
+        val head = Path().apply { moveTo(tip - way * 13.dp.toPx(), y - 11.dp.toPx()); lineTo(tip, y); lineTo(tip - way * 12.dp.toPx(), y + 12.dp.toPx()) }
+        for (part in listOf(line, head)) drawPath(part, tint, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
-/** For [Landing] and [Step]. Asked anew when the page, the bubble or the screen changes. */
-@Composable internal fun crowd(ui: Pages, vararg page: Any): MutableState<Boolean> {
-    val look by ui.app.look.view.collectAsState()
-    val bars = WindowInsets.safeDrawing
-    val height = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height - bars.getTop(this) - bars.getBottom(this)).toDp().value }
-    val low = nearButtons(height, look.size.dp, look.height)
-    return remember(look, LocalConfiguration.current, low, *page) { mutableStateOf(low) }
+/** Only paint a hint if there is space between the instructions and the footer. All distances in dp. */
+internal fun landingOffset(height: Float, size: Int, fraction: Float, anchor: Float): Float? {
+    if (nearButtons(height, size, fraction)) return null
+    val centre = 12 + size / 2f + (height - 24 - size).coerceAtLeast(0f) * fraction
+    return (centre - anchor).takeIf { it >= 48f }
 }
 
-/** Reserve the side before the first layout if the 96 dp landing would reach the footer. */
 internal fun nearButtons(height: Float, size: Int, fraction: Float): Boolean {
     val below = 12 + size / 2f + (height - 24 - size).coerceAtLeast(0f) * (1 - fraction)
     return below < 48 + 16 + 80
-}
-
-/** The bubble can stand at any height, even beside Back or Skip. Its 12 dp inset and side are physical, also in RTL. */
-@Composable internal fun Modifier.besideBubble(ui: Pages): Modifier {
-    val look by ui.app.look.view.collectAsState()
-    val free = (look.size.dp + 12).dp
-    return if (!look.showBubble) this else if (look.right) absolutePadding(right = free) else absolutePadding(left = free)
 }
 
 /** Opens a page of Android. If there is none, [missing] says where it is. */
