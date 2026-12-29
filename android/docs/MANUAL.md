@@ -253,4 +253,8 @@ For “Open Spotify and play the first playlist on the outside speaker called De
 
 With on-device recognition you can interrupt a spoken answer. TerpPilot compares transcripts with the reply to discard likely echoes. It can miss an echo or drop a genuine repetition. Turn it off around other people or loud playback. With a speech service, TerpPilot waits until the answer ends before listening again. Follow-up audio, including nearby voices, may go to that service. Changing the input destination turns this option off.
 
+### Choose a speech model
+
+In Hearing and voice, choose **Use a server that listens**. Enter the address of a trusted OpenAI-compatible speech server that needs no key, then enter its transcription model ID. The default is whisper-1. A smaller model on a nearby computer can reduce the wait. Changing the input or model turns off **Keep listening**. Turn it back on only if you want follow-up audio sent there too.
+
 Keep listening also requires microphone access and the listening notification. Turning either off stops automatic follow-ups.

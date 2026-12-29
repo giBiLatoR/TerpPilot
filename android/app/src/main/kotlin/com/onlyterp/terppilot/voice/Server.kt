@@ -42,12 +42,13 @@ internal fun wav(samples: ByteArray): ByteArray =
         put("data".toByteArray()).putInt(samples.size).put(samples)
     }.array()
 
-internal fun transcription(samples: ByteArray, language: String, boundary: String): ByteArray {
+internal fun transcription(samples: ByteArray, language: String, boundary: String, model: String = "whisper-1"): ByteArray {
+    require(terp.core.validSpeechModel(model))
     val header = buildString {
         fun field(name: String, value: String) {
             append("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n")
         }
-        field("model", "whisper-1")
+        field("model", model)
         field("response_format", "json")
         val tag = Locale.forLanguageTag(language).language
         if (tag.matches(Regex("[a-z]{2,3}"))) field("language", tag)
@@ -76,9 +77,9 @@ internal fun words(bytes: ByteArray, seconds: Int = 60): String {
     return text
 }
 
-internal suspend fun transcribe(address: String, samples: ByteArray, language: String): String {
+internal suspend fun transcribe(address: String, samples: ByteArray, language: String, model: String): String {
     val boundary = UUID.randomUUID().toString()
-    val data = transcription(samples, language, boundary)
+    val data = transcription(samples, language, boundary, model)
     return words(post(address, "multipart/form-data; boundary=$boundary", data, 128_000), samples.size / (rate * 2))
 }
 

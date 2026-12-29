@@ -945,6 +945,17 @@ class SessionTest {
         assertTrue("what about tomorrow" in brain.requests.last())
     }
 
+    @Test fun customSpeechModelIsSavedAndChangingItRequiresFreshConsent() {
+        assertEquals("whisper-1", settings.all.earsModel)
+        settings.all = settings.all.copy(earsModel = "tiny.en")
+        settings.all = settings.all.copy(handsFree = true)
+        assertTrue(settings.all.handsFree)
+        assertEquals("tiny.en", Settings(store).all.earsModel)
+        settings.all = settings.all.copy(earsModel = "server/v3")
+        assertFalse(settings.all.handsFree)
+        assertEquals("server/v3", Settings(store).all.earsModel)
+    }
+
     @Test fun handsFreeServerWaitsForSilenceAndCannotContinueOnAPrivatePage() = checkSession(speaks = true) {
         settings.all = settings.all.copy(welcomed = true, nearEars = false, earsAddress = "http://127.0.0.1:8010")
         settings.all = settings.all.copy(handsFree = true)

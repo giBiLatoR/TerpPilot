@@ -106,6 +106,16 @@ class VoiceTest {
             assertThrows(Down::class.java) { read(bad) }
     }
 
+    @Test fun onlyAModelIdentifierGoesInTheModelField() {
+        for (id in listOf("tiny.en", "org/faster-whisper-large-v3", "local:turbo", "gpt-4o-mini-transcribe")) {
+            val sent = transcription(byteArrayOf(1, 2), "", "part", id).decodeToString()
+            assertTrue(sent.contains("name=\"model\"\r\n\r\n$id\r\n"))
+            assertFalse(sent.contains("whisper-1"))
+        }
+        for (id in listOf("", "a\r\n--part", "../x", "https://test.invalid", "a".repeat(129), "sk-example"))
+            assertThrows(IllegalArgumentException::class.java) { transcription(byteArrayOf(), "", "part", id) }
+    }
+
     @Test fun `multipart sends only language model format and a wav`() {
         val bytes = transcription(byteArrayOf(1, 2), "en-AU", "boundary")
         val request = bytes.decodeToString()
