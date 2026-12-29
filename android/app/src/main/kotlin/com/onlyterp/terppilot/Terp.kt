@@ -29,6 +29,8 @@ import com.onlyterp.terppilot.ui.UNREACHED
 import kotlinx.coroutines.flow.MutableStateFlow
 import terp.core.*
 import terp.core.brains.AddressBrain
+import terp.core.brains.ChatGptBrain
+import terp.core.brains.ChatGptPlan
 import terp.core.brains.AnthropicBrain
 
 internal data class BrainAnswer(val at: Long, val good: Boolean, val since: Long) {
@@ -51,6 +53,7 @@ internal class RememberAnswer(private val brain: Brain, private val answered: (B
 class Terp : Application() {
     lateinit var store: Store private set
     lateinit var keys: Keys private set
+    internal val chatGpt by lazy { ChatGptPlan(keys) }
     lateinit var settings: Settings private set
     lateinit var look: Look private set
     lateinit var history: History private set
@@ -163,6 +166,7 @@ class Terp : Application() {
                 AddressBrain.wrongLine(use.address)?.let { throw Down(it) }
                 AddressBrain(use.address, use.model, rules, { keys.get(use.addressKey()) }, use.sees && use.pictures)
             }
+            Settings.BrainKind.CHATGPT -> ChatGptBrain(use.model, rules, chatGpt)
             Settings.BrainKind.ANTHROPIC -> AnthropicBrain(
                 use.model.ifBlank { "claude-sonnet-5-6" }, rules, { keys.get("anthropic") }, use.pictures
             )

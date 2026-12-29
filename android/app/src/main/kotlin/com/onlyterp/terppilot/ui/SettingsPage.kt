@@ -285,9 +285,11 @@ private val spaced = Regex(" ?\n")
     val history = if (s.historyDays == 0) off else count(P.settings_days, s.historyDays, s.historyDays)
     val theme = words(when (look.theme) { Look.Theme.PHONE -> S.settings_phone; Look.Theme.LIGHT -> S.settings_light; Look.Theme.DARK -> S.settings_dark })
     val model = s.model.takeUnless { terp.core.containsSecret(it) }.orEmpty()
-    val brain = if (noKey) words(S.leaves_permission_action, provider.takeIf { s.brain == ADDRESS } ?: words(S.claude), words(S.brain_missing))
+    val brain = if (s.brain == CHATGPT && noKey) words(S.plan_failed)
+    else if (noKey) words(S.leaves_permission_action, provider.takeIf { s.brain == ADDRESS } ?: words(S.claude), words(S.brain_missing))
     else when (s.brain) {
         NONE -> words(S.settings_no_brain)
+        CHATGPT -> words(S.settings_model, words(S.plan_name), model)
         ANTHROPIC -> words(if (s.pictures && Build.VERSION.SDK_INT >= 34) S.settings_claude_on else S.settings_claude_off)
         ADDRESS -> {
             val name = provider ?: words(S.settings_server)

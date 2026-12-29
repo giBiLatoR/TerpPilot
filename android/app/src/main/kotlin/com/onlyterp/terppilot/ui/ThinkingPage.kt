@@ -68,6 +68,7 @@ import java.util.Date
 
 internal val Settings.All.brainPage get() = when (brain) {
     NONE -> null
+    CHATGPT -> Page.Thinking
     ANTHROPIC -> Page.Claude
     ADDRESS -> if (AddressProvider.at(address) == null) Page.Server else Page.Provider
 }
@@ -76,6 +77,7 @@ internal val Page.keyField get() = "${name.lowercase()}.key"
 
 /** A provider or Claude without a key: nothing is sent then. Every page that says where requests go asks here. */
 internal fun lacksKey(choice: Settings.All, keys: Keys) = when (choice.brainPage) {
+    Page.Thinking -> !terp.core.brains.ChatGptPlan(keys).status().connected
     Page.Claude -> keys.get("anthropic").isNullOrBlank()
     Page.Provider -> keys.get(choice.addressKey()).isNullOrBlank()
     else -> false
@@ -103,6 +105,7 @@ internal fun lacksKey(choice: Settings.All, keys: Keys) = when (choice.brainPage
     val active = now.brainPage
     val provider = AddressProvider.at(now.address)
     val name = when (active) {
+        Page.Thinking -> words(S.plan_name)
         Page.Claude -> words(S.brain_claude)
         Page.Server -> words(S.brain_server)
         Page.Provider -> provider!!.title
@@ -111,14 +114,16 @@ internal fun lacksKey(choice: Settings.All, keys: Keys) = when (choice.brainPage
     fun enter() {
         if (active == null || ui.writing) return
         ui.open(active)
-        ui.ring = active.keyField
+        ui.ring = if (active == Page.Thinking) "thinking.chatgpt" else active.keyField
     }
     Sheet(ui, words(S.brain_thinking), gap = 12.dp) {
         Body(words(S.brain_explain), Modifier.found(ui, "thinking.now"))
         if (lost) Notice(words(S.brain_keys_lost), words(S.brain_keys_again), if (active == null) null else words(S.brain_enter), failed = true) { enter() }
         Group(words(S.brain_now))
         val missing = lost && (active == Page.Claude || active == Page.Provider)
-        if (noKey && !lost) Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        if (active == Page.Thinking && noKey) {
+            Body(words(S.plan_failed))
+        } else if (noKey && !lost) Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             Notice(name, words(S.brain_missing), words(S.brain_enter)) { enter() }
         } else if (!missing && active != null && answer?.good == false) {
             val time = DateFormat.getTimeFormat(ui.app).format(Date(answer.at))
@@ -156,6 +161,7 @@ internal fun lacksKey(choice: Settings.All, keys: Keys) = when (choice.brainPage
             Rows({ Option(S.brain_none, null) }, { Option(S.brain_server, Page.Server) },
                 { Option(S.brain_provider, Page.Provider) }, { Option(S.brain_claude, Page.Claude) }, signs = false)
         }
+        PlanChoice(ui, lost)
         val to = if (active == Page.Claude) words(S.brain_anthropic) else addressText(hostOf(now.address))
         val able = active != null && canCapture && now.sees
         Card(Modifier.padding(top = 8.dp).found(ui, "thinking.pictures"), pad = 0.dp, gap = 0.dp) {

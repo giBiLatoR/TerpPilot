@@ -105,7 +105,8 @@ internal fun silent(settings: Settings.All, view: View, entries: List<History.En
 
 /** Why there is no brain now, and whose key is missing. */
 @Composable internal fun silence(settings: Settings.All, noKey: Boolean): String {
-    val whose = if (settings.brain == BrainKind.ANTHROPIC) words(S.claude) else AddressProvider.at(settings.address)?.title
+    if (settings.brain == BrainKind.CHATGPT && noKey) return words(S.plan_failed)
+    val whose = if (settings.brain == BrainKind.CHATGPT) words(S.plan_name) else if (settings.brain == BrainKind.ANTHROPIC) words(S.claude) else AddressProvider.at(settings.address)?.title
     return if (!noKey) words(S.home_silent) else if (whose == null) words(S.brain_missing) else words(S.home_key_missing, whose)
 }
 
@@ -585,6 +586,7 @@ private suspend fun pass(time: Int) { val from = withFrameMillis { it }; while (
 
 @Composable private fun brainOf(settings: Settings.All) = when (settings.brain) {
     BrainKind.NONE -> words(S.home_ready_short)
+    BrainKind.CHATGPT -> words(S.home_ready_brain, words(S.plan_name))
     BrainKind.ANTHROPIC -> words(S.home_ready_brain, words(S.claude))
     BrainKind.ADDRESS -> AddressProvider.at(settings.address)?.let { words(S.home_ready_brain, it.title) } ?: words(S.home_ready_server)
 }
