@@ -7,7 +7,7 @@ import terp.core.Settings
 
 class UndoTest {
     private val look = Look.All(Look.Theme.DARK, true, true, "de", false, .2f, Look.Size.LARGE, 20, true, 5, false, true, true, setOf("a"), 3, false)
-    private val settings = Settings.All(Settings.BrainKind.ADDRESS, "https://example.com", "m", true, true, false, "https://e.example.com", "https://v.example.com", false, "de", 7, true, planEffort = "medium", planFast = true, second = Settings.Second("stronger", false), handsFree = true)
+    private val settings = Settings.All(Settings.BrainKind.ADDRESS, "https://example.com", "m", true, true, false, "https://e.example.com", "https://v.example.com", false, "de", 7, true, planEffort = "medium", planFast = true, second = Settings.Second("stronger", false), handsFree = true, earsModel = "tiny.en")
 
     /** So that a setting that is added later can't be forgotten here. "readFailed" is none: it only marks a copy that could not be read. */
     private fun allDiffer(a: Any, b: Any) = a.javaClass.declaredFields.filter { !it.isSynthetic && it.name != "readFailed" && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
@@ -15,7 +15,7 @@ class UndoTest {
 
     @Test fun `every setting is taken back`() {
         assertEquals(16, allDiffer(Look.All(), look))
-        assertEquals(16, allDiffer(Settings.All(), settings))
+        assertEquals(17, allDiffer(Settings.All(), settings))
         assertEquals(Look.All(), look.back(Look.All(), look))
         assertEquals(Settings.All(), settings.back(Settings.All(), settings))
     }

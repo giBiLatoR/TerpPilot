@@ -34,6 +34,7 @@ internal fun Settings.All.back(before: Settings.All, after: Settings.All) = copy
     planFast = back(planFast, before.planFast, after.planFast),
     second = back(second, before.second, after.second),
     handsFree = back(handsFree, before.handsFree, after.handsFree),
+    earsModel = back(earsModel, before.earsModel, after.earsModel),
     address = back(address, before.address, after.address),
     model = back(model, before.model, after.model),
     sees = back(sees, before.sees, after.sees),

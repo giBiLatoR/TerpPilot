@@ -31,6 +31,7 @@ class Settings(private val store: Store) {
         val planFast: Boolean = false,
         val second: Second? = null,
         val handsFree: Boolean = false,
+        val earsModel: String = "whisper-1",
         // A copy of the quiet defaults must not replace the real settings when the file becomes readable again.
         internal val readFailed: Boolean = false,
     )
@@ -67,12 +68,14 @@ class Settings(private val store: Store) {
                 planEffort = text("planEffort", "").takeIf { it == "low" || it == "medium" }.orEmpty(),
                 planFast = flag("planFast", false),
                 handsFree = flag("handsFree", false),
+                earsModel = text("earsModel", usual.earsModel),
                 second = text("secondModel", "").takeIf { it.isNotBlank() }?.let { Second(it, flag("secondChatGpt", false)) },
             ).also(::validate)
         }
     }
 
     private fun validate(value: All) {
+        if (!validSpeechModel(value.earsModel)) throw Trouble(Line(Line.Key.BRAIN_CHECK_MODEL_ADDRESS))
         for (address in listOf(value.address, value.earsAddress, value.voiceAddress)) {
             if (address.isNotBlank()) AddressBrain.wrongLine(address)?.let { throw Trouble(it) }
         }
@@ -100,6 +103,7 @@ class Settings(private val store: Store) {
                 put("pictures", pictures)
                 put("nearEars", nearEars)
                 put("earsAddress", earsAddress)
+                if (earsModel != "whisper-1") put("earsModel", earsModel)
                 put("voiceAddress", voiceAddress)
                 put("speaks", speaks)
                 put("language", language)
@@ -108,7 +112,7 @@ class Settings(private val store: Store) {
                 if (planEffort.isNotEmpty()) put("planEffort", planEffort)
                 if (planFast) put("planFast", true)
                 // A new microphone destination always requires a new opt-in.
-                if (handsFree && (before == null || before.nearEars == nearEars && before.earsAddress == earsAddress))
+                if (handsFree && (before == null || before.nearEars == nearEars && before.earsAddress == earsAddress && before.earsModel == earsModel))
                     put("handsFree", true)
                 // Consent does not transfer to a different primary model or server.
                 if (second != null && brain == BrainKind.ADDRESS && before?.brain == brain &&
@@ -150,3 +154,8 @@ interface Keys {
     fun get(name: String): String?
     fun set(name: String, key: String?)
 }
+
+/** One model ID, never a URL or another multipart field. */
+private val speechModel = Regex("[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}")
+fun validSpeechModel(id: String) = speechModel.matches(id) && "//" !in id && ".." !in id &&
+    !id.startsWith("sk-", ignoreCase = true)

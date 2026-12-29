@@ -93,7 +93,7 @@ internal data class Voices(val installed: List<Offline> = emptyList(), val prefe
                 ui.open(Page.Permissions); ui.ring = "permissions.microphone"
             }
         }, {
-            BrainSwitch(words(S.brain_local), local, text = whenOff, modifier = if (local) Modifier.found(ui, "voice.local", "voice.destination") else Modifier.found(ui, "voice.local")) { on ->
+            BrainSwitch(words(S.brain_local), local, text = whenOff, modifier = Modifier.found(ui, "voice.local")) { on ->
                 ui.change(if (on) resources.getString(S.brain_local_on) else resources.getString(S.brain_local_off, destination)) { it.copy(nearEars = on) }
             }
             if (pack != Pack.READY && pack != Pack.SERVER) Column(Modifier.padding(horizontal = 16.dp).padding(bottom = if (checking && !large) 0.dp else 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -115,7 +115,6 @@ internal data class Voices(val installed: List<Offline> = emptyList(), val prefe
                                     }
                                 }
                             }
-                            Press(words(S.brain_own_ears), high = 48.dp) { ui.open(Page.EarsServer) }
                         }
                         if (pack == Pack.SETTINGS) {
                             val context = LocalContext.current
@@ -130,7 +129,10 @@ internal data class Voices(val installed: List<Offline> = emptyList(), val prefe
                     })
                 }
             }
-        }, if (local) null else ({
+        }, if (local) ({
+            Line(words(S.brain_own_ears), if (choice.earsAddress.isBlank()) words(S.brain_none_server) else destination,
+                modifier = Modifier.found(ui, "voice.destination")) { ui.open(Page.EarsServer) }
+        }) else ({
             Line(words(S.brain_goes), if (deaf) words(S.brain_nowhere) else destination, modifier = Modifier.found(ui, "voice.destination")) { ui.open(Page.EarsServer) }
             if (!deaf) Body(words(S.brain_secrets), Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp))
         }), {
@@ -266,15 +268,19 @@ internal fun Settings.All.speechServer(ears: Boolean, address: String) =
     val useAndroid = ears && !old.nearEars && androidSpeech(ui)
     val initial = if (ears) old.earsAddress else old.voiceAddress
     var address by waiting(ui, "speech", initial)
-    Typed(ui, address != initial)
+    var model by waiting(ui, "speechModel", old.earsModel)
+    val modelOk = !ears || terp.core.validSpeechModel(model.trim())
+    Typed(ui, address != initial || ears && model != old.earsModel)
     val why = AddressBrain.wrongLine(address)
     val valid = why == null
     val outside = why?.key == Key.BRAIN_HTTPS_OUTSIDE
     val host = addressText(hostOf(address))
     val resources = LocalResources.current
     fun save(value: String) {
-        val next = if (ears && value.isBlank() && !useAndroid) old.copy(earsAddress = "", nearEars = true)
-            else old.speechServer(ears, value)
+        val next = if (ears && value.isBlank() && !useAndroid) old.copy(earsAddress = "", nearEars = true, earsModel = "whisper-1")
+            else old.speechServer(ears, value).let {
+                if (ears) it.copy(earsModel = if (value.isBlank()) "whisper-1" else model.trim()) else it
+            }
         ui.edit(after = {
             ui.back()
             ui.offer(if (value.isBlank()) resources.getString(S.brain_stopped) else resources.getString(S.brain_server_changed, host), old, next)
@@ -287,13 +293,15 @@ internal fun Settings.All.speechServer(ears: Boolean, address: String) =
                 if (valid && address.trim().startsWith("http:", true)) Notice(words(S.brain_http))
             }
             ScanAddress(ui) { address = it }
+            if (ears) Entry(words(S.voice_model), model, { model = it.oneLine() },
+                secret = Punctuated, keys = addressKeys.copy(keyboardType = androidx.compose.ui.text.input.KeyboardType.Text))
             Body(words(S.brain_audio))
             if (valid) {
                 Sends(words(if (ears) S.brain_ears_warn else if (old.speaks) S.brain_voice_gets else S.brain_voice_asked, host))
             }
             if (ears) Body(words(S.brain_secrets))
             if (ears && old.nearEars) Body(words(S.brain_off_on_use))
-            ConnectionButton(words(S.brain_use_server), valid && !ui.writing, if (valid) null else if (outside) S.core_brain_https_outside else S.core_brain_bad_address) { save(address) }
+            ConnectionButton(words(S.brain_use_server), valid && modelOk && !ui.writing, if (!modelOk) S.voice_model_hint else if (valid) null else if (outside) S.core_brain_https_outside else S.core_brain_bad_address) { save(address) }
         }
         if (initial.isNotEmpty()) {
             if (useAndroid) AndroidSpeechButton(ui, S.brain_ask_online) { save("") }

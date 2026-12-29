@@ -106,9 +106,9 @@ class ServerEars(private val context: Context, private val settings: Settings) :
         val session = com.onlyterp.terppilot.Terp.here.session
         if (session.view.value.following && !session.canContinue()) return ""
         val now = settings.all
-        if (!useServer(now) || choice.earsAddress != now.earsAddress)
+        if (!useServer(now) || choice.earsAddress != now.earsAddress || choice.earsModel != now.earsModel)
             throw Down(Line(PhoneText.SPEECH_CHANGED))
-        return withContext(Dispatchers.IO) { transcribe(address, samples, choice.language) }
+        return withContext(Dispatchers.IO) { transcribe(address, samples, choice.language, choice.earsModel) }
     }
 
     private suspend fun record(finish: CompletableDeferred<Unit>, level: (Float) -> Unit, open: () -> Unit): ByteArray {
