@@ -7,5 +7,8 @@
     <string name="quick_low">Düşük</string>
     <string name="quick_medium">Orta</string>
     <string name="quick_effort">Akıl yürütme çabası</string>
+    <string name="quick_local">Bilgisayarımda Inkling 2 Mini kullan</string>
+    <string name="quick_local_info">8177 portundaki masaüstü bağlantısını kullanır. İstekler ve ekran metni bilgisayarınıza gönderilir. Görsel yok, buluta geçiş yok.</string>
+    <string name="quick_unavailable">Inkling 2 Mini’yi başlatıp telefonu bilgisayarınıza yeniden bağlayın, sonra tekrar deneyin.</string>
     <string name="quick_more_brains">Diğer bağlantılar</string>
 </resources>

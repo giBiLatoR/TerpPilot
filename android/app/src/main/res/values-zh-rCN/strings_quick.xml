@@ -7,5 +7,8 @@
     <string name="quick_low">低</string>
     <string name="quick_medium">中</string>
     <string name="quick_effort">推理强度</string>
+    <string name="quick_local">使用我电脑上的 Inkling 2 Mini</string>
+    <string name="quick_local_info">使用 8177 端口的桌面连接。请求和屏幕文字会发送到您的电脑。不发送图片，也不会回退到云端。</string>
+    <string name="quick_unavailable">请启动 Inkling 2 Mini，将手机重新连接到您的电脑，然后重试。</string>
     <string name="quick_more_brains">其他连接</string>
 </resources>

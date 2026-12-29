@@ -158,6 +158,7 @@ internal fun lacksKey(choice: Settings.All, keys: Keys) = when (choice.brainPage
             }
         }
         PlanChoice(ui, lost)
+        DesktopChoice(ui)
         Group(words(S.quick_more_brains))
         Column(Modifier.selectableGroup()) {
             Rows({ Option(S.brain_none, null) }, { Option(S.brain_server, Page.Server) },

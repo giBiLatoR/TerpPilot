@@ -7,5 +7,8 @@
     <string name="quick_low">Laag</string>
     <string name="quick_medium">Gemiddeld</string>
     <string name="quick_effort">Redeneerinspanning</string>
+    <string name="quick_local">Inkling 2 Mini op mijn pc gebruiken</string>
+    <string name="quick_local_info">Gebruikt de desktopverbinding op poort 8177. Verzoeken en schermtekst gaan naar je pc. Geen afbeeldingen of terugval naar de cloud.</string>
+    <string name="quick_unavailable">Start Inkling 2 Mini, verbind de telefoon opnieuw met je pc en probeer het nog eens.</string>
     <string name="quick_more_brains">Andere verbindingen</string>
 </resources>

@@ -7,5 +7,8 @@
     <string name="quick_low">低</string>
     <string name="quick_medium">中</string>
     <string name="quick_effort">推論レベル</string>
+    <string name="quick_local">PCのInkling 2 Miniを使用</string>
+    <string name="quick_local_info">ポート8177のデスクトップ接続を使用します。リクエストと画面テキストはPCに送信されます。画像の送信やクラウドへのフォールバックはありません。</string>
+    <string name="quick_unavailable">Inkling 2 Miniを起動し、スマートフォンをPCに再接続してから、もう一度お試しください。</string>
     <string name="quick_more_brains">その他の接続</string>
 </resources>

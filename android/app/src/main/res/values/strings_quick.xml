@@ -7,5 +7,8 @@
     <string name="quick_low">Low</string>
     <string name="quick_medium">Medium</string>
     <string name="quick_effort">Reasoning effort</string>
+    <string name="quick_local">Use Inkling 2 Mini on my PC</string>
+    <string name="quick_local_info">Uses the desktop connection on port 8177. Requests and screen text go to your PC. No pictures or cloud fallback.</string>
+    <string name="quick_unavailable">Start Inkling 2 Mini and reconnect the phone to your PC, then try again.</string>
     <string name="quick_more_brains">Other connections</string>
 </resources>
