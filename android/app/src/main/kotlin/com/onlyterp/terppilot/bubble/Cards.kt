@@ -386,7 +386,7 @@ internal val MORE = 20.dp
 }
 
 /** What a hold on the bubble opens. The rows scroll in the room that there is, and the last button stays in sight. */
-@Composable internal fun Menu(board: Board, move: () -> Unit, hide: () -> Unit, hideHere: (() -> Unit)?) {
+@Composable internal fun Menu(board: Board, closeApp: () -> Unit, move: () -> Unit, hide: () -> Unit, hideHere: (() -> Unit)?) {
     val title = words(S.bubble_controls)
     val works = board.view.mode == Mode.WORKING
     val low = board.room.low
@@ -415,7 +415,7 @@ internal val MORE = 20.dp
                 }
             }
         }
-        val close: @Composable () -> Unit = { Line(words(S.close), sign = R.drawable.s_close, opens = false) { board.closeOpen() } }
+        val close: @Composable () -> Unit = { Line(words(S.bubble_close_app), sign = R.drawable.s_close, opens = false) { board.leave(closeApp) } }
         if (two && (works || last != null)) Row(verticalAlignment = Alignment.CenterVertically) {
             last?.let { Box(Modifier.weight(1f)) { it() } }
             Box(Modifier.weight(1f)) { close() }

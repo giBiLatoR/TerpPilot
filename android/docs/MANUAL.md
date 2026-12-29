@@ -49,7 +49,7 @@ If the tabs don’t fit, tap **Menu**. Open **Settings → Search settings**. Tr
 
 ## The bubble
 
-The bubble is the floating button. Tap to talk and again to finish. If you chose typing at setup and haven’t allowed the microphone, a tap opens the typing card instead. Hold it for **Type**, **Other side**, **Hide for an hour** or **Open TerpPilot**. **Hide in this app** appears where available. Drag the bubble if it covers a control.
+The bubble is the floating button. Tap to talk and again to finish. If you chose typing at setup and haven’t allowed the microphone, a tap opens the typing card instead. Hold it for **Type**, **Other side**, **Hide for an hour** or **Open TerpPilot**. **Hide in this app** appears where available. Drag the bubble if it covers a control. **Close TerpPilot** stops the request, removes the bubble and closes TerpPilot’s windows. Open TerpPilot again to bring it back. Holding the bubble again just dismisses its controls.
 
 On the typing card, **Do it** sends the request. **Cancel** keeps your own draft. If you reopened an old request and didn’t change it, **Cancel** returns to the earlier draft. Home and the bubble keep separate drafts. If routine names appear, tap one to fill the field. On the listening card, **Done** submits what you said and **Cancel** discards it.
 

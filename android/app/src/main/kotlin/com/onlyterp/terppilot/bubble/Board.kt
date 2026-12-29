@@ -346,6 +346,13 @@ internal class Board(private val session: Session, private val phone: Outside) {
         changed()
     }
     fun closeOpen() { open = null; changed() }
+
+    /** Only the long-press menu can exit. A stale tap must not close a newer question. */
+    fun leave(closeApp: () -> Unit) {
+        if (open != Card.MENU || asking != null || session.view.value.question != null) return
+        open = null
+        closeApp()
+    }
     fun unfold() { steps = !steps; changed() }
     fun submit() {
         if (open != Card.TYPE || phone.locked || draft.value.isBlank()) return

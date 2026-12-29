@@ -185,4 +185,5 @@
     <string name="bubble_unsure_here">Не удалось проверить, что произошло. Посмотрите в приложении.</string>
     <string name="bubble_open_failed">Не удалось открыть %1$s</string>
     <string name="bubble_write_failed">Не удалось ввести в %1$s</string>
+    <string name="bubble_close_app">Закрыть TerpPilot</string>
 </resources>

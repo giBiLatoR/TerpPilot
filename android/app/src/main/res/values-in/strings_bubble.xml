@@ -182,4 +182,5 @@
     <string name="bubble_unsure_here">Saya tidak dapat memeriksa hasilnya. Harap lihat di aplikasi.</string>
     <string name="bubble_open_failed">Tidak bisa membuka %1$s</string>
     <string name="bubble_write_failed">Tidak bisa menulis di %1$s</string>
+    <string name="bubble_close_app">Tutup TerpPilot</string>
 </resources>

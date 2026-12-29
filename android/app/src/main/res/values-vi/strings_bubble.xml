@@ -182,4 +182,5 @@
     <string name="bubble_unsure_here">Không kiểm tra được chuyện gì đã xảy ra. Hãy xem trong ứng dụng.</string>
     <string name="bubble_open_failed">Không mở được %1$s</string>
     <string name="bubble_write_failed">Không nhập được vào %1$s</string>
+    <string name="bubble_close_app">Đóng TerpPilot</string>
 </resources>

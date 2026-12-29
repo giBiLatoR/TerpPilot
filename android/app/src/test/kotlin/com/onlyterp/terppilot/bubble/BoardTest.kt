@@ -72,6 +72,27 @@ class BoardTest {
         when (method.returnType) { Boolean::class.java -> false; Int::class.java -> 1000; List::class.java -> emptyList<Any>(); String::class.java -> ""; else -> null }
     } as T
 
+    @Test fun menuExitIsDistinctFromDismissingTheControls() {
+        var exits = 0
+        board.menu()
+        board.closeOpen()
+        board.leave { exits++ }
+        assertEquals(0, exits)
+        board.menu()
+        board.leave { exits++ }
+        assertNull(board.open)
+        board.leave { exits++ }
+        assertEquals(1, exits)
+    }
+
+    @Test fun aLateCloseCannotAnswerOrHideAQuestion() = test {
+        val reply = asks()
+        board.menu()
+        board.leave { fail("the menu cannot close over a question") }
+        board.asking!!.no()
+        assertFalse(reply.now())
+    }
+
     @Test fun talkBackWaitsForExplicitReadout() = test {
         sound.automaticQuestions = false
         here.reader = true

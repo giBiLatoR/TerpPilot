@@ -183,4 +183,5 @@
     <string name="bubble_unsure_here">Jag kunde inte kontrollera vad som hände. Titta i appen.</string>
     <string name="bubble_open_failed">Kunde inte öppna %1$s</string>
     <string name="bubble_write_failed">Kunde inte skriva i %1$s</string>
+    <string name="bubble_close_app">Stäng TerpPilot</string>
 </resources>

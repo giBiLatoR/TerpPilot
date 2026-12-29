@@ -2,6 +2,7 @@ package com.onlyterp.terppilot.hands
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
@@ -53,9 +54,30 @@ class Hands : AccessibilityService() {
         // After an update Android can keep this one and connect it a second time. The windows of the first time are dead then.
         disconnect()
         live = this
+        if (!app.bubbleClosed()) attach(app)
+        contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, switch)
+    }
+
+    internal fun attach(app: Terp) {
+        if (live !== this || bubble != null) return
         bubble = Bubble(this, app, hiding).also { it.show() }
         wayBack.show()
-        contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, switch)
+    }
+
+    /** Stop TerpPilot and remove its own windows. Leave Android's accessibility switch alone. */
+    internal fun closeApp() {
+        if (live !== this || bubble == null) return
+        val app = Terp.here
+        app.setBubbleClosed(true)
+        bubble?.hide()
+        bubble = null
+        wayBack.hide()
+        app.reset()
+        for (task in getSystemService(ActivityManager::class.java).appTasks) {
+            try {
+                if (task.taskInfo.baseIntent.component?.packageName == packageName) task.finishAndRemoveTask()
+            } catch (_: IllegalArgumentException) { /* the task already finished */ }
+        }
     }
 
     /** Switched off, Android sometimes only cuts the line and says nothing. So the switch itself is watched. */

@@ -183,4 +183,5 @@
     <string name="bubble_unsure_here">Ne olduğunu kontrol edemedim. Lütfen uygulamaya bakın.</string>
     <string name="bubble_open_failed">%1$s açılamadı</string>
     <string name="bubble_write_failed">%1$s içine yazılamadı</string>
+    <string name="bubble_close_app">TerpPilot’u kapat</string>
 </resources>

@@ -183,4 +183,5 @@
     <string name="bubble_unsure_here">Jeg kunne ikke tjekke, hvad der skete. Kig i appen.</string>
     <string name="bubble_open_failed">Kunne ikke åbne %1$s</string>
     <string name="bubble_write_failed">Kunne ikke skrive i %1$s</string>
+    <string name="bubble_close_app">Luk TerpPilot</string>
 </resources>

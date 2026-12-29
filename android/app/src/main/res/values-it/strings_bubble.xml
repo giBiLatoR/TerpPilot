@@ -184,4 +184,5 @@
     <string name="bubble_unsure_here">Non ho potuto verificare cos’è successo. Guarda nell’app.</string>
     <string name="bubble_open_failed">Impossibile aprire %1$s</string>
     <string name="bubble_write_failed">Impossibile scrivere in %1$s</string>
+    <string name="bubble_close_app">Chiudi TerpPilot</string>
 </resources>

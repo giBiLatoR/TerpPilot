@@ -183,4 +183,5 @@
     <string name="bubble_unsure_here">जांच नहीं हो सकी कि क्या हुआ. कृपया ऐप्लिकेशन में देखें.</string>
     <string name="bubble_open_failed">%1$s नहीं खोल सका</string>
     <string name="bubble_write_failed">%1$s में नहीं लिख सका</string>
+    <string name="bubble_close_app">TerpPilot बंद करें</string>
 </resources>

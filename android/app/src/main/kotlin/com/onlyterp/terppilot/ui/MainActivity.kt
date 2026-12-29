@@ -18,6 +18,7 @@ import com.onlyterp.terppilot.R.string as S
 import com.onlyterp.terppilot.Terp
 import com.onlyterp.terppilot.spoken
 import com.onlyterp.terppilot.hands.Hands
+import com.onlyterp.terppilot.hands.reopenBubble
 import com.onlyterp.terppilot.kit.*
 import com.onlyterp.terppilot.voice.canHear
 import com.onlyterp.terppilot.widgets.Widgets
@@ -51,12 +52,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        Terp.here.reopenBubble()
         asked = placeOf(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = Terp.here
+        if (savedInstanceState == null) app.reopenBubble()
         dress(app.look.all)
         val first = placeOf(intent)?.takeIf { savedInstanceState == null }
         setContent {

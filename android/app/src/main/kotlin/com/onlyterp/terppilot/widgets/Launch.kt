@@ -36,6 +36,7 @@ import com.onlyterp.terppilot.Terp
 import com.onlyterp.terppilot.bubble.Room
 import com.onlyterp.terppilot.bubble.Typing
 import com.onlyterp.terppilot.hands.Hands
+import com.onlyterp.terppilot.hands.reopenBubble
 import com.onlyterp.terppilot.kit.*
 import com.onlyterp.terppilot.spoken
 import com.onlyterp.terppilot.ui.MainActivity
@@ -142,6 +143,7 @@ class OpenWidget : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (!unlocked()) { finish(); return }
+        app.reopenBubble()
         val action = Destination.entries.find { it.name == intent.action }.let { if (it == Destination.Talk) app.talkLeads() else it }
         val session = app.session
         val ready = app.settings.all.welcomed
