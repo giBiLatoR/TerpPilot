@@ -234,3 +234,9 @@ If the file is blocked before you have the app, see [Blocked while installing?](
 - **I didn’t hear anything.** Check **Settings → Permissions → Microphone** and Android’s microphone switch in Quick Settings, or type.
 - **Updates.** **Settings → Help and about → Look for a new version** opens GitHub. See [how to update](../README.md#update). **Install and update help** explains common blocks.
 - **Something else.** Choose **Settings → Help and about → Something is wrong**. Read the [report](PRIVACY.md#sharing-a-report) before tapping **Share report**.
+
+## Second brain
+
+With a local model selected, open **Settings → Brain → Second brain**. Choose another model on that server, or choose a ChatGPT model using your plan. Selecting a model enables it. **Turn off second brain** removes it. Changing your primary model or server clears the choice.
+
+The local model still plans every action. It can ask the second model for a harder answer. A read-only question about the screen can also pass to the second model if the local server is busy or unreachable before replying. A refusal or a partially executed action does not trigger that retry. The second model receives no pictures and cannot press anything. Choosing ChatGPT can send the request, recent conversation, saved notes, routine names, phone context, previous steps and relevant screen text to OpenAI. This is off by default.

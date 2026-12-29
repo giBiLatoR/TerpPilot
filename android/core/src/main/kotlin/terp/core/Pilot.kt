@@ -23,6 +23,7 @@ class Pilot(
     private val closed: Closed? = null,
     /** Somebody goes by ear and can't see the numbers on the screen. */
     private val byEar: () -> Boolean = { false },
+    private val secondAnswer: () -> Boolean = { false },
 ) {
     private val running = AtomicReference<Job?>()
     // Talk is supplied by the caller and can be replayed. A cancelled question
@@ -179,6 +180,7 @@ class Pilot(
         var declinedForm: Line? = null
         var held = ""
         var turns = 0
+        var received = false
         /** The question behind the yes that was given last, until the next step. */
         var agreed: Question? = null
         private val epoch = stops.get()
@@ -1176,7 +1178,15 @@ class Pilot(
                 see = false
                 try {
                     approved = false
-                    val end = follow(planner, question)
+                    val end = try { follow(planner, question) } catch (down: Down) {
+                        // A transport failure on the very first read-only question can be handed off once.
+                        // Never retry an action, a refusal, a partial answer or a failed approval.
+                        if (turn != 0 || turns != 1 || received || allowed == null || performed.isNotEmpty() ||
+                            held.isNotBlank() || approved || down.line?.key !in setOf(Line.Key.BRAIN_TIMEOUT,
+                                Line.Key.BRAIN_SOCKET, Line.Key.BRAIN_UNREACHABLE, Line.Key.BRAIN_BUSY,
+                                Line.Key.BRAIN_OUT_OF_MEMORY) || !secondAnswer()) throw down
+                        return think("screen")
+                    }
                     when (end.act) {
                         "look" -> {
                             if (end === unended) problem = "\nThe last reply had no ending. Finish this one with exactly one ending."
@@ -1274,6 +1284,7 @@ class Pilot(
                 }
             }
             stream(planner, question, picture, later.bell) { chunk ->
+                if (chunk.isNotBlank()) received = true
                 if (ending == null) {
                     reader.add(chunk)
                     drain()

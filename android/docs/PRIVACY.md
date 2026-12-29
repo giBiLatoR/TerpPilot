@@ -95,3 +95,9 @@ Notes and routines have no expiry. You can keep up to 200 notes. Delete them sep
 **Settings → Help and about → Something is wrong** shows the report before you choose **Share report**. Android’s share sheet receives the app and Android versions, phone brand and model, permission states, brain type and up to five recent trouble codes. It excludes requests, screen text, server addresses and keys. Choose who gets it.
 
 For the full list of permissions and what each one does, see the [release manifest](RELEASE.md#release-manifest).
+
+## Second brain
+
+With a local model selected, open **Settings → Brain → Second brain**. Choose another model on that server, or choose a ChatGPT model using your plan. Selecting a model enables it. **Turn off second brain** removes it. Changing your primary model or server clears the choice.
+
+The local model still plans every action. It can ask the second model for a harder answer. A read-only question about the screen can also pass to the second model if the local server is busy or unreachable before replying. A refusal or a partially executed action does not trigger that retry. The second model receives no pictures and cannot press anything. Choosing ChatGPT can send the request, recent conversation, saved notes, routine names, phone context, previous steps and relevant screen text to OpenAI. This is off by default.
