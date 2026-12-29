@@ -32,6 +32,16 @@ class FindTest {
             assertTrue(query, findSettings(query, entries).any { it.setting.page == Page.Leaves })
     }
 
+    @Test fun appAccess() {
+        for (q in listOf("App access", "expose apps", "unblock")) check(q, "private.add")
+        val local = "This is private."
+        val item = terp.core.History.Entry(1, "Open up Spotify", terp.core.Status.FAIL, local, emptyList())
+        assertTrue(item.accessHelp(local))
+        assertTrue(item.copy(told = "Settings is marked private, so I can’t open it.").accessHelp(local))
+        assertFalse(item.copy(status = terp.core.Status.DONE).accessHelp(local))
+        assertFalse(item.copy(told = "The phone is locked.").accessHelp(local))
+    }
+
     @Test fun everydayWords() {
         for (q in listOf("assistant", "side key", "corner swipe", "power button", "Samsung")) check(q, "bubble.assistant")
         assertEquals(listOf("asking.private", "bubble.hide"), findSettings("bank", entries).map { it.setting.id })

@@ -224,7 +224,7 @@
     <string name="settings_asking_yes">Yang dianggap sebagai ya</string>
     <string name="settings_asking_yes_words">persetujuan, konfirmasi, tanya, bicara, terima, pertanyaan</string>
     <string name="settings_private_add">Tambah aplikasi</string>
-    <string name="settings_private_add_words">blokir, kecualikan, aman, aplikasi pribadi</string>
+    <string name="settings_private_add_words">blokir, kecualikan, aman, aplikasi pribadi, Akses aplikasi</string>
     <string name="settings_private_websites">Situs web</string>
     <string name="settings_private_websites_words">situs, domain, alamat, situs pribadi, browser</string>
     <string name="settings_routines_new">Rutinitas baru</string>

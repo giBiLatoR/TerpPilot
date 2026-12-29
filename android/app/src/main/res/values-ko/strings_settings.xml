@@ -224,7 +224,7 @@
     <string name="settings_asking_yes">승인으로 인정되는 방식</string>
     <string name="settings_asking_yes_words">승인, 확인, 질문, 말하기, 수락, 예</string>
     <string name="settings_private_add">앱 추가</string>
-    <string name="settings_private_add_words">차단, 제외, 보호, 비공개 앱</string>
+    <string name="settings_private_add_words">차단, 제외, 보호, 비공개 앱, 앱 접근</string>
     <string name="settings_private_websites">웹사이트</string>
     <string name="settings_private_websites_words">사이트, 도메인, 주소, 비공개 웹사이트, 브라우저</string>
     <string name="settings_routines_new">새 루틴</string>

@@ -239,7 +239,7 @@
     <string name="settings_asking_yes">Ne evet sayılır</string>
     <string name="settings_asking_yes_words">onay, onayla, sor, konuş, kabul et, soru</string>
     <string name="settings_private_add">Uygulama ekle</string>
-    <string name="settings_private_add_words">engelle, hariç tut, koru, özel uygulama</string>
+    <string name="settings_private_add_words">engelle, hariç tut, koru, özel uygulama, Uygulama erişimi</string>
     <string name="settings_private_websites">Web siteleri</string>
     <string name="settings_private_websites_words">site, alan adı, adres, özel site, tarayıcı</string>
     <string name="settings_routines_new">Yeni rutin</string>

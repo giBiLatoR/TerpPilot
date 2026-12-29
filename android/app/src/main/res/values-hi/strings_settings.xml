@@ -239,7 +239,7 @@
     <string name="settings_asking_yes">“हां” क्या माना जाता है</string>
     <string name="settings_asking_yes_words">मंज़ूरी, पुष्टि, पूछना, बोलना, स्वीकार, सवाल</string>
     <string name="settings_private_add">ऐप्लिकेशन जोड़ें</string>
-    <string name="settings_private_add_words">ब्लॉक, बाहर रखें, सुरक्षित, निजी ऐप</string>
+    <string name="settings_private_add_words">ब्लॉक, बाहर रखें, सुरक्षित, निजी ऐप, ऐप का ऐक्सेस</string>
     <string name="settings_private_websites">वेबसाइटें</string>
     <string name="settings_private_websites_words">साइट, डोमेन, पता, निजी वेबसाइट, ब्राउज़र</string>
     <string name="settings_routines_new">नया रूटीन</string>

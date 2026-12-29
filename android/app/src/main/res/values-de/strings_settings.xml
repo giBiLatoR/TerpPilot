@@ -239,7 +239,7 @@
     <string name="settings_asking_yes">Was als Ja zählt</string>
     <string name="settings_asking_yes_words">Zustimmung, bestätigen, fragen, sprechen, annehmen, Rückfrage</string>
     <string name="settings_private_add">App hinzufügen</string>
-    <string name="settings_private_add_words">sperren, ausschließen, sichern, private App</string>
+    <string name="settings_private_add_words">sperren, ausschließen, sichern, private App, App-Zugriff</string>
     <string name="settings_private_websites">Websites</string>
     <string name="settings_private_websites_words">Seite, Domain, Adresse, private Website, Browser</string>
     <string name="settings_routines_new">Neuer Ablauf</string>

@@ -314,7 +314,9 @@ internal val MORE = 20.dp
         }
     }
     when (board.trouble) {
-        Trouble.PRIVATE -> return Say(board, words(S.bubble_private), words(S.bubble_private_what), R.drawable.s_lock, t.second)
+        Trouble.PRIVATE -> return Say(board, words(S.bubble_private), words(S.bubble_private_what), R.drawable.s_lock, t.second) {
+            Press(words(S.access_name), Kind.MAIN, style = Type.group) { board.go(Page.Private) }
+        }
         Trouble.BRAIN -> return Say(board, words(S.bubble_brain), words(S.bubble_brain_what), R.drawable.s_brain, even = true, heard = board.view.heard) {
             // Beside the text both have to stay in one line, or the second is out of sight.
             val beside = board.room.across && large

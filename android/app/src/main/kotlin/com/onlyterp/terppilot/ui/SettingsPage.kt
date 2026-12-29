@@ -169,7 +169,11 @@ private fun counts(app: Terp, settings: terp.core.Settings.All): Counts {
                 Line(words(item.name), values[item.id], item.sign, item.id in care, modifier = row, broken = item.id in broken, valueGap = if (item.page == Page.Leaves) 4.dp else 0.dp) { ui.open(item.page) }
             }
             val leaves = settingsIndex.first { it.page == Page.Leaves }
-            Rows({ SettingRow(leaves) })
+            Rows({
+                Line(words(S.access_name), words(S.access_hint), D.s_lock, broken = counts?.privateApps == -1) {
+                    ui.open(Page.Private)
+                }
+            }, { SettingRow(leaves) })
             if (!urgent && repair) Repair(ui, repairs, muted)
             for ((name, group) in listOf(S.settings_does to 0..5, S.settings_looks to 6..7, S.settings_data to 8..11, S.settings_help to 12..12)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

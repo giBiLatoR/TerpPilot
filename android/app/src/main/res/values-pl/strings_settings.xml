@@ -261,7 +261,7 @@
     <string name="settings_asking_yes">Co liczy się jako zgoda</string>
     <string name="settings_asking_yes_words">zatwierdzenie, potwierdź, pytaj, mów, tak, zaakceptuj, pytanie</string>
     <string name="settings_private_add">Dodaj aplikację</string>
-    <string name="settings_private_add_words">zablokuj, wyklucz, chroń, prywatna aplikacja</string>
+    <string name="settings_private_add_words">zablokuj, wyklucz, chroń, prywatna aplikacja, Dostęp do aplikacji</string>
     <string name="settings_private_websites">Strony WWW</string>
     <string name="settings_private_websites_words">strona, domena, adres, prywatna strona, przeglądarka</string>
     <string name="settings_routines_new">Nowa rutyna</string>

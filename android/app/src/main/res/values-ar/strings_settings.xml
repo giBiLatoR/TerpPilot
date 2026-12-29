@@ -283,7 +283,7 @@
     <string name="settings_asking_yes">ما يُعدّ موافقة</string>
     <string name="settings_asking_yes_words">موافقة, تأكيد, سؤال, تحدث, نعم, قبول</string>
     <string name="settings_private_add">إضافة تطبيق</string>
-    <string name="settings_private_add_words">حظر, استثناء, حماية, تطبيق خاص</string>
+    <string name="settings_private_add_words">حظر, استثناء, حماية, تطبيق خاص, وصول التطبيقات</string>
     <string name="settings_private_websites">مواقع الويب</string>
     <string name="settings_private_websites_words">موقع, نطاق, عنوان, موقع خاص, متصفح</string>
     <string name="settings_routines_new">روتين جديد</string>

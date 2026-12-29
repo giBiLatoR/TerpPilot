@@ -224,7 +224,7 @@
     <string name="settings_asking_yes">承認とみなす操作</string>
     <string name="settings_asking_yes_words">承認, 確認, 質問, 話す, 許可, はい</string>
     <string name="settings_private_add">アプリを追加</string>
-    <string name="settings_private_add_words">ブロック, 除外, 保護, 非公開アプリ</string>
+    <string name="settings_private_add_words">ブロック, 除外, 保護, 非公開アプリ, アプリへのアクセス</string>
     <string name="settings_private_websites">ウェブサイト</string>
     <string name="settings_private_websites_words">サイト, ドメイン, アドレス, 非公開サイト, ブラウザー</string>
     <string name="settings_routines_new">新しいルーティン</string>
