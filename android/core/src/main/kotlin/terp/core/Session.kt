@@ -103,8 +103,9 @@ class Session(
     private var running: Job? = null
     private var driver = pilot(::ask, ::show)
     private var numbered = false
-    private class Talk(val at: Long, val since: Long, val text: String)
+    private class Talk(val at: Long, val since: Long, val text: String, val replyTo: String? = null, val completed: String? = null)
     private val recent = mutableListOf<Talk>()
+    private var followUp: Talk? = null
     private var privateList: List<Closed.Shut> = emptyList()
 
     private class Question(val hold: Event.Hold, val at: Long) {
@@ -268,6 +269,8 @@ class Session(
         state = View(Mode.WORKING, heard = words, run = ++runs)
         val request = driver
         val book = routines
+        val previous = followUp
+        followUp = null
         scrolls = if (scroll(words)) ArrayDeque() else null
         val next = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             val me = coroutineContext.job
@@ -300,15 +303,16 @@ class Session(
                             // A clock that somebody sets back never makes it last longer.
                             val since = passed() - TALK
                             recent.removeAll { time - it.at !in 0L..TALK || it.since < since }
-                            recent.map { it.text }
+                            recent.map { it.text } to recent.lastOrNull()?.takeIf { routine == null && it === previous }
                         }
-                        val outcome = request.run(goal, talk)
+                        val outcome = request.run(goal, talk.first, talk.second?.replyTo, talk.second?.completed)
                         ensureActive()
                         val english = request.englishSay
                         val result = when {
                             outcome.localOnly -> outcome.copy(aloud = "")
                             containsSecret(outcome.say) || containsSecret(outcome.aloud) || containsSecret(english) || outcome.steps.any(::containsSecret) -> refusal()
-                            else -> record((listOf(goal) + request.added).joinToString(". "), outcome, english, choice)
+                            else -> record((listOf(goal) + request.added).joinToString(". "), outcome, english, choice,
+                                nameable = routine == null && request.added.isEmpty() && talk.second?.replyTo == null)
                         }
                         val success = result.status in setOf(Status.DONE, Status.ANSWER)
                         val spoken = synchronized(this@Session) {
@@ -340,7 +344,7 @@ class Session(
         next.start()
     }
 
-    private fun record(goal: String, result: Outcome, englishSay: String, choice: Settings.All): Outcome {
+    private fun record(goal: String, result: Outcome, englishSay: String, choice: Settings.All, nameable: Boolean): Outcome {
         val at = now()
         val text = result.say.ifBlank { if (result.status == Status.STOPPED) says(Line(Line.Key.STOPPED)) else "" }
         val english = englishSay.ifBlank { if (result.status == Status.STOPPED) Line(Line.Key.STOPPED).toString() else "" }
@@ -352,7 +356,12 @@ class Session(
                 history.canKeep(entry) && !containsSecret(english)) {
                 val since = passed()
                 recent.add(Talk(at, since, "user: " + goal.cut(400)))
-                recent.add(Talk(at, since, "assistant: " + english.cut(400)))
+                // Only a whole user utterance can supply the missing noun in a spoken correction.
+                val replyTo = goal.takeIf { it.length <= 400 && result.status == Status.ASK && result.usedModel }
+                val completed = goal.takeIf { nameable && it.length <= 400 && result.status == Status.DONE && result.steps.isNotEmpty() }
+                val response = Talk(at, since, "assistant: " + english.cut(400), replyTo, completed)
+                recent.add(response)
+                followUp = response
                 while (recent.size > 12) recent.removeAt(0)
             }
         }
@@ -530,6 +539,7 @@ class Session(
     @Synchronized fun stop(run: Int) { if (work != null && state.run == run) halt(false) }
 
     private fun halt(reset: Boolean, result: Outcome = Outcome(Status.STOPPED, says(Line(Line.Key.STOPPED)), "", english = Line.Key.STOPPED.english)) {
+        followUp = null
         val old = work
         // What was cut off stays "Stopped". Without a word an older result would look like its own.
         val empty = reset && old == null && state.outcome?.status != Status.STOPPED

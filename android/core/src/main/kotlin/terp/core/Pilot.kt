@@ -62,13 +62,13 @@ class Pilot(
     val added: List<String> get() = later?.added.orEmpty()
 
     /** [talk] is oldest first. Cancelling this job never cancels the caller's session. */
-    suspend fun run(goal: String, talk: List<String> = emptyList()): Outcome = supervisorScope {
+    suspend fun run(goal: String, talk: List<String> = emptyList(), replyTo: String? = null, completed: String? = null): Outcome = supervisorScope {
         if (containsSecret(goal)) {
             val line = Line(Line.Key.REFUSE_SIGN_IN)
             englishSay = line.toString()
             return@supervisorScope Outcome(Status.FAIL, says(line), aloud = "", localOnly = true, english = line.toString())
         }
-        val request = Request(goal, talk)
+        val request = Request(goal, talk, replyTo, completed)
         val job = async(Dispatchers.IO, start = CoroutineStart.LAZY) { request.start() }
         if (!running.compareAndSet(null, job)) {
             job.cancel()
@@ -125,7 +125,7 @@ class Pilot(
         Window(s, Seen.read(s, phone.width, phone.height).let { if (closed == null) it else Shade.veiled(it, closed, phone::apps) })
     }
 
-    private inner class Request(val goal: String, talk: List<String>) {
+    private inner class Request(val goal: String, talk: List<String>, val replyTo: String?, val completed: String?) {
         val recent = talk.takeLast(8).filterNot(::containsSecret).map { it.cut(400) }
         val later = Later(goal)
         fun spoken(step: Step) = later.spoken(recent.filter { it.startsWith("user:") }.map { it.removePrefix("user:") }, step)
@@ -316,6 +316,11 @@ class Pilot(
                     move.line?.let { addResult(it) }
                     return localResult()
                 }
+            }
+            MemoryRequests.read(goal, replyTo, completed) { phone.apps() }?.let { memory ->
+                act(memory.step)
+                if (memory.reply) return null // Let the pending request use the correction and the saved fact.
+                return localResult()
             }
             Shade.answer(goal, phone, closed, says)?.let {
                 englishSay = ""
@@ -631,7 +636,7 @@ class Pilot(
             val s = w.screen
             val context = known.joinToString("\n")
             if (s == null) {
-                if (usedModel) throw Trouble(Line(Line.Key.OPEN_READABLE_SCREEN))
+                if (usedModel || step.act in setOf("remember", "forget", "routine")) throw Trouble(Line(Line.Key.OPEN_READABLE_SCREEN))
                 if (step.act == "go") return@runInterruptible Gate.addressPrompt(step.need("url"), spoken(step), context)?.let { Question(it) }
                 return@runInterruptible (Gate.gravePrompt(step) ?: ReflexApps.questionPrompt(step))?.let { Question(it) }
             }

@@ -305,10 +305,19 @@ internal class Board(private val session: Session, private val phone: Outside) {
     }
 
     /** A second time it ends what is being said. */
-    fun talk() {
+    fun talk() = listen(explicit = false)
+
+    /** A reply to a clarification is a new utterance. It can never approve a pending action. */
+    fun speakReply() {
+        if (phone.locked || asking != null || view.mode != Mode.DONE || view.outcome?.status != Status.ASK ||
+            session.view.value.run != view.run || session.view.value.mode != Mode.DONE) return
+        listen(explicit = true)
+    }
+
+    private fun listen(explicit: Boolean) {
         open = null; typedHere = false
         // Nobody has to turn down the microphone at every tap.
-        if (view.mode != Mode.LISTENING && phone.types) return write()
+        if (!explicit && view.mode != Mode.LISTENING && phone.types) return write()
         if (view.mode != Mode.LISTENING && !phone.ears) note = Note.NoEars
         else if (view.mode != Mode.LISTENING && !phone.microphone) note = Note.MicOff
         else { note = null; session.talk(null) }

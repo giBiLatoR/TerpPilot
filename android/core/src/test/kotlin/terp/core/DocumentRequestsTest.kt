@@ -74,10 +74,13 @@ class DocumentRequestsTest {
         assertEquals("391", (read(sum) as Move.Tell).words)
         val controls = manual.substringAfter("While a request runs").substringBefore('\n')
         assertEquals(listOf(Later.Kind.STOP, Later.Kind.WAIT, Later.Kind.GO_ON), quotes(controls).map { Later.kind(it) })
-        // These two examples need a brain. The local parser must leave them to the model.
-        for (heading in listOf("Private apps", "Notes")) {
-            val example = quotes(manual.substringAfter("## $heading\n").substringBefore("## ")).single()
-            assertNull(example, read(example))
-        }
+        val privateApp = quotes(manual.substringAfter("## Private apps\n").substringBefore("## ")).single()
+        assertNull(privateApp, read(privateApp))
+        val (fact, play, correction) = quotes(manual.substringAfter("## Notes\n").substringBefore("## "))
+        assertEquals("I park on level 3", MemoryRequests.read(fact, null) { apps }?.step?.string("note"))
+        assertEquals("My patio speaker is called Den", MemoryRequests.read(correction, play) { apps }?.step?.string("note"))
+        val routine = quotes(manual.substringAfter("## Routines\n").substringBefore("## ")).first()
+        assertEquals(listOf("open Calendar", "open Maps"),
+            MemoryRequests.read(routine, null) { apps + AppInfo("Calendar", "example.calendar") }?.step?.strings("goals"))
     }
 }

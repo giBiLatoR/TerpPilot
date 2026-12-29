@@ -836,4 +836,57 @@ class SessionTest {
         done()
         assertTrue(phone.did.isEmpty())
     }
+
+    @Test fun nameThePreviousRequestWithoutExecutingItAgain() = checkSession {
+        say("press next")
+        assertEquals(Status.DONE, done().status)
+        say("Remember that as next page")
+        val q = question()
+        assertTrue(q, "press next" in q && "next page" in q)
+        answer(q, true)
+        assertEquals(Status.DONE, done().status)
+        assertEquals(listOf("press next"), phone.served.single().strings("goals"))
+        assertEquals(listOf("press Next"), phone.did)
+        assertTrue(brain.requests.isEmpty())
+        time += 200_000
+        say("Remember that as another page")
+        assertEquals(Status.FAIL, done().status)
+        assertEquals(1, phone.served.size)
+    }
+
+    @Test fun spokenRoutineOnlyRunsWhenCalledAndNeedsNoModel() = checkSession {
+        val book = this@SessionTest.routines
+        phone.installed = listOf(AppInfo("Calendar", "example.calendar"), AppInfo("Maps", "example.maps"))
+        phone.onServe = { step ->
+            book.save(Routines.Routine(step.string("name")!!, step.strings("goals")))
+            "Saved"
+        }
+        listen().finish("Remember that when I say morning check, open Calendar then open Maps")
+        answer(question(), true)
+        assertEquals(Status.DONE, done().status)
+        assertEquals(listOf("open Calendar", "open Maps"), book.find("morning check")?.goals)
+        assertTrue(phone.did.isEmpty())
+        listen().finish("run morning check")
+        assertEquals(Status.DONE, done().status)
+        assertEquals(listOf("open Calendar", "open Maps"), phone.did)
+        assertTrue(brain.requests.isEmpty())
+    }
+
+    @Test fun aSpokenCorrectionIsKeptOnlyAfterReviewAndThePlannerGetsTheOriginalRequest() = checkSession {
+        brain.send = { """{"do":"ask","say":"Which device?"}""" }
+        listen().finish("Play this over the patio speaker")
+        assertEquals(Status.ASK, done().status)
+        brain.send = { """{"do":"answer","say":"I see two speakers."}""" }
+        phone.onServe = { "Saved" }
+        listen().finish("It's actually called the DEN speaker, remember this")
+        val q = question()
+        assertTrue(q, "patio speaker is called DEN" in q)
+        assertTrue(phone.served.isEmpty())
+        answer(q, true)
+        assertEquals(Status.ANSWER, done().status)
+        assertEquals("My patio speaker is called DEN", phone.served.single().string("note"))
+        assertTrue("Play this over the patio speaker" in brain.requests.last())
+        assertTrue("DEN" in brain.requests.last())
+        assertEquals(2, brain.requests.size)
+    }
 }
