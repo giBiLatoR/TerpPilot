@@ -471,7 +471,7 @@ private fun Modifier.beside(high: Dp) = layout { text, room ->
     val brief = if (high == null) usual[0] else words(S.bubble_speak)
     val (label, less) = when (state) {
         Speech.HEARS -> usual[1] to hears
-        Speech.READ -> usual[2] to words(S.bubble_read_short)
+        Speech.READ -> (reply ?: usual[2]) to words(S.bubble_read_short)
         else -> (if (reply == words(S.phone_reader_speaks)) words(S.bubble_reader) else reply ?: usual[0]) to brief
     }
     Row(modifier.then(if (high == null) Modifier else Modifier.height(high)).clip(paper).clickable(on, role = Role.Button) { board.speak() }.semantics {

@@ -14,6 +14,9 @@ interface Ears {
     suspend fun listen(onPartial: (String) -> Unit = {}, onLevel: (Float) -> Unit = {}): String
     /** A separate, opt-in local wake gate. An unsupported implementation must not open a normal microphone. */
     suspend fun listenAfterWake(ready: () -> Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit): String = ""
+    /** A review may contain private words. Automatic answers need a local recogniser. */
+    suspend fun listenForAnswer(automatic: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit): String =
+        if (automatic) "" else listen(onPartial, onLevel)
     /** That was all: finish with what was heard. */
     fun finish()
 }
@@ -131,6 +134,9 @@ class Session(
             return (until - age).coerceAtLeast(0)
         }
         var read = false
+        var began: Long? = null
+        var offered = false
+        var listening = false
         /** Nothing: the card shows all of it at once. */
         var pages: Shown? = null
         val seen get() = pages?.all != false || hold.asked?.yes == false
@@ -184,7 +190,7 @@ class Session(
         return true
     }
 
-    private fun startListening(question: String?, wake: Boolean) {
+    private fun startListening(question: String?, wake: Boolean, automatic: Boolean = false) {
         if (hearing != null && state.mode == Mode.DONE && conversation != null) cancelHearing()
         if (hearing != null) {
             ended = hearing
@@ -195,6 +201,11 @@ class Session(
         val fresh = work == null
         val asked = pending?.takeIf { it.shown === question }
         val ready = asked?.read == true && asked.seen
+        val review = pending
+        if (review != null) {
+            review.offered = true
+            review.listening = automatic
+        }
         hush()
         if (fresh) {
             listening++
@@ -210,6 +221,10 @@ class Session(
                     ensureActive()
                     microphone.withLock {
                         if (ended === me) ""
+                        else if (review != null) {
+                            if (automatic && !allowedReply(review)) ""
+                            else ears.listenForAnswer(automatic, { partial(me, it) }, { level(me, it) })
+                        }
                         else if (!wake) ears.listen({ partial(me, it) }, { level(me, it) })
                         else if (!canContinue()) throw Down(Line(Line.Key.HEAR_FAILED))
                         else ears.listenAfterWake({
@@ -225,7 +240,9 @@ class Session(
                         }, { partial(me, it) }, { level(me, it) })
                     }
                 }
-                if (wake && (view.value.wake != View.Wake.COMMAND || words.isBlank() ||
+                if (automatic && review != null && (!allowedReply(review) || Echo(review.shown).matches(words)))
+                    heard(me, "", false, review, false)
+                else if (wake && (view.value.wake != View.Wake.COMMAND || words.isBlank() ||
                         settings.all != preferences || !canContinue())) heard(me, "", true, null, false)
                 else heard(me, words.trim(), fresh, asked, ready)
             } catch (e: CancellationException) {
@@ -274,6 +291,8 @@ class Session(
                 val verdict = Trust.answer(words, preferences.language.ifBlank(phoneLanguage))
                 // The pilot tells "no" from "no, the other one". It never takes a yes.
                 if (ready && verdict == true && asked.seen && settings.all == preferences) answer(asked.shown, true)
+                // A one-shot microphone turn is only for this card. Do not replan ambient speech.
+                else if (asked.listening && verdict == null) state = state.copy(answer = says(Line(Line.Key.NEED_YES_NO)))
                 else if (verdict != true && add(words)) return
                 else if (verdict == false) answer(asked.shown, false)
                 else if (verdict == true && asked.read) state = state.copy(answer = says(Line(Line.Key.SAY_YES_LAST_PAGE)))
@@ -481,6 +500,7 @@ class Session(
                 halt(false, refusal())
                 return false
             }
+            q.began = conversation
             conversation = null
             pending = q
             state = state.copy(mode = Mode.ASKING, question = q.shown, asked = hold.asked, again = hold.again, action = hold.action)
@@ -499,7 +519,28 @@ class Session(
 
     /** The card shows this question on several pages. Tell it at once and after every turn: yes counts on the last page only. */
     @Synchronized fun pages(question: String, shown: Shown) {
-        pending?.takeIf { it.shown === question }?.pages = shown
+        val q = pending?.takeIf { it.shown === question } ?: return
+        q.pages = shown
+        if (!shown.all && q.listening) cancelHearing()
+        else offerReply(q)
+    }
+
+    // Called under the session lock from either side of the reading / layout race.
+    private fun offerReply(q: Question) {
+        if (pending !== q || q.began == null || q.offered || !q.read || q.pages?.all != true ||
+            q.hold.asked?.yes == false || speaking != null || hearing != null ||
+            !preferences.handsFree || !preferences.welcomed || !preferences.speaks || !voice.automaticQuestions) return
+        startListening(q.shown, false, automatic = true)
+    }
+
+    private fun allowedReply(q: Question): Boolean {
+        if (!canContinue() || !voice.automaticQuestions) return false
+        return synchronized(this) {
+            val now = passed()
+            pending === q && q.pages?.all == true && q.remaining(now) > 0 &&
+                now - (q.began ?: return false) in 0L until TALK &&
+                settings.all == preferences && closed?.all.orEmpty() == privateList
+        }
     }
 
     /** Only actual page turns extend reading time. Neither a redraw nor uncovering the window does. */
@@ -567,6 +608,9 @@ class Session(
                     quietSince = System.nanoTime()
                     synchronized(this@Session) { speaking = null }
                 }
+            }
+            if (question != null) synchronized(this@Session) {
+                if (turn == generation) offerReply(question)
             }
         }
     }

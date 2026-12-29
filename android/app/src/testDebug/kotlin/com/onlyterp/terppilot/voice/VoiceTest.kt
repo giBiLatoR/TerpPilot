@@ -21,6 +21,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class VoiceTest {
+    @Test fun reviewKeepsOnlyTheLanguageAndNeverRoutesToAServer() {
+        val saved = Settings.All(language = "en-AU", nearEars = false, earsAddress = "https://voice.test")
+        val review = reviewSpeech(saved)
+        assertTrue(useServer(saved))
+        assertFalse(useServer(review))
+        assertTrue(review.nearEars)
+        assertEquals("", review.earsAddress)
+        assertEquals("en-AU", review.language)
+    }
+
     @Test fun `only a fresh request on the phone can use names`() {
         val local = Settings.All(nearEars = true)
         assertTrue(canUseHints(local, 33) { true })

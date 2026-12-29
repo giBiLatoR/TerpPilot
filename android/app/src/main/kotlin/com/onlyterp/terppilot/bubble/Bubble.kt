@@ -58,7 +58,6 @@ import com.onlyterp.terppilot.ui.MainActivity
 import com.onlyterp.terppilot.ui.Page
 import com.onlyterp.terppilot.ui.PREFERS
 import com.onlyterp.terppilot.voice.canHear
-import com.onlyterp.terppilot.voice.useServer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +92,7 @@ class Bubble(private val service: Hands, private val app: Terp, private var conc
         override val microphone get() = Microphone.open(service)
         override val types get() = !Microphone.allowed(service) && service.getSharedPreferences("permission_requests", Context.MODE_PRIVATE).getBoolean(PREFERS, false)
         override val ears get() = canHear(service, app.settings.all)
-        override val answers get() = app.settings.all.let { it.speaks && !useServer(it) }
+        override val answers get() = app.settings.all.speaks
         override val reader get() = access.isTouchExplorationEnabled
         override fun obstruction() = runCatching { checkWindows() }.getOrDefault(Obstruction.UNKNOWN)
         override val online get() = service.getSystemService(ConnectivityManager::class.java).activeNetwork != null
