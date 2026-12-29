@@ -47,6 +47,9 @@
     <string name="phone_different_search">कृपया कोई दूसरी खोज बताएं.</string>
     <string name="phone_app_unknown">मैं वह ऐप्लिकेशन पहचान नहीं पाया.</string>
     <string name="phone_music_unsure">मैंने संगीत ऐप्लिकेशन से वह चलाने को कहा. मैं यह जांच नहीं सकता कि अभी क्या चल रहा है.</string>
+    <string name="phone_spotify_paused">Spotify में प्ले बटन दिख रहा है। चलने की पुष्टि नहीं हुई।</string>
+    <string name="phone_spotify_duplicate">Spotify में कई नतीजे मिले हैं। अपनी पसंद का नतीजा चुनें।</string>
+    <string name="phone_spotify_found">Spotify को शीर्षक मिल गया। चलने की पुष्टि नहीं हुई।</string>
     <string name="phone_open_clock_failed">मैं घड़ी नहीं खोल सका.</string>
     <string name="phone_unknown_app_command">मैं उस ऐप्लिकेशन कमांड को नहीं जानता.</string>
     <string name="phone_search_open">%1$s ऐप्लिकेशन खुला है. वहां परिणाम देखें.</string>

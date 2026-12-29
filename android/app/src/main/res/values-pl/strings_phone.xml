@@ -47,6 +47,9 @@
     <string name="phone_different_search">Podaj mi inne wyszukiwanie.</string>
     <string name="phone_app_unknown">Nie rozpoznałem tej aplikacji.</string>
     <string name="phone_music_unsure">Poprosiłem aplikację muzyczną, żeby to odtworzyła. Nie mogę sprawdzić, co gra.</string>
+    <string name="phone_spotify_paused">Spotify pokazuje przycisk odtwarzania. Nie potwierdzono odtwarzania.</string>
+    <string name="phone_spotify_duplicate">Spotify wyświetla kilka wyników. Wybierz odpowiedni.</string>
+    <string name="phone_spotify_found">Spotify znalazł tytuł. Nie potwierdzono odtwarzania.</string>
     <string name="phone_open_clock_failed">Nie mogłem otworzyć Zegara.</string>
     <string name="phone_unknown_app_command">Nie znam tego polecenia aplikacji.</string>
     <string name="phone_search_open">Aplikacja %1$s jest otwarta. Sprawdź wyniki na miejscu.</string>

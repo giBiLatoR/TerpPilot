@@ -47,6 +47,9 @@
     <string name="phone_different_search">Berikan pencarian yang lain.</string>
     <string name="phone_app_unknown">Saya tidak bisa mengenali aplikasi itu.</string>
     <string name="phone_music_unsure">Saya meminta aplikasi musik memutarnya. Saya tidak bisa memeriksa apa yang diputar.</string>
+    <string name="phone_spotify_paused">Spotify menampilkan tombol Putar. Pemutaran belum terkonfirmasi.</string>
+    <string name="phone_spotify_duplicate">Spotify menampilkan beberapa hasil yang cocok. Pilih yang Anda inginkan.</string>
+    <string name="phone_spotify_found">Spotify menemukan judulnya. Pemutaran belum terkonfirmasi.</string>
     <string name="phone_open_clock_failed">Saya tidak bisa membuka Jam.</string>
     <string name="phone_unknown_app_command">Saya tidak mengenal perintah aplikasi itu.</string>
     <string name="phone_search_open">%1$s sudah terbuka. Periksa hasilnya di sana.</string>

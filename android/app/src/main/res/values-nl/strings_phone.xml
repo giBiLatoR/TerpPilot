@@ -47,6 +47,9 @@
     <string name="phone_different_search">Geef me een andere zoekopdracht.</string>
     <string name="phone_app_unknown">Ik kon die app niet vinden.</string>
     <string name="phone_music_unsure">Ik heb de muziek-app gevraagd dat af te spelen. Ik kan niet controleren wat er speelt.</string>
+    <string name="phone_spotify_paused">Spotify toont de afspeelknop. Het afspelen is niet bevestigd.</string>
+    <string name="phone_spotify_duplicate">Spotify toont meerdere resultaten. Kies het gewenste resultaat.</string>
+    <string name="phone_spotify_found">Spotify heeft de titel gevonden. Het afspelen is niet bevestigd.</string>
     <string name="phone_open_clock_failed">Ik kon Klok niet openen.</string>
     <string name="phone_unknown_app_command">Dat app-commando ken ik niet.</string>
     <string name="phone_search_open">%1$s is geopend. Bekijk de resultaten daar.</string>

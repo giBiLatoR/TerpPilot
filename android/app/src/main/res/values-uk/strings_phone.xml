@@ -47,6 +47,9 @@
     <string name="phone_different_search">Будь ласка, задайте інший запит.</string>
     <string name="phone_app_unknown">Я не зрозумів, який це додаток.</string>
     <string name="phone_music_unsure">Я попросив музичний додаток увімкнути це. Я не можу перевірити, що грає.</string>
+    <string name="phone_spotify_paused">У Spotify видно кнопку відтворення. Відтворення не підтверджено.</string>
+    <string name="phone_spotify_duplicate">У Spotify кілька збігів. Виберіть потрібний.</string>
+    <string name="phone_spotify_found">Spotify знайшов назву. Відтворення не підтверджено.</string>
     <string name="phone_open_clock_failed">Я не зміг відкрити Годинник.</string>
     <string name="phone_unknown_app_command">Я не знаю цієї команди додатка.</string>
     <string name="phone_search_open">Додаток %1$s відкрито. Перевірте результати там.</string>

@@ -3,6 +3,7 @@ package com.onlyterp.terppilot.services
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.ContactsContract
@@ -19,10 +20,10 @@ import java.net.URLDecoder
 private const val SPOTIFY = "com.spotify.music"
 private const val MAPS = "com.google.android.apps.maps"
 
-private suspend fun Context.named(intent: Intent, pack: String, name: String, closed: Closed) {
+private suspend fun Context.named(intent: Intent, pack: String, name: String, closed: Closed): String {
     if (packageManager.getLaunchIntentForPackage(pack) == null)
         throw Trouble(Line(PhoneText.APP_MISSING, name))
-    open(intent.setPackage(pack), name, closed)
+    return open(intent.setPackage(pack), name, closed)
 }
 
 private suspend fun Context.search(url: String, closed: Closed): Line {
@@ -54,18 +55,22 @@ internal fun musicPlayer(player: String?, foreground: String?): String? {
     }
 }
 
-private suspend fun Context.play(step: Step, closed: Closed, foreground: String?): Nothing {
+private suspend fun Context.play(step: Step, closed: Closed, foreground: String?): Line {
     val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
         .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
         .putExtra(SearchManager.QUERY, step.field("query"))
-    when (musicPlayer(step.string("player"), foreground)) {
+    val opened = when (musicPlayer(step.string("player"), foreground)) {
         "", "the music app" -> open(intent, "a music app", closed)
         "spotify" -> named(intent, SPOTIFY, "Spotify", closed)
         "youtube music" -> named(intent, "com.google.android.apps.youtube.music", "YouTube Music", closed)
         "apple music" -> named(intent, "com.apple.android.music", "Apple Music", closed)
         else -> throw Trouble(Line(Line.Key.UNKNOWN_MUSIC_APP))
     }
-    // An activity can open on sign-in or an empty library. Do not announce playback.
+    // Never send another play command to find out what the first one did.
+    if (opened == SPOTIFY) return checkSpotify(step.field("query"), closed) {
+        getSystemService(AudioManager::class.java)?.isMusicActive == true
+    }
+    // Other players can open on sign-in or an empty library.
     throw Unsure(Line(PhoneText.MUSIC_UNSURE))
 }
 

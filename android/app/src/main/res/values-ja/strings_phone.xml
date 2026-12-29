@@ -47,6 +47,9 @@
     <string name="phone_different_search">別の検索を試してください。</string>
     <string name="phone_app_unknown">そのアプリが見つかりませんでした。</string>
     <string name="phone_music_unsure">音楽アプリに再生を依頼しました。再生中の曲は確認できません。</string>
+    <string name="phone_spotify_paused">Spotify に再生ボタンが表示されています。再生は確認できません。</string>
+    <string name="phone_spotify_duplicate">Spotify に複数の候補があります。目的のものを選んでください。</string>
+    <string name="phone_spotify_found">Spotify でタイトルが見つかりました。再生は確認できません。</string>
     <string name="phone_open_clock_failed">時計を開けませんでした。</string>
     <string name="phone_unknown_app_command">そのアプリコマンドはわかりません。</string>
     <string name="phone_search_open">%1$s を開きました。そちらで結果を確認してください。</string>
