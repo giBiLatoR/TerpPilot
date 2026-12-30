@@ -157,13 +157,21 @@ internal val MORE = 20.dp
     }
 }
 
-/** The same as on Home: sign and word at the start, the bars, the words as they come. */
+/** Single-row controls on ordinary phones, with a larger layout when space or accessibility requires it. */
 @Composable private fun Listening(board: Board) {
     val t = tones
     val high = with(LocalDensity.current) { board.room.high.toDp() }
     val compact = board.room.across && large
     val side = if (compact) 8.dp else 20.dp
     val early = notYet()
+    if (with(LocalDensity.current) { board.view.listeningStrip(board.room.wide / density, high.value, fontScale) }) {
+        val view = board.view
+        key(view.run) {
+            ListeningStrip(view.heard, if (view.following) view.outcome?.answer.orEmpty() else "", early, high,
+                { board.level }, { board.cancel() }, { board.tap() }, { board.write() })
+        }
+        return
+    }
     Above(board.room, buttons = {
         if (board.view.wake == terp.core.View.Wake.ARMED)
             Press(words(S.stop), sign = R.drawable.s_stop, style = Type.group, side = side) { board.stop() }

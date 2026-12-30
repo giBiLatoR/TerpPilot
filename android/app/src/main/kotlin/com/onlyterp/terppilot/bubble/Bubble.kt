@@ -727,7 +727,11 @@ class Bubble(private val service: Hands, private val app: Terp, private var conc
         stands = box
         button.dress = dress(false)
         // It has no place beside a card that needs all of the screen.
-        if (question && board.inside || !low && high + beside > free.height) { settle(); away(button) }
+        // The compact bar already has a finish button and an input meter.
+        val display = service.resources.displayMetrics
+        val strip = kind == Card.FLOW && board.note == null && state.listeningStrip(
+            board.room.wide / display.density, board.room.high / display.density, service.resources.configuration.fontScale)
+        if (strip || question && board.inside || !low && high + beside > free.height) { settle(); away(button) }
         else if (low) bubble(if (first) box.left - beside else box.right + beside - small, box.top + (high - small) / 2, small, small, 1f)
         else bubble(if (right) box.right - small else box.left, box.top - beside, small, small, 1f)
     }
